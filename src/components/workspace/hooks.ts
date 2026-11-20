@@ -102,7 +102,7 @@ export function useRuns(groupId: string) {
 
 /** 분석 기본값(불용어·방법). 거의 바뀌지 않아 한 번 받으면 계속 쓴다. 둘러보기(읽기 전용)는 부르지 않는다. */
 export function useAnalysisDefaults(enabled: boolean) {
-  const r = useResource<{ stopwords: string[]; methods: string[] }>(enabled ? DEFAULTS_URL : null, null);
+  const r = useResource<{ stopwords: string[]; methods: string[]; offline?: boolean }>(enabled ? DEFAULTS_URL : null, null);
   return { defaults: r.data, error: r.error };
 }
 

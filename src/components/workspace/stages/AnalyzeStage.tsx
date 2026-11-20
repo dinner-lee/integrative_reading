@@ -16,6 +16,7 @@ import { useSharedConditions } from "../analysis/shared";
 import { HistoryWindow, MaterialTable, NoRun, PreprocessWindow, SummaryWindow, describeParams } from "../analysis/windows";
 import { Canvas, LAYOUT_GAP as G, MenuButton, NARROW, ToolPalette, WindowFrame, extentOf, useLayout, type Layout, type Win } from "../analysis/Workspace";
 import { useRoomCtx } from "../context";
+import { FALLBACK_METHODS, FALLBACK_STOPWORDS } from "@/lib/analysis-fallback";
 import { primeRunCache, useAnalysisDefaults, useMaterials, useRun, useRuns } from "../hooks";
 import { MaterialDetail } from "../MaterialDetail";
 import { ClusterBoard } from "./GenerateStage";
@@ -113,7 +114,13 @@ export function AnalyzeStage() {
   const { defaults: fetched, error: defaultsError } = useAnalysisDefaults(canEdit);
   // 둘러보기(교사·다른 모둠)는 서버 기본값 없이 학급에서 켠 방법만
   const enabled = me?.classroom.enabledMethods;
-  const defaults = useMemo(() => (canEdit ? fetched : { stopwords: [], methods: enabled ?? ["tfidf_kmeans", "lda"] }), [canEdit, fetched, enabled]);
+  // 분석 서버가 꺼져 있어도(기본값을 못 받거나 offline) 화면은 내장 기본값으로 연다
+  const defaults = useMemo(() => {
+    if (!canEdit) return { stopwords: [], methods: enabled ?? FALLBACK_METHODS };
+    if (fetched) return fetched;
+    return defaultsError ? { stopwords: FALLBACK_STOPWORDS, methods: (enabled ?? FALLBACK_METHODS).filter((m) => FALLBACK_METHODS.includes(m)) } : null;
+  }, [canEdit, fetched, enabled, defaultsError]);
+  const offline = canEdit && (!!fetched?.offline || (!fetched && !!defaultsError));
   const [cond, setCond] = useSharedConditions(materials, defaults);
   const [selectedRun, setSelectedRun] = useState<string | null>(null);
   const [compareWith, setCompareWith] = useState<string | null>(null);
@@ -172,7 +179,8 @@ export function AnalyzeStage() {
       activeId={activeId}
       compareWith={compareWith}
       running={running}
-      error={error ?? defaultsError}
+      error={error}
+      offline={offline}
       canEdit={canEdit}
       canAdopt={canEdit && viewer.role === "student"}
       adoptedId={board?.runId ?? null}
@@ -228,6 +236,7 @@ function AnalyzeWorkbench({
   compareWith,
   running,
   error,
+  offline,
   canEdit,
   canAdopt,
   adoptedId,
@@ -254,6 +263,7 @@ function AnalyzeWorkbench({
   compareWith: string | null;
   running: boolean;
   error: string | null;
+  offline: boolean;
   canEdit: boolean;
   canAdopt: boolean;
   adoptedId: string | null;
@@ -427,6 +437,11 @@ function AnalyzeWorkbench({
       <Collapse open={!full}>
         <SectionTitle title="자료 분석하기" desc="자료를 낱말로 바꾸고, 묶고, 결과를 읽고 비교한 뒤, 묶음에 이름을 붙이고 자료를 골라요." />
       </Collapse>
+      {offline ? (
+        <Notice tone="warn" className="mb-3">
+          분석 서버에 연결할 수 없어요. 지난 분석 결과 보기, 묶음 이름 붙이기, 자료 판단은 그대로 할 수 있어요. 새로 분석하기와 형태소 미리보기는 서버가 다시 켜지면 돼요.
+        </Notice>
+      ) : null}
       {error ? (
         <Notice tone="bad" className="mb-3">
           {error}
@@ -439,7 +454,7 @@ function AnalyzeWorkbench({
           <MenuButton
             label="분석"
             items={[
-              { label: "분석하기", onSelect: onRun, disabled: !canEdit || running || cond.materialIds.length < 2 },
+              { label: "분석하기", onSelect: onRun, disabled: !canEdit || offline || running || cond.materialIds.length < 2 },
               { label: "조건을 기본값으로", onSelect: () => setCond({ ...cond, method: (defaults.methods[0] as typeof cond.method) ?? "tfidf_kmeans", materialIds: materials.map((m) => m.id), preprocess: { pos: "nouns", stopwords: defaults.stopwords, minLength: 1 }, mining: { k: null, minDf: 1, maxDf: 1, ngram: 1 } }), disabled: !canEdit },
             ]}
           />
@@ -482,7 +497,7 @@ function AnalyzeWorkbench({
               </option>
             ))}
           </select>
-          <Button size="sm" variant="primary" onClick={onRun} loading={running} disabled={!canEdit || cond.materialIds.length < 2} className="h-8">
+          <Button size="sm" variant="primary" onClick={onRun} loading={running} disabled={!canEdit || offline || cond.materialIds.length < 2} title={offline ? "분석 서버에 연결할 수 없어요" : undefined} className="h-8">
             {running ? null : <Play size={13} />}
             분석하기
           </Button>
