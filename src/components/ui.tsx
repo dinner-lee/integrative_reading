@@ -331,13 +331,14 @@ export function Sections({ children, className }: { children: ReactNode; classNa
 }
 
 /** 섹션: h2 제목 + 설명, 그 아래 입력란들 */
-export function Section({ title, desc, actions, children, className, panel }: { title: string; desc?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; panel?: boolean }) {
+/** wideDesc: 설명을 65자에서 끊지 않고 한 줄로 */
+export function Section({ title, desc, actions, children, className, panel, wideDesc }: { title: string; desc?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; panel?: boolean; wideDesc?: boolean }) {
   return (
     <section className={clsx(panel ? "panel px-6 py-6 sm:px-8 sm:py-7" : "py-8 first:pt-0 last:pb-0", className)}>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold tracking-tight">{title}</h2>
-          {desc ? <p className="mt-0.5 max-w-[65ch] text-sm text-ink-3">{desc}</p> : null}
+          {desc ? <p className={clsx("mt-0.5 text-sm text-ink-3", wideDesc ? "lg:whitespace-nowrap" : "max-w-[65ch]")}>{desc}</p> : null}
         </div>
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
       </div>

@@ -213,7 +213,7 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
             <Tile label="입력 없음" value={count("idle")} sub="2분 넘게" color={MODE_COLOR.idle} />
             <Tile label="다른 창" value={count("blur")} sub="다른 화면을 위에 띄움" color={MODE_COLOR.blur} />
             <Tile label="화면 숨김" value={count("hidden")} sub="탭 전환·최소화" color={MODE_COLOR.hidden} />
-            <Tile label="도움 필요" value={needHelp.length} sub="아래 목록" color="var(--warn)" />
+            <Tile label="도움 필요" value={needHelp.length} sub="아래 목록 참조" color="var(--warn)" />
           </>
         ) : (
           <>
@@ -235,7 +235,7 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
         ) : null}
 
         {live && needHelp.length ? (
-          <Section title="도움이 필요해 보여요" desc="오래 화면을 벗어나 있거나, 입력·활동이 없거나, 단계에 오래 머무는데 모둠 산출물이 비어 있는 학생이에요.">
+          <Section title="도움 필요 학생" wideDesc desc="오래 화면을 벗어나 있거나, 입력·활동이 없거나, 단계에 오래 머무는데 모둠 산출물이 비어 있는 학생입니다.">
             <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {needHelp.map((r) => (
                 <li key={r.id} className="flex items-start gap-3 rounded-xl bg-surface-2 px-3.5 py-3 shadow-[0_0_0_1px_var(--line)]">
