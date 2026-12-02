@@ -2,19 +2,18 @@
 
 import { LiveList, LiveObject } from "@liveblocks/client";
 import { useMutation, useStorage, useUpdateMyPresence } from "@liveblocks/react/suspense";
-import { ArrowRight, Ban, Check, ChartBarBig, ChartBarStacked, ChartColumn, ChartLine, ChartScatter, Gauge, GitCompare, Grid3x3, ListOrdered, Orbit, Sheet, Maximize2, Minimize2, Play, Settings2, Table2, Tags, Type, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Ban, Check, ChartBarBig, ChartBarStacked, ChartColumn, ChartLine, ChartScatter, Gauge, GitCompare, Grid3x3, ListOrdered, Orbit, Sheet, Maximize2, Minimize2, Play, Settings2, Table2, Tags, Type, type LucideIcon } from "lucide-react";
 import { nanoid } from "nanoid";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
-import { METHODS } from "@/lib/stages";
 import { useDialog } from "../../dialogs";
 import { Badge, Button, Collapse, Empty, Notice, SectionTitle, Spinner, clsx } from "../../ui";
 import { ClusterSettings, StopwordEditor } from "../analysis/Conditions";
 import { ClusterTermsWindow, KChoiceWindow, LabelsWindow, MapWindow, MatrixWindow, SimilarityWindow, TermsWindow, TopicDistWindow, TopicMapWindow } from "../analysis/notebook";
 import { useSharedConditions } from "../analysis/shared";
 import { HistoryWindow, MaterialTable, NoRun, PreprocessWindow, SummaryWindow, describeParams } from "../analysis/windows";
-import { Canvas, LAYOUT_GAP as G, MenuButton, NARROW, ToolPalette, WindowFrame, extentOf, useLayout, type Layout, type Win } from "../analysis/Workspace";
+import { Canvas, LAYOUT_GAP as G, NARROW, ToolPalette, WindowFrame, extentOf, useLayout, type Layout, type Win } from "../analysis/Workspace";
 import { useRoomCtx } from "../context";
 import { FALLBACK_METHODS, FALLBACK_STOPWORDS } from "@/lib/analysis-fallback";
 import { primeRunCache, useAnalysisDefaults, useMaterials, useRun, useRuns } from "../hooks";
@@ -481,7 +480,6 @@ function AnalyzeWorkbench({
   const lda = run?.method === "lda";
   const titleOf = (t: Tool) =>
     lda ? ({ matrix: "낱말 빈도 행렬", kchoice: "주제 수 고르기", clusters: "주제 낱말", labels: "주제 표" } as Partial<Record<Tool, string>>)[t] ?? TOOLS[t].label : TOOLS[t].label;
-  const kChoices = cond.method === "tfidf_kmeans" ? [null, 2, 3, 4, 5, 6] : [2, 3, 4, 5, 6];
   const layout = L.layout;
 
   return (
@@ -489,7 +487,7 @@ function AnalyzeWorkbench({
     <div
       className={clsx(
         "transition-[width,margin] duration-300 ease-out motion-reduce:transition-none",
-        full ? "ml-[calc(50%-50vw+1rem)] w-[calc(100vw-2rem)] max-w-none" : "mx-auto w-full max-w-[1400px]",
+        full ? "-mt-4 -mb-3 ml-[calc(50%-50vw+1rem)] w-[calc(100vw-2rem)] max-w-none" : "mx-auto w-full max-w-[1400px]",
       )}
     >
       <Collapse open={!full}>
@@ -506,12 +504,18 @@ function AnalyzeWorkbench({
         </Notice>
       ) : null}
 
-      <div className={clsx("card flex min-h-[560px] flex-col overflow-clip transition-[height] duration-300 ease-out motion-reduce:transition-none", full ? "h-[calc(100dvh-112px)]" : "h-[calc(100dvh-236px)]")}>
+      <div className={clsx("card flex min-h-[560px] flex-col overflow-clip transition-[height] duration-300 ease-out motion-reduce:transition-none", full ? "h-[calc(100dvh-84px)]" : "h-[calc(100dvh-236px)]")}>
         <StepBar
           step={step}
           done={{ prep: cond.materialIds.length >= 2, method: runs.length > 0, result: !!adoptedId, compare: runs.length >= 2, name: sortedAll }}
           locked={{ result: !runs.length, compare: !runs.length }}
           onStep={(p) => applyPreset(p, "stepbar")}
+          full={full}
+          onToggleFull={toggleFull}
+          prev={(() => {
+            const i = STEPS.findIndex((x) => x.key === step);
+            return i > 0 ? { label: STEPS[i - 1].label, onClick: () => applyPreset(STEPS[i - 1].key, "prev") } : null;
+          })()}
           next={
             step === "method"
               ? canEdit
@@ -529,94 +533,30 @@ function AnalyzeWorkbench({
                     })()
           }
         />
-        {/* 메뉴 막대 */}
-        <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line px-2 py-1.5">
-          <MenuButton
-            label="분석"
-            items={[
-              { label: "분석하기", onSelect: onRun, disabled: !canEdit || offline || running || cond.materialIds.length < 2 },
-              { label: "조건을 기본값으로", onSelect: () => setCond({ ...cond, method: (defaults.methods[0] as typeof cond.method) ?? "tfidf_kmeans", materialIds: materials.map((m) => m.id), preprocess: { pos: "nouns", stopwords: defaults.stopwords, minLength: 1 }, mining: { k: null, minDf: 1, maxDf: 1, ngram: 1 } }), disabled: !canEdit },
-            ]}
-          />
-          <MenuButton
-            label="보기"
-            items={[
-              { label: "이 단계 창 배치로 되돌리기", onSelect: () => applyPreset(step, "menu_reset") },
-              "sep" as const,
-              ...STEPS.map((x) => ({ label: `${x.n} ${x.label} 단계 화면`, onSelect: () => applyPreset(x.key, "menu") })),
-              "sep" as const,
-              { label: "열린 창 모두 닫기", onSelect: () => L.closeAll() },
-            ]}
-          />
-          <MenuButton label="기록" items={[{ label: "분석 기록·비교 열기", onSelect: () => openTool("history", "menu") }]} />
-          <span className="mx-1.5 h-5 w-px bg-line" aria-hidden />
-          <select
-            aria-label="묶는 방법"
-            value={cond.method}
-            disabled={!canEdit || running}
-            onChange={(e) => {
-              const m = e.target.value as typeof cond.method;
-              setCond({ ...cond, method: m, mining: { ...cond.mining, k: m === "tfidf_kmeans" ? cond.mining.k : (cond.mining.k ?? 3) } });
-            }}
-            className="select-pill h-8 rounded-full bg-paper-2 pl-3 text-[13px] font-medium disabled:opacity-60"
-          >
-            {METHODS.filter((m) => defaults.methods.includes(m.key)).map((m) => (
-              <option key={m.key} value={m.key}>
-                {m.short}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label={cond.method === "lda" ? "주제 수" : "묶음 수"}
-            value={String(cond.mining.k ?? "auto")}
-            disabled={!canEdit || running}
-            onChange={(e) => setCond({ ...cond, mining: { ...cond.mining, k: e.target.value === "auto" ? null : Number(e.target.value) } })}
-            className="select-pill h-8 rounded-full bg-paper-2 pl-3 text-[13px] font-medium disabled:opacity-60"
-          >
-            {kChoices.map((k) => (
-              <option key={String(k)} value={String(k ?? "auto")}>
-                {k ? `${cond.method === "lda" ? "주제" : "묶음"} ${k}개` : "묶음 수 자동"}
-              </option>
-            ))}
-          </select>
-          <Button size="sm" variant="primary" onClick={onRun} loading={running} disabled={!canEdit || offline || cond.materialIds.length < 2} title={offline ? "분석 서버에 연결할 수 없어요" : undefined} className="h-8">
-            {running ? null : <Play size={13} />}
-            분석하기
-          </Button>
-          <span className="hidden text-[12px] text-ink-3 xl:inline">
-            자료 {cond.materialIds.length}개 · 불용어 {cond.preprocess.stopwords.length}개
-          </span>
-
-          <span className="ml-auto flex items-center gap-1.5">
-            {runs.length > 1 && run ? (
-              <select value={run.id} onChange={(e) => onSelectRun(e.target.value)} className="select-pill h-8 max-w-[18rem] rounded-full bg-paper-2 pl-3 text-[12.5px] font-medium text-ink-2" aria-label="볼 결과 고르기">
+        {/* 결과 막대: 볼 결과 고르기와 채택 (분석 결과가 있을 때만) */}
+        {run ? (
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-1.5">
+            <span className="text-[12px] text-ink-3">보고 있는 결과</span>
+            {runs.length > 1 ? (
+              <select value={run.id} onChange={(e) => onSelectRun(e.target.value)} className="select-pill h-8 max-w-[22rem] rounded-full bg-paper-2 pl-3 text-[12.5px] font-medium text-ink-2" aria-label="볼 결과 고르기">
                 {runs.map((r, i) => (
                   <option key={r.id} value={r.id}>
                     #{runs.length - i} {describeParams(r)}
                   </option>
                 ))}
               </select>
-            ) : null}
-            {run && adoptedId === run.id ? <Badge tone="ok">채택된 결과</Badge> : null}
-            {canAdopt && run && adoptedId !== run.id ? (
+            ) : (
+              <span className="text-[12.5px] font-medium text-ink-2">{describeParams(run)}</span>
+            )}
+            {adoptedId === run.id ? <Badge tone="ok">채택된 결과</Badge> : null}
+            <span className="ml-auto" />
+            {canAdopt && adoptedId !== run.id && step !== "compare" ? (
               <Button size="sm" variant="secondary" onClick={onAdopt} className="h-8">
                 이 결과로 이름 붙이기 <ArrowRight size={13} />
               </Button>
             ) : null}
-            <span className="mx-0.5 h-5 w-px bg-line" aria-hidden />
-            <button
-              type="button"
-              onClick={toggleFull}
-              aria-pressed={full}
-              aria-label={full ? "작업대 원래 크기로" : "작업대 크게"}
-              title={full ? "안내 띠를 다시 펴고 원래 크기로" : "안내 띠를 접고 작업대를 화면에 맞추기"}
-              className="pressable flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium text-ink-2 hover:bg-paper-2 hover:text-ink"
-            >
-              {full ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-              <span className="hidden lg:inline">{full ? "원래대로" : "작업대 크게"}</span>
-            </button>
-          </span>
-        </div>
+          </div>
+        ) : null}
 
         <div className="flex min-h-0 flex-1">
           <ToolPalette
@@ -678,14 +618,19 @@ function StepBar({
   locked,
   onStep,
   next,
+  full,
+  onToggleFull,
+  prev,
 }: {
   step: Preset;
   done: Record<Preset, boolean>;
   locked: Partial<Record<Preset, boolean>>;
   onStep: (p: Preset) => void;
   next: StepNext;
+  full: boolean;
+  onToggleFull: () => void;
+  prev: { label: string; onClick: () => void } | null;
 }) {
-  const cur = STEPS.find((x) => x.key === step) ?? STEPS[0];
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-line bg-surface-2/60 px-3 py-2">
       <ol className="flex items-center" aria-label="분석 단계">
@@ -693,14 +638,14 @@ function StepBar({
           const active = x.key === step;
           const isLocked = !!locked[x.key];
           return (
-            <li key={x.key} className="flex items-center">
+            <li key={x.key} className="group/step relative flex items-center">
               {i ? <span className={clsx("mx-1 h-px w-3 sm:w-5", done[STEPS[i - 1].key] ? "bg-accent/50" : "bg-line")} aria-hidden /> : null}
               <button
                 type="button"
                 onClick={() => onStep(x.key)}
                 disabled={isLocked}
                 aria-current={active ? "step" : undefined}
-                title={isLocked ? "먼저 분석하기를 눌러요" : `${x.n}단계 ${x.label}: ${x.guide}`}
+                aria-describedby={`step-tip-${x.key}`}
                 className={clsx(
                   "pressable flex h-8 items-center gap-1.5 rounded-full pl-1 pr-3 text-[13px] font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45",
                   active ? "bg-accent text-on-accent shadow-sm" : "text-ink-2 hover:bg-paper-2 hover:text-ink",
@@ -716,14 +661,25 @@ function StepBar({
                 </span>
                 {x.label}
               </button>
+              {/* 마우스를 올리거나 키보드로 고르면 이 단계에서 할 일 */}
+              <span
+                id={`step-tip-${x.key}`}
+                role="tooltip"
+                className="pointer-events-none absolute left-1/2 top-full z-30 mt-2 w-max max-w-[17rem] -translate-x-1/2 translate-y-1 rounded-lg bg-ink px-3 py-2 text-[12.5px] leading-snug font-medium text-paper opacity-0 shadow-lg transition-[opacity,transform] delay-0 duration-150 group-hover/step:translate-y-0 group-hover/step:opacity-100 group-hover/step:delay-200 group-focus-within/step:translate-y-0 group-focus-within/step:opacity-100"
+              >
+                {isLocked ? "먼저 2단계 묶기에서 분석하기를 눌러요." : x.guide}
+              </span>
             </li>
           );
         })}
       </ol>
-      <p className="min-w-0 flex-1 truncate text-[13px] text-ink-2" title={cur.guide}>
-        <span className="mr-1.5 font-semibold text-ink">이번 단계</span>
-        {cur.guide}
-      </p>
+      <span className="flex-1" />
+      {prev ? (
+        <Button size="sm" variant="secondary" onClick={prev.onClick} className="h-8 shrink-0">
+          <ArrowLeft size={13} />
+          이전: {prev.label}
+        </Button>
+      ) : null}
       {next ? (
         <Button size="sm" variant="primary" onClick={next.onClick} disabled={next.disabled} loading={next.loading} className="h-8 shrink-0">
           {next.icon === "play" && !next.loading ? <Play size={13} /> : null}
@@ -731,6 +687,17 @@ function StepBar({
           {next.icon ? null : <ArrowRight size={13} />}
         </Button>
       ) : null}
+      <button
+        type="button"
+        onClick={onToggleFull}
+        aria-pressed={full}
+        aria-label={full ? "작업대 원래 크기로" : "작업대 크게"}
+        title={full ? "안내 띠를 다시 펴고 원래 크기로" : "안내 띠를 접고 작업대를 화면에 맞추기"}
+        className="pressable flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium text-ink-2 hover:bg-paper-2 hover:text-ink"
+      >
+        {full ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+        <span className="hidden lg:inline">{full ? "원래대로" : "작업대 크게"}</span>
+      </button>
     </div>
   );
 }
