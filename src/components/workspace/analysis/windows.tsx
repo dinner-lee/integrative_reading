@@ -92,7 +92,7 @@ export function MaterialTable({
           onChange={setFilter}
           options={[
             { value: "all", label: `전체 ${counts.all}` },
-            { value: "undecided", label: `아직 ${counts.undecided}` },
+            { value: "undecided", label: `미분류 ${counts.undecided}` },
             { value: "selected", label: `선정 ${counts.selected}` },
             { value: "hold", label: `보류 ${counts.hold}` },
             { value: "excluded", label: `제외 ${counts.excluded}` },
