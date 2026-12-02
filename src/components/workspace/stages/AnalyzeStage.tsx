@@ -512,6 +512,25 @@ function AnalyzeWorkbench({
           onStep={(p) => applyPreset(p, "stepbar")}
           full={full}
           onToggleFull={toggleFull}
+          runPicker={
+            run ? (
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="shrink-0 text-[12.5px] text-ink-3">분석 모델</span>
+                {runs.length > 1 ? (
+                  <select value={run.id} onChange={(e) => onSelectRun(e.target.value)} className="select-pill h-8 min-w-0 max-w-[17rem] rounded-full bg-paper-2 pl-3 text-[12.5px] font-medium text-ink-2" aria-label="분석 모델" title={describeParams(run)}>
+                    {runs.map((r, i) => (
+                      <option key={r.id} value={r.id}>
+                        #{runs.length - i} {describeParams(r)}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="truncate text-[12.5px] font-medium text-ink-2">{describeParams(run)}</span>
+                )}
+                {adoptedId === run.id ? <Badge tone="ok">채택</Badge> : null}
+              </span>
+            ) : null
+          }
           prev={(() => {
             const i = STEPS.findIndex((x) => x.key === step);
             return i > 0 ? { label: STEPS[i - 1].label, onClick: () => applyPreset(STEPS[i - 1].key, "prev") } : null;
@@ -533,31 +552,6 @@ function AnalyzeWorkbench({
                     })()
           }
         />
-        {/* 결과 막대: 볼 결과 고르기와 채택 (분석 결과가 있을 때만) */}
-        {run ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-1.5">
-            <span className="text-[12px] text-ink-3">보고 있는 결과</span>
-            {runs.length > 1 ? (
-              <select value={run.id} onChange={(e) => onSelectRun(e.target.value)} className="select-pill h-8 max-w-[22rem] rounded-full bg-paper-2 pl-3 text-[12.5px] font-medium text-ink-2" aria-label="볼 결과 고르기">
-                {runs.map((r, i) => (
-                  <option key={r.id} value={r.id}>
-                    #{runs.length - i} {describeParams(r)}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="text-[12.5px] font-medium text-ink-2">{describeParams(run)}</span>
-            )}
-            {adoptedId === run.id ? <Badge tone="ok">채택된 결과</Badge> : null}
-            <span className="ml-auto" />
-            {canAdopt && adoptedId !== run.id && step !== "compare" ? (
-              <Button size="sm" variant="secondary" onClick={onAdopt} className="h-8">
-                이 결과로 이름 붙이기 <ArrowRight size={13} />
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-
         <div className="flex min-h-0 flex-1">
           <ToolPalette
             groups={GROUPS.map((g) => ({ ...g, tools: g.tools.filter((k) => lda || !LDA_ONLY.includes(k)).map((k) => ({ key: k, ...TOOLS[k], label: titleOf(k) })) }))}
@@ -621,6 +615,7 @@ function StepBar({
   full,
   onToggleFull,
   prev,
+  runPicker,
 }: {
   step: Preset;
   done: Record<Preset, boolean>;
@@ -630,6 +625,7 @@ function StepBar({
   full: boolean;
   onToggleFull: () => void;
   prev: { label: string; onClick: () => void } | null;
+  runPicker: React.ReactNode;
 }) {
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-line bg-surface-2/60 px-3 py-2">
@@ -674,6 +670,7 @@ function StepBar({
         })}
       </ol>
       <span className="flex-1" />
+      {runPicker}
       {prev ? (
         <Button size="sm" variant="secondary" onClick={prev.onClick} className="h-8 shrink-0">
           <ArrowLeft size={13} />
