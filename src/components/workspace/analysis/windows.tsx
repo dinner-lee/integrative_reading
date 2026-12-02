@@ -117,8 +117,8 @@ export function MaterialTable({
                 />
               </th>
               <th className="px-2 py-2 font-medium">자료</th>
-              <th className="px-2 py-2 font-medium">묶음</th>
-              <th className="px-2 py-2 font-medium">판단</th>
+              <th className="whitespace-nowrap px-2 py-2 font-medium">묶음</th>
+              <th className="whitespace-nowrap px-2 py-2 font-medium">판단</th>
               <th className="px-2 py-2 font-medium">근거</th>
             </tr>
           </thead>
@@ -149,8 +149,8 @@ export function MaterialTable({
                       onChange={(e) => setCond({ ...cond, materialIds: e.target.checked ? [...cond.materialIds, m.id] : cond.materialIds.filter((x) => x !== m.id) })}
                     />
                   </td>
-                  <td className="max-w-[15rem] px-2 py-1.5">
-                    <span className="flex items-center gap-1">
+                  <td className="px-2 py-1.5">
+                    <span className="flex w-[15rem] max-w-[15rem] items-center gap-1">
                       <button type="button" onClick={() => onSelect?.(m.id)} onDoubleClick={() => onOpen(m)} className={clsx("min-w-0 truncate text-left font-medium hover:text-accent", st === "excluded" && "line-through")}>
                         {m.title}
                       </button>
@@ -160,11 +160,11 @@ export function MaterialTable({
                     </span>
                     <span className="block text-[11.5px] text-ink-3">{m.content.length.toLocaleString()}자</span>
                   </td>
-                  <td className="px-2 py-1.5">
+                  <td className="whitespace-nowrap px-2 py-1.5">
                     {a ? (
-                      <span className="inline-flex max-w-[9rem] items-center gap-1.5 truncate">
+                      <span className="inline-flex max-w-[9rem] items-center gap-1.5" title={a.label}>
                         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: a.color }} />
-                        {a.label}
+                        <span className="truncate">{a.label}</span>
                       </span>
                     ) : rc !== undefined ? (
                       <span className="inline-flex items-center gap-1.5 text-ink-2">
@@ -175,8 +175,8 @@ export function MaterialTable({
                       <span className="text-ink-3">—</span>
                     )}
                   </td>
-                  <td className="px-2 py-1.5">
-                    <div className="flex gap-1" role="radiogroup" aria-label={`${m.title} 판단`}>
+                  <td className="whitespace-nowrap px-2 py-1.5">
+                    <div className="flex flex-nowrap gap-1" role="radiogroup" aria-label={`${m.title} 판단`}>
                       {DECISIONS.map((d) => (
                         <button
                           key={d.value}
@@ -186,7 +186,7 @@ export function MaterialTable({
                           disabled={!canEdit}
                           onClick={() => setDecision(m.id, { status: st === d.value ? "undecided" : d.value })}
                           className={clsx(
-                            "pressable h-6 rounded-full px-2 text-[12px] font-medium disabled:cursor-default",
+                            "pressable h-6 shrink-0 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium disabled:cursor-default",
                             st === d.value ? (d.tone === "ok" ? "bg-ok text-on-accent" : d.tone === "warn" ? "bg-warn text-on-accent" : "bg-bad text-on-accent") : "bg-paper-2 text-ink-2 hover:bg-paper-3",
                           )}
                         >
