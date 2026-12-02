@@ -7,3 +7,15 @@ export const CLUSTER_COLORS = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#946
 export function clusterColor(i: number) {
   return CLUSTER_COLORS[((i % CLUSTER_COLORS.length) + CLUSTER_COLORS.length) % CLUSTER_COLORS.length];
 }
+
+/** 교사 대시보드: 단계별 색 (Tableau 10에서 단계 순서대로) */
+export const STAGE_COLORS: Record<string, string> = {
+  plan: "#4e79a7",
+  collect: "#f28e2b",
+  analyze: "#e15759",
+  organize: "#76b7b2",
+  write: "#59a14f",
+  reflect: "#b07aa1",
+  peer: "#9c755f",
+  none: "#bab0ac",
+};

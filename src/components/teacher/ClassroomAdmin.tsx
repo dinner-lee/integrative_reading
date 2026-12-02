@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, Copy, Download, ExternalLink, Pencil, Plus, RefreshCw, Trash2, UserMinus } from "lucide-react";
+import { Activity, ArrowLeft, Check, Copy, Download, ExternalLink, Pencil, Plus, RefreshCw, Trash2, UserMinus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -159,6 +159,9 @@ export function ClassroomAdmin({ classroomId }: { classroomId: string }) {
           <Pencil size={15} />
         </button>
         {c.archived ? <Badge>보관됨 · 학생 입장 불가</Badge> : null}
+        <Link href={`/teacher/c/${classroomId}/live`} className="pressable ml-auto inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-on-primary hover:opacity-90">
+          <Activity size={15} /> 수업 현황 대시보드
+        </Link>
       </div>
       {error ? <Notice tone="bad" className="mb-4">{error}</Notice> : null}
 

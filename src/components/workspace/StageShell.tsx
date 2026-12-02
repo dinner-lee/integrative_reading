@@ -5,7 +5,7 @@ import { ArrowLeft, Lock } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { track } from "@/lib/client/logger";
+import { setLogStage, track } from "@/lib/client/logger";
 import { STAGES, type StageKey } from "@/lib/stages";
 import { Logo } from "../Logo";
 import { springs } from "../motion";
@@ -66,10 +66,12 @@ export function StageShell({
     enteredAt.current = Date.now();
     const peer = isOwnGroup ? undefined : groupId;
     track("stage.enter", { stage, peer }, { stage, groupId: peer });
+    setLogStage(stage);
     localStorageSet(`stage:${groupId}`, stage);
     window.scrollTo({ top: 0 });
     return () => {
       track("stage.leave", { stage, ms: Date.now() - enteredAt.current, peer }, { stage, groupId: peer });
+      setLogStage(null);
     };
   }, [stage, updatePresence, groupId, isOwnGroup]);
 

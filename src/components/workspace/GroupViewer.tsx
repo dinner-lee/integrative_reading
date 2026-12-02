@@ -4,6 +4,7 @@ import { MenuSection } from "../SettingsMenu";
 import { ThemeToggle } from "../ThemeToggle";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client/api";
+import { startActivityTracking } from "@/lib/client/activity";
 import { setLogClassroom } from "@/lib/client/logger";
 import { STAGE_KEYS } from "@/lib/stages";
 import { Badge, Notice, Spinner } from "../ui";
@@ -39,6 +40,7 @@ function Loading({ error }: { error: string | null }) {
 export function PeerViewer({ groupId, initialStage }: { groupId: string; initialStage?: string }) {
   const { me } = useMe(60000);
   const { info, error } = useGroupInfo(groupId);
+  useEffect(() => startActivityTracking(), []);
   if (!me || !info) return <Loading error={error} />;
   return (
     <LiveProviders>
@@ -90,7 +92,7 @@ export function PeerViewer({ groupId, initialStage }: { groupId: string; initial
 }
 
 /** 교사: 모둠 공간 보기 (내용은 읽기 전용, 댓글로 안내 가능) */
-export function TeacherGroupViewer({ groupId, teacher }: { groupId: string; teacher: { id: string; name: string } }) {
+export function TeacherGroupViewer({ groupId, teacher, initialStage }: { groupId: string; teacher: { id: string; name: string }; initialStage?: string }) {
   const { info, error } = useGroupInfo(groupId);
   useEffect(() => {
     if (info) setLogClassroom(info.classroom.id);
@@ -116,6 +118,7 @@ export function TeacherGroupViewer({ groupId, teacher }: { groupId: string; teac
         <StageShell
           openStages={STAGE_KEYS}
           hideStages={["reflect"]}
+          initialStage={initialStage}
           title={info.classroom.name}
           badge={
             <>

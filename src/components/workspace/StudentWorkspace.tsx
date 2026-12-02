@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api, ClientApiError } from "@/lib/client/api";
+import { startActivityTracking } from "@/lib/client/activity";
 import { track } from "@/lib/client/logger";
 import { MenuItem, MenuSection } from "../SettingsMenu";
 import { ThemeToggle } from "../ThemeToggle";
@@ -50,6 +51,7 @@ export async function logout(router: ReturnType<typeof useRouter>) {
 export function StudentWorkspace() {
   const router = useRouter();
   const { me, error, reload } = useMe();
+  useEffect(() => startActivityTracking(), []);
 
   if (!me) {
     return (

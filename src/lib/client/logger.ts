@@ -15,8 +15,10 @@ type Pending = {
 let queue: Pending[] = [];
 let timer: ReturnType<typeof setInterval> | null = null;
 let classroomId: string | undefined;
+/** 지금 학생이 보고 있는 자기 모둠 단계. 단계를 따로 적지 않은 사건에 붙인다. */
+let currentStage: string | null = null;
 
-function flush(useBeacon = false) {
+export function flush(useBeacon = false) {
   if (!queue.length) return;
   const events = queue.splice(0, 100);
   const body = JSON.stringify({ events, classroomId });
@@ -38,6 +40,10 @@ function ensureTimer() {
   });
 }
 
+export function setLogStage(stage: string | null) {
+  currentStage = stage;
+}
+
 /** 교사 화면에서 로그를 남길 때 학급을 지정 */
 export function setLogClassroom(id: string) {
   classroomId = id;
@@ -45,7 +51,7 @@ export function setLogClassroom(id: string) {
 
 export function track(type: string, payload?: Record<string, unknown>, opts?: { stage?: string | null; groupId?: string | null }) {
   ensureTimer();
-  queue.push({ type, payload, stage: opts?.stage ?? null, groupId: opts?.groupId, at: Date.now() });
+  queue.push({ type, payload, stage: opts?.stage ?? currentStage, groupId: opts?.groupId, at: Date.now() });
   if (queue.length >= 50) flush();
 }
 
