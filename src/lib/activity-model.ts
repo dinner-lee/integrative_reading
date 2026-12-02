@@ -200,7 +200,7 @@ export function logLines(events: ActEvent[], stageLabel: (k: string | null) => s
       }
       case "presence.blur": {
         closeAway(e.t);
-        const l: LogLine = { t: e.t, kind: "away", mode: "blur", text: "다른 창으로 이동(화면은 보이는 채)" };
+        const l: LogLine = { t: e.t, kind: "away", mode: "blur", text: "다른 창으로 이동(다른 화면을 위에 띄움)" };
         out.push(l);
         open.blur = l;
         break;

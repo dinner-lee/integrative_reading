@@ -211,7 +211,7 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
             <Tile label="접속 중" value={online.length} sub={`전체 ${rows.length}명`} color={MODE_COLOR.active} />
             <Tile label="활동 중" value={count("active")} color={MODE_COLOR.active} />
             <Tile label="입력 없음" value={count("idle")} sub="2분 넘게" color={MODE_COLOR.idle} />
-            <Tile label="다른 창" value={count("blur")} sub="화면은 보이는 채" color={MODE_COLOR.blur} />
+            <Tile label="다른 창" value={count("blur")} sub="다른 화면을 위에 띄움" color={MODE_COLOR.blur} />
             <Tile label="화면 숨김" value={count("hidden")} sub="탭 전환·최소화" color={MODE_COLOR.hidden} />
             <Tile label="도움 필요" value={needHelp.length} sub="아래 목록" color="var(--warn)" />
           </>
