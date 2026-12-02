@@ -2,7 +2,7 @@
 
 import { LiveList, LiveObject } from "@liveblocks/client";
 import { useMutation, useStorage, useUpdateMyPresence } from "@liveblocks/react/suspense";
-import { ArrowRight, Ban, ChartBarBig, ChartBarStacked, ChartColumn, ChartLine, ChartScatter, Gauge, GitCompare, Grid3x3, ListOrdered, Orbit, Sheet, Maximize2, Minimize2, Play, Settings2, Table2, Tags, Type, type LucideIcon } from "lucide-react";
+import { ArrowRight, Ban, Check, ChartBarBig, ChartBarStacked, ChartColumn, ChartLine, ChartScatter, Gauge, GitCompare, Grid3x3, ListOrdered, Orbit, Sheet, Maximize2, Minimize2, Play, Settings2, Table2, Tags, Type, type LucideIcon } from "lucide-react";
 import { nanoid } from "nanoid";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
@@ -26,7 +26,7 @@ export { describeParams };
 
 /* 작업대의 창(도구) */
 type Tool = "table" | "prep" | "stopwords" | "method" | "summary" | "matrix" | "terms" | "similarity" | "kchoice" | "clusters" | "map" | "labels" | "topicDist" | "topicMap" | "history" | "board";
-type Preset = "prep" | "result" | "name";
+type Preset = "prep" | "method" | "result" | "compare" | "name";
 
 const TOOLS: Record<Tool, { label: string; icon: LucideIcon }> = {
   table: { label: "자료 표", icon: Table2 },
@@ -58,9 +58,17 @@ const GROUPS: { step: number; label: string; tools: Tool[] }[] = [
 /** LDA 결과에서만 뜻이 있는 창 (k-평균 결과를 볼 때는 도구 막대에서 숨긴다) */
 const LDA_ONLY: Tool[] = ["topicDist", "topicMap"];
 
-const PRESET_LABEL: Record<Preset, string> = { prep: "자료 준비", result: "결과 보기", name: "이름·선별" };
+/** 작업대 위 단계 막대: 단계를 누르면 그 단계에 쓰는 창이 한 번에 놓인다 */
+const STEPS: { key: Preset; n: number; label: string; guide: string }[] = [
+  { key: "prep", n: 1, label: "준비", guide: "분석에 넣을 자료를 고르고, 불용어와 형태소 결과를 살펴봐요." },
+  { key: "method", n: 2, label: "묶기", guide: "묶는 방법과 묶음 수를 정하고 분석하기를 눌러요." },
+  { key: "result", n: 3, label: "결과", guide: "묶음 낱말과 자료 지도를 보고, 자료가 왜 그렇게 묶였는지 생각해 봐요." },
+  { key: "compare", n: 4, label: "비교", guide: "조건을 바꿔 다시 분석한 결과와 견주어 보고, 이름을 붙일 결과를 골라요." },
+  { key: "name", n: 5, label: "선별", guide: "묶음에 이름을 붙이고, 자료마다 선정·보류·제외를 정해요." },
+];
+const isPreset = (v: unknown): v is Preset => STEPS.some((x) => x.key === v);
 
-/** 기본 배치 세 가지: 작업 공간 크기에 맞춰 창을 나눠 놓는다 */
+/** 단계별 배치: 작업 공간 크기에 맞춰 창을 나눠 놓는다 */
 function presetFor(name: Preset, W: number, H: number): Layout<Tool> {
   const w = Math.max(W, 760);
   const h = Math.max(H, 480);
@@ -68,15 +76,29 @@ function presetFor(name: Preset, W: number, H: number): Layout<Tool> {
   let order: Tool[];
   if (name === "prep") {
     const inner = w - G * 4;
-    const c1 = Math.round(inner * 0.4);
-    const c2 = Math.round(inner * 0.33);
+    const c1 = Math.round(inner * 0.42);
+    const c2 = Math.round(inner * 0.32);
     const c3 = inner - c1 - c2;
-    const hh = Math.round((h - G * 3) / 2);
     wins.table = { x: G, y: G, w: c1, h: h - G * 2 };
     wins.prep = { x: G * 2 + c1, y: G, w: c2, h: h - G * 2 };
-    wins.method = { x: G * 3 + c1 + c2, y: G, w: c3, h: hh };
-    wins.stopwords = { x: G * 3 + c1 + c2, y: G * 2 + hh, w: c3, h: h - G * 3 - hh };
-    order = ["stopwords", "method", "prep", "table"];
+    wins.stopwords = { x: G * 3 + c1 + c2, y: G, w: c3, h: h - G * 2 };
+    order = ["stopwords", "prep", "table"];
+  } else if (name === "method") {
+    const lw = Math.round((w - G * 3) * 0.42);
+    const rw = w - G * 3 - lw;
+    const th = Math.round((h - G * 3) * 0.5);
+    wins.method = { x: G, y: G, w: lw, h: h - G * 2 };
+    wins.kchoice = { x: G * 2 + lw, y: G, w: rw, h: th };
+    wins.table = { x: G * 2 + lw, y: G * 2 + th, w: rw, h: h - G * 3 - th };
+    order = ["table", "kchoice", "method"];
+  } else if (name === "compare") {
+    const lw = Math.round((w - G * 3) * 0.55);
+    const rw = w - G * 3 - lw;
+    const sh = 168;
+    wins.history = { x: G, y: G, w: lw, h: h - G * 2 };
+    wins.summary = { x: G * 2 + lw, y: G, w: rw, h: sh };
+    wins.clusters = { x: G * 2 + lw, y: G * 2 + sh, w: rw, h: h - G * 3 - sh };
+    order = ["clusters", "summary", "history"];
   } else if (name === "result") {
     const sh = 168;
     const half = Math.round((w - G * 3) / 2);
@@ -101,7 +123,7 @@ function presetFor(name: Preset, W: number, H: number): Layout<Tool> {
 
 /** 창 하나를 처음 열 때의 자리: 기본 배치에 들어 있는 창은 그 자리, 아니면 가운데쯤 계단식 */
 function homeOf(tool: Tool, W: number, H: number, n: number): Win {
-  for (const p of ["prep", "result", "name"] as Preset[]) {
+  for (const p of ["prep", "method", "result", "compare", "name"] as Preset[]) {
     const win = presetFor(p, W, H).wins[tool];
     if (win) return win;
   }
@@ -117,6 +139,15 @@ export function AnalyzeStage() {
   const { runs, notify: notifyRuns } = useRuns(groupId);
   const board = useStorage((root) => root.board);
   const namedCount = useStorage((root) => root.clusters?.filter((c) => c.name.trim()).length ?? 0);
+  const sortedAll = useStorage((root) => {
+    const cs = root.clusters ?? [];
+    const ids = cs.flatMap((c) => c.materialIds);
+    if (!cs.length || !ids.length || cs.some((c) => !c.name.trim())) return false;
+    return ids.every((id) => {
+      const d = root.decisions?.[id];
+      return !!d && d.status !== "undecided";
+    });
+  });
   const updatePresence = useUpdateMyPresence();
 
   const { defaults: fetched, error: defaultsError } = useAnalysisDefaults(canEdit);
@@ -193,6 +224,7 @@ export function AnalyzeStage() {
       canAdopt={canEdit && viewer.role === "student"}
       adoptedId={board?.runId ?? null}
       namedCount={namedCount}
+      sortedAll={sortedAll}
       picked={picked}
       onPick={select}
       onOpenMaterial={setViewing}
@@ -249,6 +281,7 @@ function AnalyzeWorkbench({
   canAdopt,
   adoptedId,
   namedCount,
+  sortedAll,
   picked,
   onPick,
   onOpenMaterial,
@@ -276,6 +309,7 @@ function AnalyzeWorkbench({
   canAdopt: boolean;
   adoptedId: string | null;
   namedCount: number;
+  sortedAll: boolean;
   picked: string | null;
   onPick: (id: string) => void;
   onOpenMaterial: (m: Material) => void;
@@ -306,6 +340,15 @@ function AnalyzeWorkbench({
     }
     track("analysis.workbench_full", { on: next }, { stage: "analyze" });
   };
+  const stepKey = `${storageKey}.step`;
+  const [step, setStep] = useState<Preset>(() => {
+    try {
+      const saved = typeof window !== "undefined" ? window.localStorage.getItem(stepKey) : null;
+      return isPreset(saved) ? saved : initialPreset;
+    } catch {
+      return initialPreset;
+    }
+  });
   const narrow = L.size.w > 0 && L.size.w < NARROW;
   const top = L.layout?.order[L.layout.order.length - 1] ?? null;
   const openSet = new Set(L.layout?.order ?? []);
@@ -320,6 +363,12 @@ function AnalyzeWorkbench({
   };
   const applyPreset = (p: Preset, via: string) => {
     L.preset(p);
+    setStep(p);
+    try {
+      window.localStorage.setItem(stepKey, p);
+    } catch {
+      /* 저장이 막혀도 이번 화면에서는 바뀐다 */
+    }
     track("analysis.layout_preset", { preset: p, via }, { stage: "analyze" });
   };
 
@@ -371,7 +420,7 @@ function AnalyzeWorkbench({
   async function onRun() {
     track("analysis.run_click", { method: cond.method, k: cond.mining.k }, { stage: "analyze" });
     const ok = await runAnalysis();
-    if (ok) L.ensureOpen(["summary", "matrix", "clusters", "map"]);
+    if (ok) applyPreset("result", "auto_run");
   }
 
   function addStopword(w: string) {
@@ -458,6 +507,28 @@ function AnalyzeWorkbench({
       ) : null}
 
       <div className={clsx("card flex min-h-[560px] flex-col overflow-clip transition-[height] duration-300 ease-out motion-reduce:transition-none", full ? "h-[calc(100dvh-112px)]" : "h-[calc(100dvh-236px)]")}>
+        <StepBar
+          step={step}
+          done={{ prep: cond.materialIds.length >= 2, method: runs.length > 0, result: !!adoptedId, compare: runs.length >= 2, name: sortedAll }}
+          locked={{ result: !runs.length, compare: !runs.length }}
+          onStep={(p) => applyPreset(p, "stepbar")}
+          next={
+            step === "method"
+              ? canEdit
+                ? { label: "분석하기", icon: "play", onClick: onRun, disabled: offline || running || cond.materialIds.length < 2, loading: running }
+                : null
+              : step === "compare" && canAdopt && run && adoptedId !== run.id
+                ? { label: "이 결과로 이름 붙이기", onClick: onAdopt }
+                : step === "name"
+                  ? null
+                  : (() => {
+                      const i = STEPS.findIndex((x) => x.key === step);
+                      const nx = STEPS[i + 1];
+                      const blocked = (nx.key === "result" || nx.key === "compare") && !runs.length;
+                      return { label: `다음: ${nx.label}`, onClick: () => applyPreset(nx.key, "next"), disabled: blocked };
+                    })()
+          }
+        />
         {/* 메뉴 막대 */}
         <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line px-2 py-1.5">
           <MenuButton
@@ -470,7 +541,9 @@ function AnalyzeWorkbench({
           <MenuButton
             label="보기"
             items={[
-              ...(Object.keys(PRESET_LABEL) as Preset[]).map((p) => ({ label: `기본 배치: ${PRESET_LABEL[p]}`, onSelect: () => applyPreset(p, "menu") })),
+              { label: "이 단계 창 배치로 되돌리기", onSelect: () => applyPreset(step, "menu_reset") },
+              "sep" as const,
+              ...STEPS.map((x) => ({ label: `${x.n} ${x.label} 단계 화면`, onSelect: () => applyPreset(x.key, "menu") })),
               "sep" as const,
               { label: "열린 창 모두 닫기", onSelect: () => L.closeAll() },
             ]}
@@ -554,7 +627,7 @@ function AnalyzeWorkbench({
           />
           <Canvas canvasRef={L.canvasRef} extent={layout && !layout.max && !narrow ? extentOf(layout.wins) : { w: 0, h: 0 }}>
             {layout && !layout.order.length ? (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-ink-3">왼쪽 도구를 눌러 창을 열거나, 보기 메뉴에서 기본 배치를 골라요.</div>
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-ink-3">위 단계를 누르면 그 단계에 쓰는 창이 열려요. 왼쪽 도구로 창을 하나씩 열 수도 있어요.</div>
             ) : null}
             {/* DOM 순서는 고정하고 겹침 순서는 z-index로만 바꾼다: 누르는 도중 노드가 옮겨지면 click이 사라진다 */}
             {(Object.keys(TOOLS) as Tool[]).map((t) => {
@@ -592,6 +665,72 @@ function AnalyzeWorkbench({
         </div>
       </div>
       {children}
+    </div>
+  );
+}
+
+type StepNext = { label: string; onClick: () => void; disabled?: boolean; loading?: boolean; icon?: "play" } | null;
+
+/** 작업대 위 단계 막대: ① 준비 ─ ② 묶기 ─ ③ 결과 ─ ④ 비교 ─ ⑤ 선별, 이번 단계 안내 한 줄, 다음 단추 */
+function StepBar({
+  step,
+  done,
+  locked,
+  onStep,
+  next,
+}: {
+  step: Preset;
+  done: Record<Preset, boolean>;
+  locked: Partial<Record<Preset, boolean>>;
+  onStep: (p: Preset) => void;
+  next: StepNext;
+}) {
+  const cur = STEPS.find((x) => x.key === step) ?? STEPS[0];
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-line bg-surface-2/60 px-3 py-2">
+      <ol className="flex items-center" aria-label="분석 단계">
+        {STEPS.map((x, i) => {
+          const active = x.key === step;
+          const isLocked = !!locked[x.key];
+          return (
+            <li key={x.key} className="flex items-center">
+              {i ? <span className={clsx("mx-1 h-px w-3 sm:w-5", done[STEPS[i - 1].key] ? "bg-accent/50" : "bg-line")} aria-hidden /> : null}
+              <button
+                type="button"
+                onClick={() => onStep(x.key)}
+                disabled={isLocked}
+                aria-current={active ? "step" : undefined}
+                title={isLocked ? "먼저 분석하기를 눌러요" : `${x.n}단계 ${x.label}: ${x.guide}`}
+                className={clsx(
+                  "pressable flex h-8 items-center gap-1.5 rounded-full pl-1 pr-3 text-[13px] font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+                  active ? "bg-accent text-on-accent shadow-sm" : "text-ink-2 hover:bg-paper-2 hover:text-ink",
+                )}
+              >
+                <span
+                  className={clsx(
+                    "flex h-6 w-6 items-center justify-center rounded-full text-[12px] tabular-nums",
+                    active ? "bg-on-accent/20" : done[x.key] ? "bg-accent-soft text-accent" : "bg-paper-2 text-ink-3",
+                  )}
+                >
+                  {done[x.key] && !active ? <Check size={13} strokeWidth={3} aria-label="마침" /> : x.n}
+                </span>
+                {x.label}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="min-w-0 flex-1 truncate text-[13px] text-ink-2" title={cur.guide}>
+        <span className="mr-1.5 font-semibold text-ink">이번 단계</span>
+        {cur.guide}
+      </p>
+      {next ? (
+        <Button size="sm" variant="primary" onClick={next.onClick} disabled={next.disabled} loading={next.loading} className="h-8 shrink-0">
+          {next.icon === "play" && !next.loading ? <Play size={13} /> : null}
+          {next.label}
+          {next.icon ? null : <ArrowRight size={13} />}
+        </Button>
+      ) : null}
     </div>
   );
 }
