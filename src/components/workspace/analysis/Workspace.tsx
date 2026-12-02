@@ -11,13 +11,65 @@ import { Spinner, clsx } from "../../ui";
  *   분석 조건과 결과는 Liveblocks와 서버로 모둠이 함께 쓴다(이 파일은 배치만 다룬다).
  */
 
-export type Win = { x: number; y: number; w: number; h: number; collapsed?: boolean };
+/** restore: 가장자리에 붙이기 전 크기 (붙인 창을 다시 끌어내면 이 크기로 돌아간다) */
+export type Win = { x: number; y: number; w: number; h: number; collapsed?: boolean; restore?: { w: number; h: number } };
 export type Layout<K extends string> = { wins: Partial<Record<K, Win>>; order: K[]; max: K | null };
 
 const GAP = 12;
 const MIN_W = 260;
 const MIN_H = 140;
 const TITLE_H = 40;
+/** 가장자리 붙이기: 포인터가 작업 공간 가장자리에서 이만큼 안쪽이면 붙는다 */
+const SNAP_EDGE = 28;
+/** 모서리(4분의 1) 영역: 옆 가장자리이면서 위·아래 끝에서 이만큼 안 */
+const SNAP_CORNER = 90;
+/** 크기 바꿀 때 작업 공간 가장자리에 끌려 붙는 거리 */
+const SNAP_PULL = 16;
+
+type SnapZone = "left" | "right" | "top" | "tl" | "tr" | "bl" | "br";
+type Rect = { x: number; y: number; w: number; h: number };
+
+/** 보이는 작업 공간(스크롤 포함) 안에서 붙일 자리 */
+function snapRect(zone: SnapZone, view: Rect): Rect {
+  const g = GAP;
+  const hw = Math.round((view.w - g * 3) / 2);
+  const hh = Math.round((view.h - g * 3) / 2);
+  const L = view.x + g;
+  const R = view.x + g * 2 + hw;
+  const T = view.y + g;
+  const B = view.y + g * 2 + hh;
+  const fullH = view.h - g * 2;
+  switch (zone) {
+    case "left":
+      return { x: L, y: T, w: hw, h: fullH };
+    case "right":
+      return { x: R, y: T, w: view.w - g * 3 - hw, h: fullH };
+    case "top":
+      return { x: L, y: T, w: view.w - g * 2, h: fullH };
+    case "tl":
+      return { x: L, y: T, w: hw, h: hh };
+    case "tr":
+      return { x: R, y: T, w: view.w - g * 3 - hw, h: hh };
+    case "bl":
+      return { x: L, y: B, w: hw, h: view.h - g * 3 - hh };
+    case "br":
+      return { x: R, y: B, w: view.w - g * 3 - hw, h: view.h - g * 3 - hh };
+  }
+}
+
+function zoneAt(px: number, py: number, w: number, h: number): SnapZone | null {
+  const nearL = px <= SNAP_EDGE;
+  const nearR = px >= w - SNAP_EDGE;
+  const nearT = py <= SNAP_EDGE;
+  if (nearL || nearR) {
+    if (py <= SNAP_CORNER) return nearL ? "tl" : "tr";
+    if (py >= h - SNAP_CORNER) return nearL ? "bl" : "br";
+    return nearL ? "left" : "right";
+  }
+  if (nearT) return "top";
+  return null;
+}
+
 /** 이보다 좁으면 창을 띄우지 않고 한 번에 한 창씩 꽉 채워 보여 준다 */
 export const NARROW = 860;
 
@@ -180,50 +232,95 @@ export function WindowFrame({
   children: ReactNode;
 }) {
   // 끄는 동안의 이동·크기 변화는 이 창 안에서만 그리고, 놓을 때 한 번 저장한다(다른 창은 다시 그리지 않음)
-  const [drag, setDrag] = useState<{ dx: number; dy: number; dw: number; dh: number } | null>(null);
-  const start = useRef<{ x: number; y: number; mode: "move" | "size" } | null>(null);
+  // snap: 놓으면 붙을 자리(미리 보기), size: 붙였던 창을 끌어내 원래 크기로 돌린 크기와 그에 맞춘 왼쪽 위치
+  const [drag, setDrag] = useState<{ dx: number; dy: number; dw: number; dh: number; snap: Rect | null; size: { w: number; h: number; x: number } | null } | null>(null);
+  const start = useRef<{ x: number; y: number; mode: "move" | "size"; canvas: HTMLElement | null; grabX: number } | null>(null);
   const headingId = useId();
 
   function begin(e: React.PointerEvent, mode: "move" | "size") {
     if (maximized || e.button !== 0) return;
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    start.current = { x: e.clientX, y: e.clientY, mode };
-    setDrag({ dx: 0, dy: 0, dw: 0, dh: 0 });
+    const canvas = (e.currentTarget as HTMLElement).closest<HTMLElement>("[data-workbench-canvas]");
+    // 제목 막대에서 잡은 가로 위치(비율): 원래 크기로 돌아갈 때 손가락 아래 같은 자리가 오게
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    start.current = { x: e.clientX, y: e.clientY, mode, canvas, grabX: Math.min(1, Math.max(0, (e.clientX - box.left) / Math.max(1, box.width))) };
+    setDrag({ dx: 0, dy: 0, dw: 0, dh: 0, snap: null, size: null });
+  }
+  /** 보이는 작업 공간(스크롤 포함, 작업 공간 좌표) */
+  function view(c: HTMLElement | null): Rect {
+    return c ? { x: c.scrollLeft, y: c.scrollTop, w: c.clientWidth, h: c.clientHeight } : { x: 0, y: 0, w: bounds.w, h: bounds.h };
   }
   function moveTo(e: React.PointerEvent) {
     const s = start.current;
     if (!s) return;
     const dx = e.clientX - s.x;
     const dy = e.clientY - s.y;
-    setDrag(s.mode === "move" ? { dx, dy, dw: 0, dh: 0 } : { dx: 0, dy: 0, dw: dx, dh: dy });
+    if (s.mode === "move") {
+      const moved = Math.abs(dx) + Math.abs(dy) > 6;
+      // 붙여 둔 창을 끌어내면 붙이기 전 크기로
+      const size = moved && win.restore ? { ...win.restore, x: win.x + s.grabX * win.w - s.grabX * win.restore.w } : null;
+      let snap: Rect | null = null;
+      if (moved && s.canvas) {
+        const r = s.canvas.getBoundingClientRect();
+        const zone = zoneAt(e.clientX - r.left, e.clientY - r.top, s.canvas.clientWidth, s.canvas.clientHeight);
+        snap = zone ? snapRect(zone, view(s.canvas)) : null;
+      }
+      setDrag({ dx, dy, dw: 0, dh: 0, snap, size });
+    } else {
+      // 크기 바꾸기: 오른쪽·아래 가장자리가 작업 공간 끝 가까이 오면 끝에 맞춘다
+      const v = view(s.canvas);
+      let dw = dx;
+      let dh = dy;
+      const right = win.x + win.w + dw;
+      const bottom = win.y + win.h + dh;
+      if (Math.abs(v.x + v.w - GAP - right) <= SNAP_PULL) dw = v.x + v.w - GAP - win.x - win.w;
+      if (Math.abs(v.y + v.h - GAP - bottom) <= SNAP_PULL) dh = v.y + v.h - GAP - win.y - win.h;
+      setDrag({ dx: 0, dy: 0, dw, dh, snap: null, size: null });
+    }
   }
   function end() {
     const s = start.current;
     start.current = null;
     if (!s || !drag) return setDrag(null);
     if (s.mode === "move") {
-      const x = Math.max(0, Math.min(Math.max(0, bounds.w - 80), win.x + drag.dx));
-      const y = Math.max(0, win.y + drag.dy);
-      onPlace({ x: Math.round(x), y: Math.round(y) });
+      if (drag.snap) {
+        // 붙이기: 자리와 크기를 바꾸고, 붙이기 전 크기를 기억해 둔다
+        onPlace({ ...drag.snap, collapsed: false, restore: win.restore ?? { w: win.w, h: win.h } });
+      } else {
+        const baseX = drag.size ? drag.size.x : win.x;
+        const x = Math.max(0, Math.min(Math.max(0, bounds.w - 80), baseX + drag.dx));
+        const y = Math.max(0, win.y + drag.dy);
+        onPlace(drag.size ? { x: Math.round(x), y: Math.round(y), w: drag.size.w, h: drag.size.h, restore: undefined } : { x: Math.round(x), y: Math.round(y) });
+      }
     } else {
-      onPlace({ w: Math.round(Math.max(MIN_W, win.w + drag.dw)), h: Math.round(Math.max(MIN_H, win.h + drag.dh)) });
+      onPlace({ w: Math.round(Math.max(MIN_W, win.w + drag.dw)), h: Math.round(Math.max(MIN_H, win.h + drag.dh)), restore: undefined });
     }
     setDrag(null);
   }
 
+  const size = drag?.size;
   const style: React.CSSProperties = maximized
     ? { left: 8, top: 8, right: 8, bottom: 8, zIndex: z }
     : {
-        left: win.x,
+        left: size ? size.x : win.x,
         top: win.y,
-        width: Math.max(MIN_W, win.w + (drag?.dw ?? 0)),
-        height: win.collapsed ? TITLE_H : Math.max(MIN_H, win.h + (drag?.dh ?? 0)),
+        width: Math.max(MIN_W, (size ? size.w : win.w) + (drag?.dw ?? 0)),
+        height: win.collapsed ? TITLE_H : Math.max(MIN_H, (size ? size.h : win.h) + (drag?.dh ?? 0)),
         transform: drag && (drag.dx || drag.dy) ? `translate(${drag.dx}px, ${drag.dy}px)` : undefined,
         zIndex: drag ? 999 : z,
       };
 
   return (
+    <>
+    {drag?.snap ? (
+      // 놓으면 붙을 자리 미리 보기
+      <div
+        aria-hidden
+        className="pointer-events-none absolute rounded-2xl bg-accent/12 shadow-[inset_0_0_0_2px_var(--accent)] transition-[left,top,width,height] duration-150 ease-out motion-reduce:transition-none"
+        style={{ left: drag.snap.x, top: drag.snap.y, width: drag.snap.w, height: drag.snap.h, zIndex: 998 }}
+      />
+    ) : null}
     <section
       aria-labelledby={headingId}
       onPointerDownCapture={top ? undefined : onFocus}
@@ -283,6 +380,7 @@ export function WindowFrame({
         />
       ) : null}
     </section>
+    </>
   );
 }
 
@@ -308,6 +406,7 @@ export function Canvas({ canvasRef, extent, children }: { canvasRef: React.RefOb
   return (
     <div
       ref={canvasRef}
+      data-workbench-canvas
       className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-paper"
       style={{ backgroundImage: "radial-gradient(var(--line-strong) 1px, transparent 1px)", backgroundSize: "20px 20px" }}
     >

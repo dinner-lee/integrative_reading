@@ -661,7 +661,11 @@ function StepBar({
               <span
                 id={`step-tip-${x.key}`}
                 role="tooltip"
-                className="pointer-events-none absolute left-1/2 top-full z-30 mt-2 w-max max-w-[17rem] -translate-x-1/2 translate-y-1 rounded-lg bg-ink px-3 py-2 text-[12.5px] leading-snug font-medium text-paper opacity-0 shadow-lg transition-[opacity,transform] delay-0 duration-150 group-hover/step:translate-y-0 group-hover/step:opacity-100 group-hover/step:delay-200 group-focus-within/step:translate-y-0 group-focus-within/step:opacity-100"
+                className={clsx(
+                  "pointer-events-none absolute top-full z-30 mt-2 w-max max-w-[17rem] translate-y-1 rounded-lg bg-ink px-3 py-2 text-[12.5px] leading-snug font-medium text-paper opacity-0 shadow-lg transition-[opacity,transform] delay-0 duration-150",
+                  "group-hover/step:translate-y-0 group-hover/step:opacity-100 group-hover/step:delay-200 group-has-[:focus-visible]/step:translate-y-0 group-has-[:focus-visible]/step:opacity-100",
+                  i === 0 ? "left-0" : "left-1/2 -translate-x-1/2",
+                )}
               >
                 {isLocked ? "먼저 2단계 묶기에서 분석하기를 눌러요." : x.guide}
               </span>
