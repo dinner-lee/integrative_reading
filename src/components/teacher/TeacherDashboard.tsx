@@ -314,7 +314,7 @@ function ViewLink({ href, label = "화면 보기" }: { href: string | null; labe
 
 /* 지금 단계별 학생 */
 function StageBoard({ rows, groups, onOpen, now }: { rows: Row[]; groups: { id: string; name: string }[]; onOpen: (id: string) => void; now: number }) {
-  if (!rows.length) return <Empty title="지금 접속한 학생이 없어요">학생이 작업 화면을 열면 여기에 나타나요.</Empty>;
+  if (!rows.length) return <Empty title="지금 접속한 학생이 없습니다">학생이 작업 화면을 열면 여기에 나타납니다.</Empty>;
   const cols = [...STAGES.map((s) => ({ key: s.key as string, label: s.label })), { key: "peer", label: "다른 모둠 둘러보기" }];
   const groupOrder = new Map(groups.map((g, i) => [g.id, i]));
   return (
