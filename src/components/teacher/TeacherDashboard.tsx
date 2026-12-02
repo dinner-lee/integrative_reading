@@ -229,7 +229,7 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
 
       <Sections>
         {live ? (
-          <Section title="지금 어느 단계에 있나요" desc="접속 중인 학생만 보여요. 이름을 누르면 오늘 기록이 열려요.">
+          <Section title="현재 단계">
             <StageBoard rows={online} groups={data.groups} onOpen={setOpenId} now={now} />
           </Section>
         ) : null}
@@ -262,11 +262,11 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
           </Section>
         ) : null}
 
-        <Section title="학생별 현황" desc={live ? "상태는 학생 화면에서 30초마다 확인해요. 2분 넘게 소식이 없으면 '접속 안 함'으로 바뀌어요." : `${data.date}의 기록이에요.`}>
+        <Section title="학생별 현황" desc={live ? "상태는 학생 화면에서 30초마다 확인합니다. 2분 넘게 소식이 없으면 '접속 안 함'으로 바뀝니다." : `${data.date}의 기록이에요.`}>
           <StudentTable rows={rows} groups={data.groups} live={live} now={now} onOpen={setOpenId} viewHref={viewHref} />
         </Section>
 
-        <Section title="시간 띠" desc="가로축은 시각, 색은 단계예요. 빗금은 화면 숨김, 옅은 색은 다른 창, 점무늬는 입력 없음, 빈 곳은 접속하지 않은 시간이에요.">
+        <Section title="시간 띠">
           <Swimlane rows={rows} groups={data.groups} now={live ? now : null} onOpen={setOpenId} />
         </Section>
       </Sections>
