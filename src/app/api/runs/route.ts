@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { logEvent } from "@/lib/log";
 
 const Body = z.object({
-  method: z.enum(["tfidf_kmeans", "lda", "bertopic"]),
+  method: z.enum(["tfidf_kmeans", "lda"]),
   materialIds: z.array(z.string()).min(2, "자료를 2개 이상 골라 주세요.").max(200),
   preprocess: z.object({
     pos: z.enum(["nouns", "nouns_verbs", "content"]),

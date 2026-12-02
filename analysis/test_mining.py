@@ -23,9 +23,15 @@ def main():
         print(" ", c["docIds"], [t["term"] for t in c["terms"][:5]])
     print("  top terms a:", r["docs"][0]["topTerms"][:3])
     assert sum(c["size"] for c in r["clusters"]) == len(docs)
+    assert r["matrix"]["kind"] == "tfidf" and len(r["matrix"]["values"]) == len(docs)
+    assert all("inertia" in c for c in r["kCandidates"]) and r["axes"][0].startswith("PC1")
+    assert all(c["center"] is not None for c in r["clusters"])
+    print("  matrix", r["matrix"]["shape"], r["matrix"]["terms"][:5], "axes", r["axes"])
 
     r = run_lda(docs, PreprocessOptions(), MiningOptions(k=3))
-    print("lda", r["metrics"])
+    print("lda", r["metrics"], "perplexity by k", r["kCandidates"])
+    assert r["matrix"]["kind"] == "count" and len(r["topicMap"]) == 3
+    print("  topic map", r["topicMap"])
     for c in r["clusters"]:
         print(" ", c["docIds"], [t["term"] for t in c["terms"][:5]])
     print("  warnings:", r["warnings"])

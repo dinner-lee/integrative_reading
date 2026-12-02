@@ -251,7 +251,6 @@ export function ClassroomAdmin({ classroomId }: { classroomId: string }) {
                     }
                   />
                   {m.label}
-                  {m.key === "bertopic" ? <span className="text-xs text-ink-3">(분석 서버에 BERTopic 설치 필요)</span> : null}
                 </label>
               ))}
             </div>

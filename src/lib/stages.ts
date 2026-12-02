@@ -19,21 +19,15 @@ export function isStageKey(v: unknown): v is StageKey {
 export const METHODS = [
   {
     key: "tfidf_kmeans",
-    label: "TF-IDF + k-평균 묶기",
-    short: "TF-IDF",
-    desc: "자료마다 '그 자료에서 자주 나오지만 다른 자료에는 드문 낱말'에 높은 점수를 주고, 점수 모양이 비슷한 자료끼리 묶어요. 한 자료는 한 묶음에만 들어가요.",
+    label: "TF-IDF → k-평균",
+    short: "TF-IDF → k-평균",
+    desc: "먼저 TF-IDF로 자료마다 '그 자료에서 자주 나오지만 다른 자료에는 드문 낱말'에 점수를 매겨 숫자(벡터)로 바꾸고, k-평균으로 점수 모양이 비슷한 자료끼리 묶어요. 한 자료는 한 묶음에만 들어가요.",
   },
   {
     key: "lda",
     label: "LDA 주제 모형",
     short: "LDA",
-    desc: "자료 전체에 숨어 있는 주제 몇 개를 찾고, 자료마다 주제가 얼마씩 섞여 있는지 보여 줘요. 한 자료에 여러 주제가 섞일 수 있어요.",
-  },
-  {
-    key: "bertopic",
-    label: "BERTopic(문장 의미)",
-    short: "BERTopic",
-    desc: "낱말 대신 문장의 의미를 숫자로 바꾼 뒤 비슷한 자료끼리 묶어요. 같은 낱말이 없어도 뜻이 비슷하면 가까워질 수 있어요.",
+    desc: "낱말 빈도를 바탕으로 자료 전체에 숨어 있는 주제 몇 개를 찾고, 자료마다 주제가 얼마씩 섞여 있는지 보여 줘요. 한 자료에 여러 주제가 섞일 수 있어요.",
   },
 ] as const;
 

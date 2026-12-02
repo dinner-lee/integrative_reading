@@ -1,20 +1,21 @@
-"""모둠 자료 묶기: TF-IDF + k-평균, LDA, BERTopic.
+"""모둠 자료 묶기: TF-IDF → k-평균, LDA (scikit-learn 표준 구현).
 
-세 방법 모두 같은 모양의 결과를 돌려주어 화면에서 나란히 비교할 수 있게 한다.
-결과에는 학습자가 '어떻게 묶였는지'를 설명할 수 있도록
-낱말별 TF·IDF·가중치, 문서 간 유사도, 묶음 중심과의 거리 등을 담는다.
+두 방법 모두 같은 모양의 결과를 돌려주어 화면에서 나란히 비교할 수 있게 한다.
+결과에는 노트북에서 pandas·matplotlib으로 그려 볼 법한 자료를 함께 담는다.
+- 문서-낱말 행렬(TF-IDF 또는 낱말 빈도), 자료별 상위 낱말과 TF·IDF·가중치, 자료 사이 코사인 유사도
+- k-평균: 묶음 수별 관성(엘보)·실루엣, PCA 2차원 좌표와 설명 분산, 묶음 중심의 투영
+- LDA: 주제 수별 혼란도, 자료별 주제 비중, 주제 사이 거리 지도(Jensen-Shannon 거리 + PCoA)
 """
 
 from __future__ import annotations
 
 import math
-import os
 from collections import Counter
 from dataclasses import dataclass
 
 import numpy as np
 from sklearn.cluster import KMeans
-from sklearn.decomposition import PCA, LatentDirichletAllocation, TruncatedSVD
+from sklearn.decomposition import PCA, LatentDirichletAllocation
 from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 from sklearn.metrics import silhouette_score
 from sklearn.metrics.pairwise import cosine_similarity
@@ -39,6 +40,9 @@ class MiningOptions:
     seed: int = 42
 
 
+MATRIX_TERMS = 15  # 화면에 보여 줄 문서-낱말 행렬의 열 수(평균 값이 큰 낱말부터)
+
+
 def _identity(x):
     return x
 
@@ -58,33 +62,56 @@ def _round(x: float, d: int = 4) -> float:
     return round(float(x), d)
 
 
-def _coords_2d(matrix) -> list[list[float]]:
-    n = matrix.shape[0]
-    if n < 3:
-        return [[float(i), 0.0] for i in range(n)]
-    try:
-        if hasattr(matrix, "toarray"):
-            reducer = TruncatedSVD(n_components=2, random_state=0)
-            pts = reducer.fit_transform(matrix)
-        else:
-            pts = PCA(n_components=2, random_state=0).fit_transform(matrix)
-    except ValueError:
-        return [[float(i), 0.0] for i in range(n)]
-    # -1~1 범위로 맞춰 화면에 그리기 쉽게
-    span = np.abs(pts).max(axis=0)
+def _pca_2d(dense: np.ndarray, extra: np.ndarray | None = None):
+    """PCA 2차원 좌표. extra(묶음 중심 등)도 같은 축에 투영한다.
+
+    돌려주는 값: (자료 좌표, extra 좌표, 축 이름 두 개).
+    좌표는 -1~1로 맞추되 자료와 extra를 같은 비율로 줄여 위치 관계를 지킨다.
+    """
+    n = dense.shape[0]
+    if n < 3 or dense.shape[1] < 2:
+        pts = np.array([[float(i), 0.0] for i in range(n)])
+        ext = np.zeros((0 if extra is None else extra.shape[0], 2))
+        axes = ["PC1", "PC2"]
+    else:
+        pca = PCA(n_components=2, random_state=0)
+        pts = pca.fit_transform(dense)
+        ext = pca.transform(extra) if extra is not None else np.zeros((0, 2))
+        ratio = pca.explained_variance_ratio_
+        axes = [f"PC1 ({ratio[0] * 100:.1f}%)", f"PC2 ({ratio[1] * 100:.1f}%)"]
+    both = np.vstack([pts, ext]) if len(ext) else pts
+    span = np.abs(both).max(axis=0)
     span[span == 0] = 1
-    pts = pts / span
-    return [[_round(x, 3), _round(y, 3)] for x, y in pts]
+    to = lambda a: [[_round(x, 3), _round(y, 3)] for x, y in (a / span)]  # noqa: E731
+    return to(pts), to(ext) if len(ext) else [], axes
 
 
-def suggest_k(matrix, k_max: int = 8, seed: int = 42) -> list[dict]:
+def _matrix(dense: np.ndarray, vocab, kind: str, d: int) -> dict:
+    """문서-낱말 행렬의 앞부분(평균 값이 큰 낱말 MATRIX_TERMS개)"""
+    order = np.argsort(-dense.mean(axis=0))[:MATRIX_TERMS]
+    return {
+        "kind": kind,
+        "terms": [str(vocab[j]) for j in order],
+        "values": [[_round(dense[i, j], d) for j in order] for i in range(dense.shape[0])],
+        "shape": [int(dense.shape[0]), int(dense.shape[1])],
+    }
+
+
+def kmeans_candidates(matrix, k_max: int = 8, seed: int = 42) -> list[dict]:
+    """묶음 수 k마다 관성(엘보 그림)과 실루엣 점수"""
     n = matrix.shape[0]
     out = []
     for k in range(2, min(k_max, n - 1) + 1):
         km = KMeans(n_clusters=k, n_init=10, random_state=seed).fit(matrix)
         if len(set(km.labels_)) < 2:
             continue
-        out.append({"k": k, "silhouette": _round(silhouette_score(matrix, km.labels_, metric="cosine"))})
+        out.append(
+            {
+                "k": k,
+                "inertia": _round(km.inertia_, 4),
+                "silhouette": _round(silhouette_score(matrix, km.labels_, metric="cosine")),
+            }
+        )
     return out
 
 
@@ -115,21 +142,8 @@ def _effective_min_df(opts: MiningOptions, n_docs: int) -> int:
     return max(1, min(opts.min_df, n_docs))
 
 
-def _resolve_k(matrix, opts: MiningOptions, n_docs: int, warnings: list[str]):
-    candidates = suggest_k(matrix, seed=opts.seed) if n_docs >= 4 else []
-    if opts.k:
-        k = opts.k
-    elif candidates:
-        k = max(candidates, key=lambda c: c["silhouette"])["k"]
-    else:
-        k = min(2, n_docs)
-    if k > n_docs:
-        warnings.append(f"묶음 수({k})가 자료 수({n_docs})보다 많아서 {n_docs}개로 줄였어요.")
-        k = n_docs
-    return max(1, k), candidates
-
-
 def run_tfidf_kmeans(docs: list[Doc], pre: PreprocessOptions, opts: MiningOptions) -> dict:
+    """TF-IDF로 자료를 벡터로 바꾼 뒤 k-평균으로 묶는다"""
     token_lists, preprocessing, warnings = _prepare(docs, pre, opts)
     n = len(docs)
     vec = TfidfVectorizer(
@@ -146,13 +160,24 @@ def run_tfidf_kmeans(docs: list[Doc], pre: PreprocessOptions, opts: MiningOption
         raise ValueError("조건에 맞는 낱말이 없어요. 불용어나 최소 등장 자료 수를 줄여 보세요.")
     vocab = vec.get_feature_names_out()
     idf = vec.idf_
+    dense = X.toarray()
 
-    k, candidates = _resolve_k(X, opts, n, warnings)
+    # 엘보·실루엣은 묶음 수를 직접 정해도 늘 계산해 그림으로 보여 준다
+    candidates = kmeans_candidates(X, seed=opts.seed) if n >= 4 else []
+    if opts.k:
+        k = opts.k
+    elif candidates:
+        k = max(candidates, key=lambda c: c["silhouette"])["k"]
+    else:
+        k = min(2, n)
+    if k > n:
+        warnings.append(f"묶음 수({k})가 자료 수({n})보다 많아서 {n}개로 줄였어요.")
+        k = n
+    k = max(1, k)
+
     km = KMeans(n_clusters=k, n_init=10, random_state=opts.seed).fit(X)
     labels = km.labels_
     centroids = km.cluster_centers_
-    dense = X.toarray()
-
     sim_to_centroid = cosine_similarity(dense, centroids)
     sim = cosine_similarity(dense)
 
@@ -161,16 +186,6 @@ def run_tfidf_kmeans(docs: list[Doc], pre: PreprocessOptions, opts: MiningOption
         row = dense[i]
         counts = Counter(token_lists[i])
         top_idx = np.argsort(-row)[:10]
-        top_terms = [
-            {
-                "term": vocab[j],
-                "tf": counts.get(vocab[j], 0),
-                "idf": _round(idf[j], 3),
-                "weight": _round(row[j]),
-            }
-            for j in top_idx
-            if row[j] > 0
-        ]
         docs_out.append(
             {
                 "id": d.id,
@@ -178,11 +193,15 @@ def run_tfidf_kmeans(docs: list[Doc], pre: PreprocessOptions, opts: MiningOption
                 "cluster": int(labels[i]),
                 "fit": _round(sim_to_centroid[i, labels[i]]),
                 "tokenCount": len(token_lists[i]),
-                "topTerms": top_terms,
+                "topTerms": [
+                    {"term": str(vocab[j]), "tf": counts.get(vocab[j], 0), "idf": _round(idf[j], 3), "weight": _round(row[j])}
+                    for j in top_idx
+                    if row[j] > 0
+                ],
             }
         )
 
-    coords = _coords_2d(X)
+    coords, center_coords, axes = _pca_2d(dense, centroids)
     for d, c in zip(docs_out, coords):
         d["coords"] = c
 
@@ -194,12 +213,13 @@ def run_tfidf_kmeans(docs: list[Doc], pre: PreprocessOptions, opts: MiningOption
             {
                 "id": c,
                 "size": int((labels == c).sum()),
-                "terms": [{"term": vocab[j], "weight": _round(center[j])} for j in idx if center[j] > 0],
+                "terms": [{"term": str(vocab[j]), "weight": _round(center[j])} for j in idx if center[j] > 0],
                 "docIds": [docs[i].id for i in range(n) if labels[i] == c],
+                "center": center_coords[c] if center_coords else None,
             }
         )
 
-    metrics = {"inertia": _round(km.inertia_, 3)}
+    metrics = {"inertia": _round(km.inertia_, 4)}
     if 2 <= k < n:
         metrics["silhouette"] = _round(silhouette_score(X, labels, metric="cosine"))
 
@@ -212,12 +232,47 @@ def run_tfidf_kmeans(docs: list[Doc], pre: PreprocessOptions, opts: MiningOption
         "similarity": [[_round(v, 3) for v in r] for r in sim],
         "metrics": metrics,
         "kCandidates": candidates,
+        "matrix": _matrix(dense, vocab, "tfidf", 3),
+        "axes": axes,
         "preprocessing": preprocessing,
         "warnings": warnings,
     }
 
 
+def _js_distance(p: np.ndarray, q: np.ndarray) -> float:
+    m = (p + q) / 2
+    kl = lambda a, b: float(np.sum(np.where(a > 0, a * np.log2(np.where(a > 0, a, 1) / np.where(b > 0, b, 1)), 0)))  # noqa: E731
+    return math.sqrt(max(0.0, (kl(p, m) + kl(q, m)) / 2))
+
+
+def _pcoa(dist: np.ndarray) -> np.ndarray:
+    """고전적 다차원 척도법(PCoA). pyLDAvis가 주제 거리 지도에 쓰는 기본 방법과 같다."""
+    k = dist.shape[0]
+    j = np.eye(k) - np.ones((k, k)) / k
+    b = -0.5 * j @ (dist**2) @ j
+    vals, vecs = np.linalg.eigh(b)
+    order = np.argsort(vals)[::-1][:2]
+    return vecs[:, order] * np.sqrt(np.clip(vals[order], 0, None))
+
+
+def _topic_map(phi: np.ndarray, prevalence: np.ndarray, seed: int) -> list[dict]:
+    """주제 사이 거리 지도(pyLDAvis와 같은 방식): 주제별 낱말 분포의 Jensen-Shannon 거리를 PCoA로 2차원에"""
+    k = phi.shape[0]
+    if k == 1:
+        pts = np.zeros((1, 2))
+    elif k == 2:
+        d = _js_distance(phi[0], phi[1])
+        pts = np.array([[-d / 2, 0.0], [d / 2, 0.0]])
+    else:
+        dist = np.array([[_js_distance(phi[a], phi[b]) for b in range(k)] for a in range(k)])
+        pts = _pcoa(dist)
+    span = np.abs(pts).max() or 1
+    pts = pts / span
+    return [{"id": t, "x": _round(pts[t, 0], 3), "y": _round(pts[t, 1], 3), "size": _round(prevalence[t], 4)} for t in range(k)]
+
+
 def run_lda(docs: list[Doc], pre: PreprocessOptions, opts: MiningOptions) -> dict:
+    """낱말 빈도 행렬에 LDA 주제 모형을 맞춘다"""
     token_lists, preprocessing, warnings = _prepare(docs, pre, opts)
     n = len(docs)
     vec = CountVectorizer(
@@ -232,12 +287,19 @@ def run_lda(docs: list[Doc], pre: PreprocessOptions, opts: MiningOptions) -> dic
         raise ValueError("조건에 맞는 낱말이 없어요. 불용어나 최소 등장 자료 수를 줄여 보세요.")
     vocab = vec.get_feature_names_out()
 
+    def fit(k: int, iters: int = 100):
+        return LatentDirichletAllocation(n_components=k, random_state=opts.seed, learning_method="batch", max_iter=iters).fit(X)
+
+    # 주제 수별 혼란도(낮을수록 자료를 잘 설명) — 주제 수를 고르는 그림
+    candidates = []
+    if n >= 3:
+        for kk in range(2, min(6, n) + 1):
+            candidates.append({"k": kk, "perplexity": _round(fit(kk, 50).perplexity(X), 2)})
+
     k = opts.k or min(3, n)
     k = max(1, min(k, n))
-    lda = LatentDirichletAllocation(
-        n_components=k, random_state=opts.seed, learning_method="batch", max_iter=100
-    )
-    theta = lda.fit_transform(X)  # 문서별 주제 비중
+    lda = fit(k)
+    theta = lda.transform(X)  # 문서별 주제 비중
     phi = lda.components_ / lda.components_.sum(axis=1, keepdims=True)  # 주제별 낱말 확률
 
     dominant = theta.argmax(axis=1)
@@ -255,7 +317,7 @@ def run_lda(docs: list[Doc], pre: PreprocessOptions, opts: MiningOptions) -> dic
                 "topTerms": [{"term": w, "tf": c, "idf": 0, "weight": c} for w, c in counts.most_common(10)],
             }
         )
-    coords = _coords_2d(theta) if k > 2 else _coords_2d(X)
+    coords, _, axes = _pca_2d(theta if k > 2 else X.toarray().astype(float))
     for d, c in zip(docs_out, coords):
         d["coords"] = c
 
@@ -266,18 +328,16 @@ def run_lda(docs: list[Doc], pre: PreprocessOptions, opts: MiningOptions) -> dic
             {
                 "id": t,
                 "size": int((dominant == t).sum()),
-                "terms": [{"term": vocab[j], "weight": _round(phi[t, j])} for j in idx],
+                "terms": [{"term": str(vocab[j]), "weight": _round(phi[t, j])} for j in idx],
                 "docIds": [docs[i].id for i in range(n) if dominant[i] == t],
             }
         )
 
     mixed = [docs_out[i]["title"] for i in range(n) if theta[i].max() < 0.6]
     if mixed:
-        warnings.append(
-            "한 주제가 60%를 넘지 않는 자료가 있어요(여러 주제가 섞여 있음): " + ", ".join(mixed)
-        )
+        warnings.append("한 주제가 60%를 넘지 않는 자료가 있어요(여러 주제가 섞여 있음): " + ", ".join(mixed))
 
-    metrics = {"perplexity": _round(lda.perplexity(X), 2)}
+    prevalence = theta.mean(axis=0)
     return {
         "method": "lda",
         "k": k,
@@ -285,108 +345,11 @@ def run_lda(docs: list[Doc], pre: PreprocessOptions, opts: MiningOptions) -> dic
         "docs": docs_out,
         "clusters": clusters,
         "similarity": [[_round(v, 3) for v in r] for r in cosine_similarity(theta)],
-        "metrics": metrics,
-        "kCandidates": [],
-        "preprocessing": preprocessing,
-        "warnings": warnings,
-    }
-
-
-def bertopic_available() -> bool:
-    try:
-        import bertopic  # noqa: F401
-        import sentence_transformers  # noqa: F401
-
-        return True
-    except ImportError:
-        return False
-
-
-_EMBEDDER = None
-
-
-def _embedder():
-    global _EMBEDDER
-    if _EMBEDDER is None:
-        from sentence_transformers import SentenceTransformer
-
-        _EMBEDDER = SentenceTransformer(
-            os.environ.get("BERTOPIC_MODEL", "paraphrase-multilingual-MiniLM-L12-v2")
-        )
-    return _EMBEDDER
-
-
-def run_bertopic(docs: list[Doc], pre: PreprocessOptions, opts: MiningOptions) -> dict:
-    if not bertopic_available():
-        raise RuntimeError("BERTopic이 설치되어 있지 않아요(requirements-bertopic.txt).")
-    from bertopic import BERTopic
-
-    token_lists, preprocessing, warnings = _prepare(docs, pre, opts)
-    n = len(docs)
-    if n < 3:
-        raise ValueError("BERTopic은 자료가 3개 이상 있어야 해요.")
-    texts = [d.text[:4000] for d in docs]
-    emb = _embedder().encode(texts, show_progress_bar=False, normalize_embeddings=True)
-
-    k = opts.k or max(2, min(5, n // 3))
-    k = min(k, n)
-    # 자료 수가 적은 교실 상황: UMAP/HDBSCAN 대신 PCA + k-평균을 쓴다.
-    topic_model = BERTopic(
-        umap_model=PCA(n_components=min(5, n - 1), random_state=opts.seed),
-        hdbscan_model=KMeans(n_clusters=k, n_init=10, random_state=opts.seed),
-        vectorizer_model=CountVectorizer(tokenizer=str.split, token_pattern=None, lowercase=False),
-        calculate_probabilities=False,
-    )
-    # 임베딩은 원문으로 만들고, 묶음 대표 낱말(c-TF-IDF)은 전처리한 낱말로 계산한다.
-    joined = [" ".join(t) for t in token_lists]
-    labels, _ = topic_model.fit_transform(joined, embeddings=emb)
-    labels = np.array(labels)
-    topics = sorted(set(labels.tolist()))
-    centroids = np.vstack([emb[labels == t].mean(axis=0) for t in topics])
-    sim_to_centroid = cosine_similarity(emb, centroids)
-    topic_index = {t: i for i, t in enumerate(topics)}
-
-    docs_out = []
-    for i, d in enumerate(docs):
-        counts = Counter(token_lists[i])
-        ti = topic_index[int(labels[i])]
-        docs_out.append(
-            {
-                "id": d.id,
-                "title": d.title,
-                "cluster": ti,
-                "fit": _round(sim_to_centroid[i, ti]),
-                "tokenCount": len(token_lists[i]),
-                "topTerms": [{"term": w, "tf": c, "idf": 0, "weight": c} for w, c in counts.most_common(10)],
-            }
-        )
-    for d, c in zip(docs_out, _coords_2d(emb)):
-        d["coords"] = c
-
-    clusters = []
-    for t in topics:
-        words = topic_model.get_topic(t) or []
-        clusters.append(
-            {
-                "id": topic_index[t],
-                "size": int((labels == t).sum()),
-                "terms": [{"term": w, "weight": _round(s)} for w, s in words[:12]],
-                "docIds": [docs[i].id for i in range(n) if labels[i] == t],
-            }
-        )
-
-    metrics = {}
-    if 2 <= len(topics) < n:
-        metrics["silhouette"] = _round(silhouette_score(emb, labels, metric="cosine"))
-    return {
-        "method": "bertopic",
-        "k": len(topics),
-        "vocabSize": len(topic_model.vectorizer_model.get_feature_names_out()),
-        "docs": docs_out,
-        "clusters": clusters,
-        "similarity": [[_round(v, 3) for v in r] for r in cosine_similarity(emb)],
-        "metrics": metrics,
-        "kCandidates": [],
+        "metrics": {"perplexity": _round(lda.perplexity(X), 2)},
+        "kCandidates": candidates,
+        "matrix": _matrix(X.toarray(), vocab, "count", 0),
+        "axes": axes,
+        "topicMap": _topic_map(phi, prevalence / (prevalence.sum() or 1), opts.seed),
         "preprocessing": preprocessing,
         "warnings": warnings,
     }
@@ -395,5 +358,4 @@ def run_bertopic(docs: list[Doc], pre: PreprocessOptions, opts: MiningOptions) -
 METHODS = {
     "tfidf_kmeans": run_tfidf_kmeans,
     "lda": run_lda,
-    "bertopic": run_bertopic,
 }

@@ -2,7 +2,7 @@
 
 import { LiveList, LiveObject } from "@liveblocks/client";
 import { useMutation, useStorage, useUpdateMyPresence } from "@liveblocks/react/suspense";
-import { ArrowRight, Ban, Boxes, ChartColumn, ChartScatter, Gauge, GitCompare, Grid3x3, Maximize2, Minimize2, Play, Settings2, Table2, Tags, Type, type LucideIcon } from "lucide-react";
+import { ArrowRight, Ban, ChartBarBig, ChartBarStacked, ChartColumn, ChartLine, ChartScatter, Gauge, GitCompare, Grid3x3, ListOrdered, Orbit, Sheet, Maximize2, Minimize2, Play, Settings2, Table2, Tags, Type, type LucideIcon } from "lucide-react";
 import { nanoid } from "nanoid";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
@@ -11,7 +11,7 @@ import { METHODS } from "@/lib/stages";
 import { useDialog } from "../../dialogs";
 import { Badge, Button, Collapse, Empty, Notice, SectionTitle, Spinner, clsx } from "../../ui";
 import { ClusterSettings, StopwordEditor } from "../analysis/Conditions";
-import { Clusters, KChart, MapView, Similarity, TermTable } from "../analysis/ResultView";
+import { ClusterTermsWindow, KChoiceWindow, LabelsWindow, MapWindow, MatrixWindow, SimilarityWindow, TermsWindow, TopicDistWindow, TopicMapWindow } from "../analysis/notebook";
 import { useSharedConditions } from "../analysis/shared";
 import { HistoryWindow, MaterialTable, NoRun, PreprocessWindow, SummaryWindow, describeParams } from "../analysis/windows";
 import { Canvas, LAYOUT_GAP as G, MenuButton, NARROW, ToolPalette, WindowFrame, extentOf, useLayout, type Layout, type Win } from "../analysis/Workspace";
@@ -25,7 +25,7 @@ import type { Material, RunFull } from "../types";
 export { describeParams };
 
 /* 작업대의 창(도구) */
-type Tool = "table" | "prep" | "stopwords" | "method" | "summary" | "terms" | "similarity" | "clusters" | "map" | "history" | "board";
+type Tool = "table" | "prep" | "stopwords" | "method" | "summary" | "matrix" | "terms" | "similarity" | "kchoice" | "clusters" | "map" | "labels" | "topicDist" | "topicMap" | "history" | "board";
 type Preset = "prep" | "result" | "name";
 
 const TOOLS: Record<Tool, { label: string; icon: LucideIcon }> = {
@@ -34,10 +34,15 @@ const TOOLS: Record<Tool, { label: string; icon: LucideIcon }> = {
   stopwords: { label: "불용어", icon: Ban },
   method: { label: "묶기 조건", icon: Settings2 },
   summary: { label: "결과 요약", icon: Gauge },
-  terms: { label: "낱말 점수", icon: ChartColumn },
+  matrix: { label: "TF-IDF 행렬", icon: Sheet },
+  terms: { label: "낱말 점수", icon: ChartBarBig },
   similarity: { label: "자료 사이 거리", icon: Grid3x3 },
-  clusters: { label: "묶음", icon: Boxes },
+  kchoice: { label: "묶음 수 고르기", icon: ChartLine },
+  clusters: { label: "묶음 낱말", icon: ChartColumn },
   map: { label: "자료 지도", icon: ChartScatter },
+  labels: { label: "묶음 표", icon: ListOrdered },
+  topicDist: { label: "자료-주제 비중", icon: ChartBarStacked },
+  topicMap: { label: "주제 거리 지도", icon: Orbit },
   history: { label: "분석 기록·비교", icon: GitCompare },
   board: { label: "묶음 판", icon: Tags },
 };
@@ -45,10 +50,13 @@ const TOOLS: Record<Tool, { label: string; icon: LucideIcon }> = {
 const GROUPS: { step: number; label: string; tools: Tool[] }[] = [
   { step: 1, label: "준비", tools: ["table", "stopwords", "prep"] },
   { step: 2, label: "묶기", tools: ["method"] },
-  { step: 3, label: "결과", tools: ["summary", "clusters", "map", "terms", "similarity"] },
+  { step: 3, label: "결과", tools: ["summary", "matrix", "terms", "similarity", "kchoice", "clusters", "map", "labels", "topicDist", "topicMap"] },
   { step: 4, label: "비교", tools: ["history"] },
   { step: 5, label: "선별", tools: ["board"] },
 ];
+
+/** LDA 결과에서만 뜻이 있는 창 (k-평균 결과를 볼 때는 도구 막대에서 숨긴다) */
+const LDA_ONLY: Tool[] = ["topicDist", "topicMap"];
 
 const PRESET_LABEL: Record<Preset, string> = { prep: "자료 준비", result: "결과 보기", name: "이름·선별" };
 
@@ -75,10 +83,10 @@ function presetFor(name: Preset, W: number, H: number): Layout<Tool> {
     const rest = h - sh - G * 3;
     const rh = Math.round((rest - G) / 2);
     wins.summary = { x: G, y: G, w: w - G * 2, h: sh };
-    wins.clusters = { x: G, y: sh + G * 2, w: half, h: rest };
-    wins.map = { x: G * 2 + half, y: sh + G * 2, w: w - G * 3 - half, h: rh };
-    wins.terms = { x: G * 2 + half, y: sh + G * 3 + rh, w: w - G * 3 - half, h: rest - G - rh };
-    order = ["terms", "map", "clusters", "summary"];
+    wins.map = { x: G, y: sh + G * 2, w: half, h: rest };
+    wins.clusters = { x: G * 2 + half, y: sh + G * 2, w: w - G * 3 - half, h: rh };
+    wins.matrix = { x: G * 2 + half, y: sh + G * 3 + rh, w: w - G * 3 - half, h: rest - G - rh };
+    order = ["matrix", "clusters", "map", "summary"];
   } else {
     const lw = Math.round((w - G * 3) * 0.5);
     const rw = w - G * 3 - lw;
@@ -363,7 +371,7 @@ function AnalyzeWorkbench({
   async function onRun() {
     track("analysis.run_click", { method: cond.method, k: cond.mining.k }, { stage: "analyze" });
     const ok = await runAnalysis();
-    if (ok) L.ensureOpen(["summary", "clusters", "map", "terms"]);
+    if (ok) L.ensureOpen(["summary", "matrix", "clusters", "map"]);
   }
 
   function addStopword(w: string) {
@@ -392,17 +400,15 @@ function AnalyzeWorkbench({
       ),
     },
     summary: { node: resultBody((r) => <SummaryWindow run={r} adoptedId={adoptedId} />) },
-    terms: { node: resultBody((r) => <TermTable key={r.id} result={r.result} open={openMaterial} {...sel} />) },
-    similarity: { node: resultBody((r) => <Similarity key={r.id} result={r.result} {...sel} />) },
-    clusters: {
-      node: resultBody((r) => (
-        <div className="space-y-3">
-          <Clusters key={r.id} result={r.result} open={openMaterial} onAddStopword={canEdit ? addStopword : undefined} {...sel} />
-          {r.result.kCandidates.length ? <KChart result={r.result} /> : null}
-        </div>
-      )),
-    },
-    map: { node: resultBody((r) => <MapView key={r.id} result={r.result} open={openMaterial} {...sel} />) },
+    matrix: { node: resultBody((r) => <MatrixWindow key={r.id} result={r.result} {...sel} />) },
+    terms: { node: resultBody((r) => <TermsWindow key={r.id} result={r.result} {...sel} />) },
+    similarity: { node: resultBody((r) => <SimilarityWindow key={r.id} result={r.result} {...sel} />) },
+    kchoice: { node: resultBody((r) => <KChoiceWindow key={r.id} result={r.result} />) },
+    clusters: { node: resultBody((r) => <ClusterTermsWindow key={r.id} result={r.result} onAddStopword={canEdit ? addStopword : undefined} />) },
+    map: { node: resultBody((r) => <MapWindow key={r.id} result={r.result} open={openMaterial} {...sel} />) },
+    labels: { node: resultBody((r) => <LabelsWindow key={r.id} result={r.result} {...sel} />) },
+    topicDist: { node: resultBody((r) => <TopicDistWindow key={r.id} result={r.result} {...sel} />) },
+    topicMap: { node: resultBody((r) => <TopicMapWindow key={r.id} result={r.result} />) },
     history: {
       node: (
         <HistoryWindow
@@ -423,6 +429,9 @@ function AnalyzeWorkbench({
     board: { node: <ClusterBoard onStartAnalysis={canEdit ? () => openTool("method", "board_empty") : undefined} onOpen={onOpenMaterial} {...sel} />, body: "p-3" },
   };
 
+  const lda = run?.method === "lda";
+  const titleOf = (t: Tool) =>
+    lda ? ({ matrix: "낱말 빈도 행렬", kchoice: "주제 수 고르기", clusters: "주제 낱말", labels: "주제 표" } as Partial<Record<Tool, string>>)[t] ?? TOOLS[t].label : TOOLS[t].label;
   const kChoices = cond.method === "tfidf_kmeans" ? [null, 2, 3, 4, 5, 6] : [2, 3, 4, 5, 6];
   const layout = L.layout;
 
@@ -537,7 +546,12 @@ function AnalyzeWorkbench({
         </div>
 
         <div className="flex min-h-0 flex-1">
-          <ToolPalette groups={GROUPS.map((g) => ({ ...g, tools: g.tools.map((k) => ({ key: k, ...TOOLS[k] })) }))} openTools={openSet} topTool={top} onPick={(t) => openTool(t, "palette")} />
+          <ToolPalette
+            groups={GROUPS.map((g) => ({ ...g, tools: g.tools.filter((k) => lda || !LDA_ONLY.includes(k)).map((k) => ({ key: k, ...TOOLS[k], label: titleOf(k) })) }))}
+            openTools={openSet}
+            topTool={top}
+            onPick={(t) => openTool(t, "palette")}
+          />
           <Canvas canvasRef={L.canvasRef} extent={layout && !layout.max && !narrow ? extentOf(layout.wins) : { w: 0, h: 0 }}>
             {layout && !layout.order.length ? (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-ink-3">왼쪽 도구를 눌러 창을 열거나, 보기 메뉴에서 기본 배치를 골라요.</div>
@@ -552,7 +566,7 @@ function AnalyzeWorkbench({
               return (
                 <WindowFrame
                   key={t}
-                  title={TOOLS[t].label}
+                  title={titleOf(t)}
                   icon={TOOLS[t].icon}
                   win={win}
                   z={i + 1}

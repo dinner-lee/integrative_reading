@@ -49,10 +49,18 @@ export type RunResult = {
     coords: [number, number];
     topicDist?: number[];
   }[];
-  clusters: { id: number; size: number; terms: Term[]; docIds: string[] }[];
+  /** center: k-평균 묶음 중심을 자료 지도(PCA)와 같은 축에 투영한 좌표 */
+  clusters: { id: number; size: number; terms: Term[]; docIds: string[]; center?: [number, number] | null }[];
   similarity: number[][];
   metrics: { silhouette?: number; inertia?: number; perplexity?: number };
-  kCandidates: { k: number; silhouette: number }[];
+  /** k-평균: 묶음 수별 관성·실루엣, LDA: 주제 수별 혼란도 */
+  kCandidates: { k: number; silhouette?: number; inertia?: number; perplexity?: number }[];
+  /** 문서-낱말 행렬 앞부분 (TF-IDF 또는 낱말 빈도). 2026-12 이전 결과에는 없음 */
+  matrix?: { kind: "tfidf" | "count"; terms: string[]; values: number[][]; shape: [number, number] };
+  /** 자료 지도 축 이름 (PCA 설명 분산 포함) */
+  axes?: string[];
+  /** LDA 주제 사이 거리 지도 (Jensen-Shannon 거리 + PCoA), size는 전체에서 차지하는 비중 */
+  topicMap?: { id: number; x: number; y: number; size: number }[];
   preprocessing: {
     id: string;
     title: string;

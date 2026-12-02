@@ -8,7 +8,7 @@ import { springs } from "../../motion";
 import { Collapse, Field, Input, Segmented, clsx } from "../../ui";
 import type { RunParams } from "../types";
 
-export type Conditions = RunParams & { method: "tfidf_kmeans" | "lda" | "bertopic"; materialIds: string[] };
+export type Conditions = RunParams & { method: "tfidf_kmeans" | "lda"; materialIds: string[] };
 
 export const POS_OPTIONS = [
   { value: "nouns", label: "명사만", desc: "일반 명사와 고유 명사만 남겨요." },

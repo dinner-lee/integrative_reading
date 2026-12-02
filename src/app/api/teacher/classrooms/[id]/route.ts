@@ -31,7 +31,11 @@ const Patch = z.object({
   writingMode: z.enum(["group", "individual", "both"]).optional(),
   allowPeerView: z.boolean().optional(),
   selfSelectGroup: z.boolean().optional(),
-  enabledMethods: z.array(z.enum(["tfidf_kmeans", "lda", "bertopic"])).optional(),
+  // 예전 학급의 'bertopic'(지금은 없는 방법)은 받아서 걸러낸다
+  enabledMethods: z
+    .array(z.string())
+    .transform((v) => v.filter((m) => m === "tfidf_kmeans" || m === "lda"))
+    .optional(),
   archived: z.boolean().optional(),
 });
 

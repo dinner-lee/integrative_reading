@@ -13,7 +13,7 @@ import tempfile
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from mining import METHODS, Doc, MiningOptions, bertopic_available
+from mining import METHODS, Doc, MiningOptions
 from preprocess import DEFAULT_STOPWORDS, POS_PRESETS, PreprocessOptions, tokenize
 
 app = FastAPI(title="integrative-writing-lab analysis")
@@ -70,7 +70,7 @@ class PreviewIn(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"ok": True, "bertopic": bertopic_available()}
+    return {"ok": True, "methods": list(METHODS)}
 
 
 @app.get("/defaults", dependencies=[Depends(check_secret)])
@@ -78,7 +78,7 @@ def defaults():
     return {
         "stopwords": DEFAULT_STOPWORDS,
         "posPresets": {k: list(v) for k, v in POS_PRESETS.items()},
-        "methods": [m for m in METHODS if m != "bertopic" or bertopic_available()],
+        "methods": list(METHODS),
     }
 
 

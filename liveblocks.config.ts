@@ -33,7 +33,7 @@ export type MemberPlan = { purpose: string; audience: string; questions: string 
 
 /** 모둠이 함께 쓰는 분석 조건. 자료는 '뺀 자료'만 적어 두어, 나중에 등록한 자료는 자동으로 들어간다 */
 export type SharedConditions = {
-  method: "tfidf_kmeans" | "lda" | "bertopic";
+  method: "tfidf_kmeans" | "lda";
   excludedIds: string[];
   preprocess: { pos: "nouns" | "nouns_verbs" | "content"; stopwords: string[]; minLength: number };
   mining: { k: number | null; minDf: number; maxDf: number; ngram: 1 | 2 };
