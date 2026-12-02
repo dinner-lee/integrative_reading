@@ -8,6 +8,7 @@ import { api } from "@/lib/client/api";
 import { METHODS, STAGES, WRITING_MODES, type WritingMode } from "@/lib/stages";
 import { useDialog } from "../dialogs";
 import { Badge, Button, Card, Notice, Section, Sections, Spinner, clsx } from "../ui";
+import { MaterialsImport, StudentsImport } from "./BulkImport";
 
 type Classroom = {
   id: string;
@@ -266,6 +267,13 @@ export function ClassroomAdmin({ classroomId }: { classroomId: string }) {
               학생이 직접 모둠 고르기
             </label>
           </div>
+          </div>
+        </Section>
+
+        <Section title="일괄 등록">
+          <div className="grid gap-8 lg:grid-cols-2">
+            <MaterialsImport classroomId={classroomId} groups={groups} onDone={() => action(async () => {})} />
+            <StudentsImport classroomId={classroomId} groups={groups} students={students} onDone={() => action(async () => {})} />
           </div>
         </Section>
 

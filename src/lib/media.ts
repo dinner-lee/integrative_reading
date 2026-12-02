@@ -25,6 +25,24 @@ export function mediaLabel(key: string) {
   return LABELS[key] ?? "기타";
 }
 
+/**
+ * 엑셀에 적힌 매체 이름("인터넷 기사", "기사", "책", "news" …)을 매체 키로 바꾼다.
+ * 맞는 것이 없으면 "other". 온라인/오프라인에 따라 그쪽 목록을 먼저 본다.
+ */
+export function mediaKeyFromLabel(text: string | null | undefined, isOnline: boolean): string {
+  const t = (text ?? "").trim().toLowerCase().replace(/\s+/g, "");
+  if (!t) return "other";
+  const lists = isOnline ? [ONLINE_MEDIA, OFFLINE_MEDIA] : [OFFLINE_MEDIA, ONLINE_MEDIA];
+  for (const list of lists) {
+    for (const m of list) {
+      const label = m.label.replace(/\s+/g, "");
+      if (t === m.key || t === label) return m.key;
+      if (label.split(/[·()]/).some((part) => part && (t.includes(part) || part.includes(t)))) return m.key;
+    }
+  }
+  return "other";
+}
+
 /** 출처 목록 한 줄: 지은이/만든 곳, 「제목」, 발행일, 주소 */
 export function citation(m: {
   title: string;

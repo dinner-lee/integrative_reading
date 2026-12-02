@@ -96,6 +96,11 @@ npm run dev                     # http://localhost:3000
 4. 첫 배포 뒤 `npx prisma db push`(DIRECT_URL 사용).
 5. Vercel 함수 지역은 `vercel.json`에서 **싱가포르(`sin1`)**로 고정해 두었습니다. Neon DB(ap-southeast-1)와 같은 지역이어야 DB 질의마다 태평양을 건너지 않습니다. Railway 분석 서버도 Singapore 지역을 권합니다.
 
+### 교사 화면 일괄 등록
+- **자료 원문**: 엑셀(.xlsx)·CSV로 분석할 자료를 한꺼번에 올립니다. 열은 제목*·본문*·출처·링크·발행일·매체·모둠(머리글 이름이 조금 달라도 '내용', 'url' 등으로 알아봄). 링크가 있으면 온라인 자료, 없으면 오프라인 자료로 넣고, 작성자는 비워 둡니다(교사가 올린 자료, `inputMethod: teacher_bulk`). 올릴 때 **모든 모둠에 똑같이** 또는 **엑셀의 모둠 열 따르기**를 고르고, 미리보기에서 문제 있는 줄(제목·본문 없음, 링크 형식, 없는 모둠)을 확인합니다.
+- **학생 명단**: 엑셀·CSV 또는 붙여 넣기(줄마다 `이름<탭>모둠` 또는 `이름,모둠`)로 학생을 미리 등록합니다. 이미 있는 이름은 같은 학생으로 보고 모둠만 바꾸며, 처음 보는 모둠 이름은 새 모둠으로 만듭니다. 학생은 지금처럼 초대 코드 + 이름으로 들어오면 미리 등록된 학생(과 모둠)으로 이어집니다.
+- 엑셀은 교사 브라우저에서 읽고(`read-excel-file`, 서식 내려받기는 `write-excel-file`), 서버에는 확인한 표 내용만 보냅니다(`POST /api/teacher/classrooms/[id]/materials`, `/students`). 둘 다 연구 로그(`teacher.materials_bulk`, `teacher.students_bulk`)에 남습니다.
+
 ### 분석 방법과 결과 화면 (노트북 모양)
 - 방법은 두 가지입니다: **TF-IDF → k-평균**(TF-IDF로 자료를 벡터로 바꾼 뒤 k-평균으로 묶기)과 **LDA**(낱말 빈도 행렬로 주제 찾기). 모두 scikit-learn 표준 구현(`TfidfVectorizer`, `KMeans`, `silhouette_score`, `LatentDirichletAllocation`, `PCA`)이며 BERTopic은 뺐습니다.
 - 결과 창은 Jupyter에서 pandas·matplotlib을 돌렸을 때의 출력처럼 `Out[n]:` 칸에 표와 그림만 보여 줍니다(코드는 보이지 않음, `analysis/notebook.tsx`).

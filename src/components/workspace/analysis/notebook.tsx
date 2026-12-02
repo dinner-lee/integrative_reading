@@ -740,7 +740,7 @@ export function MapWindow({ result, selected, onSelect, open }: { result: RunRes
   const centers = !isLda(result) ? result.clusters.filter((c) => c.center).map((c) => ({ x: c.center![0], y: c.center![1], color: clusterColor(c.id) })) : undefined;
   return (
     <div>
-      <NbOut n={1} note={isLda(result) ? "자료별 주제 비중을 PCA로 두 축에 줄여 그렸어요. 색은 가장 비중이 큰 주제예요." : "TF-IDF 벡터를 PCA로 두 축에 줄여 그렸어요. 축 이름의 %는 그 축이 설명하는 정보의 비율이에요. ×는 k-평균 묶음 중심이에요."}>
+      <NbOut n={1}>
         <Scatter
           title={isLda(result) ? "자료 지도 (주제 비중, PCA)" : "자료 지도 (TF-IDF, PCA)"}
           xlabel={result.axes?.[0] ?? "PC1"}
