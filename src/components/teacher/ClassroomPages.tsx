@@ -469,8 +469,7 @@ export function GroupProgress() {
           ))}
         </div>
       ) : null}
-      <div className="mb-2 flex items-center justify-between gap-2">
-        {individualView ? <ModeLegend /> : <span />}
+      <div className="mb-2 flex items-center justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={loadProgress}>
           <RefreshCw size={14} /> 새로 고침
         </Button>
@@ -592,27 +591,5 @@ function ViewGroup({ classroomId, groupId }: { classroomId: string; groupId: str
     <Link href={`/teacher/c/${classroomId}/g/${groupId}`} className="inline-flex items-center gap-1 whitespace-nowrap text-accent hover:underline">
       들어가 보기 <ExternalLink size={13} />
     </Link>
-  );
-}
-
-/** 개별 현황에서 어떤 단계가 모둠·개별인지 한 줄로 */
-function ModeLegend() {
-  const { c } = useClassroom();
-  const m = c.stageModes;
-  const items = [
-    { label: "계획", ind: m.plan === "individual" },
-    { label: "생성", ind: m.generate === "individual" },
-    { label: "조직", ind: m.organize === "individual" },
-    { label: "표현", ind: c.writingMode !== "group", both: c.writingMode === "both" },
-  ];
-  return (
-    <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-3">
-      <span>모둠 줄은 모둠으로 하는 단계, 학생 줄은 개별로 하는 단계의 값입니다.</span>
-      {items.map((x) => (
-        <span key={x.label} className="rounded-full bg-paper-2 px-2 py-0.5 text-ink-2">
-          {x.label} {x.both ? "둘 다" : x.ind ? "개별" : "모둠"}
-        </span>
-      ))}
-    </p>
   );
 }
