@@ -1,13 +1,34 @@
 import { NextResponse } from "next/server";
 import { handle, requireOwnClassroom } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { groupRoomId } from "@/lib/rooms";
+import { groupRoomId, GROUP_DRAFT_FIELD, studentDraftField } from "@/lib/rooms";
 import { normalizeStageModes } from "@/lib/stages";
 import { latestDrafts, readBoard, readPersonalBoard, type BoardJson } from "@/lib/teacher-data";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** 모둠별 진행 현황 */
+/** 한 공간(모둠 또는 개인)의 산출물 요약 */
+function summarize(b: BoardJson) {
+  const decisions = Object.values(b.decisions ?? {});
+  const count = (s: string) => decisions.filter((d) => d.status === s).length;
+  const clusters = b.clusters ?? [];
+  const outline = b.outline ?? [];
+  return {
+    topic: b.plan?.topic?.trim() ?? "",
+    adoptedRun: b.board?.runId ?? null,
+    clusters: clusters.length,
+    namedClusters: clusters.filter((c) => c.name.trim()).length,
+    decisions: { selected: count("selected"), hold: count("hold"), excluded: count("excluded") },
+    outlineSections: outline.length,
+    outlinePlaced: new Set(outline.flatMap((s) => s.materialIds)).size,
+  };
+}
+
+/**
+ * 진행 현황.
+ * groups: 모둠별 합계(요약 칸·도움 필요 판단에 씀). 개별 단계는 모둠원 개인 공간을 모아 센다.
+ * groups[].group: 모둠 공간 자체의 값(개별 현황 표의 모둠 줄), groups[].members: 학생별 값(개별 단계의 개인 공간).
+ */
 export const GET = handle(async (_req: Request, { params }: Ctx) => {
   const { id } = await params;
   const { classroom } = await requireOwnClassroom(id);
@@ -17,16 +38,19 @@ export const GET = handle(async (_req: Request, { params }: Ctx) => {
     where: { classroomId: id },
     orderBy: [{ order: "asc" }, { createdAt: "asc" }],
     include: {
-      students: { select: { id: true, name: true, lastSeenAt: true } },
+      students: { select: { id: true, name: true, lastSeenAt: true }, orderBy: { name: "asc" } },
       _count: { select: { materials: { where: { deletedAt: null } }, runs: true } },
     },
   });
-  const drafts = await latestDrafts(id);
-  const lastEvents = await db.eventLog.groupBy({
-    by: ["groupId"],
-    where: { classroomId: id },
-    _max: { createdAt: true },
-  });
+  const [drafts, lastEvents, lastByStudent, materialsByAuthor, runsByOwner, groupRuns] = await Promise.all([
+    latestDrafts(id),
+    db.eventLog.groupBy({ by: ["groupId"], where: { classroomId: id }, _max: { createdAt: true } }),
+    db.eventLog.groupBy({ by: ["actorId"], where: { classroomId: id, actorType: "student" }, _max: { createdAt: true } }),
+    db.material.groupBy({ by: ["authorId"], where: { classroomId: id, deletedAt: null }, _count: { _all: true } }),
+    db.analysisRun.groupBy({ by: ["ownerId"], where: { group: { classroomId: id }, ownerId: { not: null } }, _count: { _all: true } }),
+    db.analysisRun.groupBy({ by: ["groupId"], where: { group: { classroomId: id }, ownerId: null }, _count: { _all: true } }),
+  ]);
+  const draftChars = (groupId: string, field: string) => drafts.find((d) => d.groupId === groupId && d.field === field)?.chars ?? 0;
 
   const rows = await Promise.all(
     groups.map(async (g) => {
@@ -58,6 +82,22 @@ export const GET = handle(async (_req: Request, { params }: Ctx) => {
         outlinePlaced: new Set(outline.flatMap((s) => s.materialIds)).size,
         draftChars: groupDrafts.reduce((a, d) => a + d.chars, 0),
         lastActivity: lastEvents.find((e) => e.groupId === g.id)?._max.createdAt ?? null,
+        // 개별 현황 표: 모둠 공간의 값과 학생별 값
+        group: {
+          ...summarize(board),
+          materials: g._count.materials,
+          runs: groupRuns.find((r) => r.groupId === g.id)?._count._all ?? 0,
+          draftChars: draftChars(g.id, GROUP_DRAFT_FIELD),
+        },
+        members: g.students.map((s, i) => ({
+          id: s.id,
+          name: s.name,
+          ...summarize(personal[i] ?? {}),
+          materials: materialsByAuthor.find((m) => m.authorId === s.id)?._count._all ?? 0,
+          runs: runsByOwner.find((r) => r.ownerId === s.id)?._count._all ?? 0,
+          draftChars: draftChars(g.id, studentDraftField(s.id)),
+          lastActivity: lastByStudent.find((e) => e.actorId === s.id)?._max.createdAt ?? null,
+        })),
       };
     }),
   );

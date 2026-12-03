@@ -7,7 +7,7 @@ import { api } from "@/lib/client/api";
 import { STAGE_COLORS } from "@/lib/colors";
 import { STAGES } from "@/lib/stages";
 import { Badge, Button, Empty, Modal, Notice, Section, Sections, Spinner, clsx } from "../ui";
-import { GroupProgress } from "./ClassroomPages";
+import { GroupProgress, useIndividualView } from "./ClassroomPages";
 import { PageHeader } from "./TeacherShell";
 
 /* ───────────── 데이터 ───────────── */
@@ -97,6 +97,7 @@ function flagsOf(s: ActivityStudent, tl: Timeline, now: number, g: GroupProgress
 /* ───────────── 화면 ───────────── */
 
 export function TeacherDashboard({ classroomId }: { classroomId: string }) {
+  const individualView = useIndividualView();
   const [name, setName] = useState("");
   const [date, setDate] = useState<string | null>(null);
   const [data, setData] = useState<Activity | null>(null);
@@ -268,7 +269,10 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
         <Section title="활동 타임라인">
           <Swimlane rows={rows} groups={data.groups} now={live ? now : null} onOpen={setOpenId} />
         </Section>
-        <Section title="모둠 현황" desc="모둠마다 모은 자료, 분석, 선별, 개요, 초고가 어디까지 왔는지 봅니다.">
+        <Section
+          title={individualView ? "개별 현황" : "모둠 현황"}
+          desc="모둠(학생)별 활동 수행 과정을 확인할 수 있습니다."
+        >
           <GroupProgress />
         </Section>
       </Sections>
@@ -492,7 +496,7 @@ function axis(t0: number, t1: number) {
 
 function Swimlane({ rows, groups, now, onOpen }: { rows: Row[]; groups: { id: string; name: string }[]; now: number | null; onOpen: (id: string) => void }) {
   const seen = rows.filter((r) => r.tl.segments.length);
-  if (!seen.length) return <Empty title="이 날 접속 기록이 없어요" />;
+  if (!seen.length) return <Empty title="해당 날짜의 접속 기록이 존재하지 않습니다" />;
   const t0raw = Math.min(...seen.map((r) => r.tl.segments[0].from));
   const t1raw = now ?? Math.max(...seen.map((r) => r.tl.segments.at(-1)!.to));
   const t0 = Math.floor(t0raw / (5 * MIN)) * 5 * MIN;

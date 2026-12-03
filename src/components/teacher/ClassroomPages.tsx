@@ -434,11 +434,21 @@ export function ActivitySettings() {
   );
 }
 
-/* ───────── 대시보드 아래: 모둠 현황 ───────── */
+/* ───────── 대시보드 아래: 모둠 현황 / 개별 현황 ───────── */
+
+/** 계획·생성·조직 중 하나라도 개별이거나 표현하기가 개인 글이면 학생별로 본다 */
+export function useIndividualView() {
+  const { c } = useClassroom();
+  const m = c.stageModes;
+  return m.plan === "individual" || m.generate === "individual" || m.organize === "individual" || c.writingMode === "individual";
+}
 
 export function GroupProgress() {
-  const { classroomId, students, groups, progress, loadProgress } = useClassroom();
+  const { classroomId, c, students, groups, progress, loadProgress } = useClassroom();
+  const individualView = useIndividualView();
   const unassigned = students.filter((s) => !s.groupId);
+  const genInd = c.stageModes.generate === "individual";
+  const adopted = genInd ? (progress ?? []).reduce((a, g) => a + g.members.filter((m) => m.adoptedRun).length, 0) : (progress ?? []).filter((g) => g.adoptedRun).length;
   return (
     <div>
       {progress ? (
@@ -446,7 +456,7 @@ export function GroupProgress() {
           {[
             { label: "학생", value: students.length, sub: `모둠 없음 ${unassigned.length}` },
             { label: "수집 자료", value: progress.reduce((a, g) => a + g.materials, 0), sub: `모둠 ${groups.length}개` },
-            { label: "분석 실행", value: progress.reduce((a, g) => a + g.runs, 0), sub: `채택 ${progress.filter((g) => g.adoptedRun).length}모둠` },
+            { label: "분석 실행", value: progress.reduce((a, g) => a + g.runs, 0), sub: `채택 ${adopted}${genInd ? "명" : "모둠"}` },
             { label: "선정한 자료", value: progress.reduce((a, g) => a + g.decisions.selected, 0), sub: `제외 ${progress.reduce((a, g) => a + g.decisions.excluded, 0)}` },
           ].map((s) => (
             <Card key={s.label} className="px-5 py-4">
@@ -459,7 +469,8 @@ export function GroupProgress() {
           ))}
         </div>
       ) : null}
-      <div className="mb-2 flex justify-end">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        {individualView ? <ModeLegend /> : <span />}
         <Button size="sm" variant="ghost" onClick={loadProgress}>
           <RefreshCw size={14} /> 새로 고침
         </Button>
@@ -468,7 +479,7 @@ export function GroupProgress() {
         <table className="w-full min-w-[860px] text-sm">
           <thead className="bg-surface-2 text-left text-[13px] text-ink-3">
             <tr>
-              <th className="px-3 py-2 font-semibold">모둠</th>
+              <th className="px-3 py-2 font-semibold">{individualView ? "모둠 · 학생" : "모둠"}</th>
               <th className="px-3 py-2 font-semibold">화제</th>
               <th className="px-3 py-2 text-right font-semibold">자료</th>
               <th className="px-3 py-2 text-right font-semibold">분석</th>
@@ -481,35 +492,23 @@ export function GroupProgress() {
             </tr>
           </thead>
           <tbody>
-            {(progress ?? []).map((g) => (
-              <tr key={g.id} className="border-t border-line">
-                <td className="px-3 py-2">
-                  <p className="font-semibold">{g.name}</p>
-                  <p className="text-xs text-ink-3">{g.students.map((s) => s.name).join(", ") || "학생 없음"}</p>
-                </td>
-                <td className="max-w-[12rem] truncate px-3 py-2">{g.topic || <span className="text-ink-3">아직 없음</span>}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{g.materials}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{g.runs}</td>
-                <td className="px-3 py-2 tabular-nums">{g.clusters ? `${g.namedClusters}/${g.clusters}` : "아직 없음"}</td>
-                <td className="px-3 py-2">
-                  <span className="flex gap-1">
-                    <Badge tone="ok">{g.decisions.selected}</Badge>
-                    <Badge tone="warn">{g.decisions.hold}</Badge>
-                    <Badge tone="bad">{g.decisions.excluded}</Badge>
-                  </span>
-                </td>
-                <td className="px-3 py-2 tabular-nums">
-                  {g.outlineSections}칸, 자료 {g.outlinePlaced}
-                </td>
-                <td className="px-3 py-2 text-right tabular-nums">{g.draftChars.toLocaleString()}자</td>
-                <td className="px-3 py-2 text-ink-2">{ago(g.lastActivity)}</td>
-                <td className="px-3 py-2">
-                  <Link href={`/teacher/c/${classroomId}/g/${g.id}`} className="inline-flex items-center gap-1 whitespace-nowrap text-accent hover:underline">
-                    들어가 보기 <ExternalLink size={13} />
-                  </Link>
-                </td>
-              </tr>
-            ))}
+            {(progress ?? []).map((g) =>
+              individualView ? (
+                <IndividualRows key={g.id} g={g} classroomId={classroomId} />
+              ) : (
+                <tr key={g.id} className="border-t border-line">
+                  <td className="px-3 py-2">
+                    <p className="font-semibold">{g.name}</p>
+                    <p className="text-xs text-ink-3">{g.students.map((s) => s.name).join(", ") || "학생 없음"}</p>
+                  </td>
+                  <SpaceCells p={g} show={{ plan: true, generate: true, organize: true, write: true }} />
+                  <td className="px-3 py-2 text-ink-2">{ago(g.lastActivity)}</td>
+                  <td className="px-3 py-2">
+                    <ViewGroup classroomId={classroomId} groupId={g.id} />
+                  </td>
+                </tr>
+              ),
+            )}
             {progress && progress.length === 0 ? (
               <tr>
                 <td colSpan={10} className="px-3 py-6 text-center text-ink-3">
@@ -521,5 +520,99 @@ export function GroupProgress() {
         </table>
       </Card>
     </div>
+  );
+}
+
+type Show = { plan: boolean; generate: boolean; organize: boolean; write: boolean };
+
+/** 개별 현황: 모둠 줄(모둠으로 하는 단계의 값) + 학생 줄(개별로 하는 단계의 값) */
+function IndividualRows({ g, classroomId }: { g: NonNullable<ReturnType<typeof useClassroom>["progress"]>[number]; classroomId: string }) {
+  const { c } = useClassroom();
+  const m = c.stageModes;
+  const groupShow: Show = { plan: m.plan === "group", generate: m.generate === "group", organize: m.organize === "group", write: c.writingMode !== "individual" };
+  const memberShow: Show = { plan: m.plan === "individual", generate: m.generate === "individual", organize: m.organize === "individual", write: c.writingMode !== "group" };
+  return (
+    <>
+      <tr className="border-t border-line bg-paper-2/50">
+        <td className="px-3 py-2">
+          <p className="font-semibold">{g.name}</p>
+          <p className="text-xs text-ink-3">{g.students.length ? `학생 ${g.students.length}명` : "학생 없음"}</p>
+        </td>
+        <SpaceCells p={g.group} show={groupShow} />
+        <td className="px-3 py-2 text-ink-2">{ago(g.lastActivity)}</td>
+        <td className="px-3 py-2">
+          <ViewGroup classroomId={classroomId} groupId={g.id} />
+        </td>
+      </tr>
+      {g.members.map((s) => (
+        <tr key={s.id} className="border-t border-line/60">
+          <td className="py-2 pl-7 pr-3">
+            <span className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ink-3/50" aria-hidden />
+              <span className="font-medium">{s.name}</span>
+            </span>
+          </td>
+          <SpaceCells p={s} show={memberShow} />
+          <td className="px-3 py-2 text-ink-2">{ago(s.lastActivity)}</td>
+          <td />
+        </tr>
+      ))}
+    </>
+  );
+}
+
+/** 화제·자료·분석·묶음 이름·선정·개요·초고 칸. 이 줄에서 보이지 않는 단계는 '—' */
+function SpaceCells({ p, show }: { p: { topic: string; materials: number; runs: number; clusters: number; namedClusters: number; decisions: { selected: number; hold: number; excluded: number }; outlineSections: number; outlinePlaced: number; draftChars: number }; show: Show }) {
+  const none = <span className="text-ink-3/60" aria-label="해당 없음">—</span>;
+  return (
+    <>
+      <td className="max-w-[12rem] truncate px-3 py-2">{show.plan ? p.topic || <span className="text-ink-3">아직 없음</span> : none}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{show.generate ? p.materials : none}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{show.generate ? p.runs : none}</td>
+      <td className="px-3 py-2 tabular-nums">{show.generate ? (p.clusters ? `${p.namedClusters}/${p.clusters}` : "아직 없음") : none}</td>
+      <td className="px-3 py-2">
+        {show.generate ? (
+          <span className="flex gap-1">
+            <Badge tone="ok">{p.decisions.selected}</Badge>
+            <Badge tone="warn">{p.decisions.hold}</Badge>
+            <Badge tone="bad">{p.decisions.excluded}</Badge>
+          </span>
+        ) : (
+          none
+        )}
+      </td>
+      <td className="px-3 py-2 tabular-nums">{show.organize ? `${p.outlineSections}칸, 자료 ${p.outlinePlaced}` : none}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{show.write ? `${p.draftChars.toLocaleString()}자` : none}</td>
+    </>
+  );
+}
+
+function ViewGroup({ classroomId, groupId }: { classroomId: string; groupId: string }) {
+  return (
+    <Link href={`/teacher/c/${classroomId}/g/${groupId}`} className="inline-flex items-center gap-1 whitespace-nowrap text-accent hover:underline">
+      들어가 보기 <ExternalLink size={13} />
+    </Link>
+  );
+}
+
+/** 개별 현황에서 어떤 단계가 모둠·개별인지 한 줄로 */
+function ModeLegend() {
+  const { c } = useClassroom();
+  const m = c.stageModes;
+  const items = [
+    { label: "계획", ind: m.plan === "individual" },
+    { label: "생성", ind: m.generate === "individual" },
+    { label: "조직", ind: m.organize === "individual" },
+    { label: "표현", ind: c.writingMode !== "group", both: c.writingMode === "both" },
+  ];
+  return (
+    <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-3">
+      <span>모둠 줄은 모둠으로 하는 단계, 학생 줄은 개별로 하는 단계의 값입니다.</span>
+      {items.map((x) => (
+        <span key={x.label} className="rounded-full bg-paper-2 px-2 py-0.5 text-ink-2">
+          {x.label} {x.both ? "둘 다" : x.ind ? "개별" : "모둠"}
+        </span>
+      ))}
+    </p>
   );
 }

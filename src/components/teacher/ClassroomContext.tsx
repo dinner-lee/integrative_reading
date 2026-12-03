@@ -25,7 +25,24 @@ export type Classroom = {
 };
 export type Group = { id: string; name: string; order: number };
 export type Student = { id: string; name: string; groupId: string | null; lastSeenAt: string };
+/** 한 공간(모둠 또는 학생 개인)의 산출물 요약 */
+export type SpaceProgress = {
+  topic: string;
+  adoptedRun: string | null;
+  clusters: number;
+  namedClusters: number;
+  decisions: { selected: number; hold: number; excluded: number };
+  outlineSections: number;
+  outlinePlaced: number;
+  materials: number;
+  runs: number;
+  draftChars: number;
+};
 export type Progress = {
+  /** 모둠 공간 자체의 값 (개별 현황 표의 모둠 줄) */
+  group: SpaceProgress;
+  /** 학생별 개인 공간의 값 (개별 현황 표의 학생 줄) */
+  members: (SpaceProgress & { id: string; name: string; lastActivity: string | null })[];
   id: string;
   name: string;
   students: { id: string; name: string }[];
