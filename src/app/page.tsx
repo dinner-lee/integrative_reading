@@ -1,8 +1,8 @@
-import { ArrowRight, ArrowUpRight, ChevronDown } from "lucide-react";
+import { ArrowUpRight, ChevronDown } from "lucide-react";
 import Link from "next/link";
 import type { ComponentType } from "react";
 import Heatwave from "@/components/landing/Heatwave";
-import { HeroJoin } from "@/components/landing/HeroJoin";
+import { JoinButton } from "@/components/landing/HeroJoin";
 import { AnalyzeVisual, CollectVisual, SelectVisual, WriteVisual } from "@/components/landing/Visuals";
 import { STAGES } from "@/lib/stages";
 
@@ -81,8 +81,8 @@ export default function Home() {
             <span className={`block lp-hero-line`}>흩어진 자료를</span>
             <span className={`block lp-hero-line lp-hero-line-2`}>한 편의 글로 엮습니다</span>
           </h1>
-          <div className={`mt-10 flex w-full flex-col items-center lp-hero-after`}>
-            <HeroJoin />
+          <div className="lp-hero-after mt-11 flex flex-col items-center">
+            <JoinButton />
           </div>
         </div>
 
@@ -166,9 +166,7 @@ export default function Home() {
             ))}
           </ol>
           <div className="mt-12 flex flex-wrap items-center justify-center gap-3">
-            <a href="#join" className="flex h-12 items-center gap-1.5 rounded-full bg-white px-6 text-[15px] font-semibold text-black transition-transform duration-150 active:scale-[0.97]">
-              수업 참여하기 <ArrowRight size={17} />
-            </a>
+            <JoinButton size="md" />
             <Link href="/teacher/login" className="flex h-12 items-center gap-1.5 rounded-full border border-white/25 px-6 text-[15px] font-medium text-white transition-colors hover:border-white/50">
               교사 화면 <ArrowUpRight size={16} />
             </Link>

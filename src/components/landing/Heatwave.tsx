@@ -559,7 +559,7 @@ export default function Heatwave({
     const onPointerDown = (event: PointerEvent) => {
       const s = settingsRef.current;
       if (!s.mouseInteraction || !s.clickWave || event.button !== 0 || reduce || s.paused) return;
-      if (event.target instanceof Element && event.target.closest('a, button, input, textarea, select, label, form, [role="button"]')) return;
+      if (event.target instanceof Element && event.target.closest('a, button, input, textarea, select, label, form, [role="button"], [role="dialog"], [role="presentation"]')) return;
       const spot = locate(event);
       if (!spot.inside) return;
       state.surge = Math.min(1.5, state.surge + 1);
