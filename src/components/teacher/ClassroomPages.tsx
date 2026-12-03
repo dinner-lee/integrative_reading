@@ -42,7 +42,7 @@ const useOrigin = () =>
 function Shell({ title, children }: { title: string; children: React.ReactNode }) {
   const { c, error } = useClassroom();
   return (
-    <main className="mx-auto max-w-5xl px-4 py-7 sm:px-8 lg:py-9">
+    <main className="mx-auto max-w-[1280px] px-4 py-7 sm:px-8 lg:py-9">
       <PageHeader eyebrow={c.name} title={title} badge={c.archived ? <Badge>보관됨 · 학생 입장 불가</Badge> : null} />
       {error ? (
         <Notice tone="bad" className="mb-4">
@@ -52,6 +52,11 @@ function Shell({ title, children }: { title: string; children: React.ReactNode }
       {children}
     </main>
   );
+}
+
+/** 섹션 두 개를 나란히(화면 1280px 이상, 왼쪽 패널을 빼고도 본문이 넉넉할 때). 줄 사이는 Sections의 구분선, 줄 안의 섹션은 위아래 여백 없이 */
+function Row({ children }: { children: React.ReactNode }) {
+  return <div className="grid gap-x-14 gap-y-8 py-8 first:pt-0 last:pb-0 xl:grid-cols-2 [&>section]:py-0">{children}</div>;
 }
 
 /* ───────── 기본 설정: 수업 이름, 초대 링크, 수업 설정, 내보내기, 보관 ───────── */
@@ -74,6 +79,7 @@ export function BasicSettings() {
   return (
     <Shell title="기본 설정">
       <Sections>
+        <Row>
         <Section title="수업 이름">
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-lg font-semibold">{c.name}</p>
@@ -92,7 +98,7 @@ export function BasicSettings() {
 
         <Section title="초대 링크" desc="학생은 이 링크로 들어오거나, 첫 화면의 '수업 참여하기'에 초대 코드를 입력합니다.">
           <div className="flex flex-wrap items-center gap-4">
-            <div className="rounded-xl bg-paper-2 px-4 py-3 text-center">
+            <div className="shrink-0 rounded-xl bg-paper-2 px-4 py-3 text-center">
               <p className="text-[11px] text-ink-3">초대 코드</p>
               <p className="font-mono text-3xl font-bold tracking-[0.18em]">{c.inviteCode}</p>
             </div>
@@ -125,16 +131,15 @@ export function BasicSettings() {
             </div>
           </div>
         </Section>
+        </Row>
 
-        <Section
-          title="활동 방식"
-          desc="단계마다 모둠으로 할지 개별로 할지 정합니다. 개별 단계는 학생마다 개인 공간에서 하고, 모둠원의 공간은 읽기만 합니다. 앞 단계의 결과는 다음 단계로 이어집니다(개별 → 모둠은 모둠원 각자의 결과를 모아서, 모둠 → 개별은 모둠의 결과를 출발점으로)."
-        >
+        <Row>
+        <Section title="활동 방식" desc="단계별 활동 형태를 결정합니다.">
           <ActivityModes />
         </Section>
 
         <Section title="수업 설정">
-          <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
+          <div className="space-y-6">
             <div>
               <h3 className="mb-2 text-[15px] font-semibold">학생에게 보일 분석 방법</h3>
               <div className="space-y-1">
@@ -151,7 +156,7 @@ export function BasicSettings() {
                 ))}
               </div>
             </div>
-            <div className="md:col-span-2">
+            <div>
               <h3 className="mb-2 text-[15px] font-semibold">다른 모둠 보기</h3>
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" className="accent-[var(--accent)]" checked={c.allowPeerView} onChange={(e) => patch({ allowPeerView: e.target.checked })} />
@@ -161,8 +166,11 @@ export function BasicSettings() {
           </div>
         </Section>
 
-        <Section title="연구 자료 내보내기">
-          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        </Row>
+
+        <Row>
+        <Section title="데이터 내보내기" desc="연구용 기록을 파일로 받습니다.">
+          <ul className="grid gap-2 sm:grid-cols-2">
             {EXPORTS.map((e) => (
               <li key={e.type}>
                 <a href={`/api/teacher/classrooms/${classroomId}/export?type=${e.type}`} className="pressable flex h-full items-start gap-2 rounded-xl bg-surface-2 px-3 py-2.5 hover:bg-paper-2">
@@ -202,6 +210,7 @@ export function BasicSettings() {
             </Button>
           </div>
         </Section>
+        </Row>
       </Sections>
     </Shell>
   );
@@ -219,7 +228,7 @@ function ActivityModes() {
     { key: "reflect" as const, label: "고쳐쓰기", detail: "고쳐쓰기·성찰" },
   ];
   return (
-    <div className="divide-y divide-line" role="list" aria-label="단계별 활동 방식">
+    <div className="divide-y divide-line [&_[role=radio]]:whitespace-nowrap" role="list" aria-label="단계별 활동 방식">
       {rows.map((r) => (
         <div key={r.key} className={row} role="listitem">
           <p className="text-[15px] font-semibold">
@@ -264,8 +273,9 @@ export function ClassSettings() {
   return (
     <Shell title="학급 설정">
       <Sections>
+        <Row>
         <Section title="학생 명단 등록">
-          <div className="max-w-2xl">
+          <div>
             <StudentsImport classroomId={classroomId} groups={groups} students={students} onDone={() => action(async () => {})} />
           </div>
         </Section>
@@ -293,7 +303,7 @@ export function ClassSettings() {
               </ul>
             </Card>
           ) : null}
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             {groups.map((g) => {
               const members = students.filter((s) => s.groupId === g.id);
               return (
@@ -339,6 +349,7 @@ export function ClassSettings() {
             })}
           </div>
         </Section>
+        </Row>
       </Sections>
     </Shell>
   );
@@ -385,6 +396,7 @@ export function ActivitySettings() {
   return (
     <Shell title="활동 설정">
       <Sections>
+        <Row>
         <Section title="단계 열기" desc="연 단계만 학생 화면에서 들어갈 수 있습니다.">
           <div className="flex flex-wrap gap-1.5">
             {STAGES.map((s, i) => {
@@ -412,10 +424,11 @@ export function ActivitySettings() {
         </Section>
 
         <Section title="자료 일괄 등록">
-          <div className="max-w-2xl">
+          <div>
             <MaterialsImport classroomId={classroomId} groups={groups} onDone={() => action(async () => {})} />
           </div>
         </Section>
+        </Row>
       </Sections>
     </Shell>
   );
