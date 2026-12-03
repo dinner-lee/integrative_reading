@@ -105,7 +105,7 @@ export default function Home() {
           <p className={`stage-title mt-12 text-[clamp(1.25rem,2.4vw,1.85rem)] leading-[1.6] tracking-[-0.02em] lp-sub`}>
             넘쳐나는 정보 속,
             <br />
-            글의 목적에 맞는 자료를 가려내는 눈
+            글의 목적에 맞는 자료를 가려내어
             <br />
             모둠이 함께 엮어 가는 한 편의 글
           </p>
