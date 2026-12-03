@@ -6,6 +6,8 @@ import { db } from "@/lib/db";
 import { logEvent } from "@/lib/log";
 
 const Body = z.object({
+  /** 개별 생성: 내 개인 공간의 분석(내 자료와 선생님이 준 자료만) */
+  personal: z.boolean().optional(),
   method: z.enum(["tfidf_kmeans", "lda"]),
   materialIds: z.array(z.string()).min(2, "자료를 2개 이상 골라 주세요.").max(200),
   preprocess: z.object({
@@ -37,13 +39,15 @@ function summarize(r: RunResult) {
   };
 }
 
-/** GET /api/runs?groupId=... 실행 기록 목록(결과 본문 제외) */
+/** GET /api/runs?groupId=...[&owner=학생id] 실행 기록 목록(결과 본문 제외). owner가 있으면 그 학생의 개인 분석, 없으면 모둠 분석 */
 export const GET = handle(async (req: Request) => {
-  let groupId = new URL(req.url).searchParams.get("groupId");
+  const sp = new URL(req.url).searchParams;
+  let groupId = sp.get("groupId");
   if (!groupId) groupId = (await requireGroupedStudent()).groupId;
   await authorizeGroup(groupId, "read");
+  const owner = sp.get("owner");
   const runs = await db.analysisRun.findMany({
-    where: { groupId },
+    where: { groupId, ownerId: owner || null },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
@@ -77,8 +81,9 @@ export const POST = handle(async (req: Request) => {
   if (!st.classroom.enabledMethods.includes(body.method)) {
     throw new ApiError(403, "선생님이 아직 열지 않은 분석 방법이에요.");
   }
+  // 개인 분석은 내가 모은 자료와 선생님이 준 자료(작성자 없음)만 쓸 수 있다
   const all = await db.material.findMany({
-    where: { groupId: st.groupId, deletedAt: null },
+    where: { groupId: st.groupId, deletedAt: null, ...(body.personal ? { OR: [{ authorId: st.id }, { authorId: null }] } : {}) },
     select: { id: true, title: true, content: true },
     orderBy: { createdAt: "asc" },
   });
@@ -98,6 +103,7 @@ export const POST = handle(async (req: Request) => {
     data: {
       groupId: st.groupId,
       createdById: st.id,
+      ownerId: body.personal ? st.id : null,
       method: body.method,
       params: { preprocess: body.preprocess, mining: body.mining },
       materialIds: materials.map((m) => m.id),
@@ -116,6 +122,7 @@ export const POST = handle(async (req: Request) => {
     type: "analysis.run",
     payload: {
       runId: run.id,
+      space: body.personal ? "personal" : "group",
       method: body.method,
       params: { preprocess: body.preprocess, mining: body.mining },
       materialCount: materials.length,

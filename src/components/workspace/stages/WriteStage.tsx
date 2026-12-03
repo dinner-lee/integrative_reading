@@ -19,7 +19,7 @@ type DocTab = { key: string; label: string; field: string; editable: boolean };
 const SIDEBAR_W = 300;
 
 export function WriteStage() {
-  const { groupId, canEdit, viewer, members, writingMode } = useRoomCtx();
+  const { groupId, canEdit, viewer, members, writingMode, stageModes } = useRoomCtx();
   const { materials } = useMaterials(groupId);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [sidebar, setSidebar] = useState(true);
@@ -58,7 +58,11 @@ export function WriteStage() {
     );
   }
 
-  const panel = <RefSidebar editor={editor} materials={materials} canInsert={!!tab?.editable} onCollapse={() => setSidebar(false)} />;
+  // 개인 글 탭이면 그 학생 기준으로 개요·선정·계획을 이어 받는다
+  const tabOwner = !tab || tab.key === "group" ? null : tab.key === "mine" ? { id: viewer.id, name: viewer.name } : (members.find((m) => m.id === tab.key) ?? null);
+  // 개별 생성이면 개인 글 옆에는 그 학생이 모은 자료(+선생님이 준 자료)만
+  const sideMaterials = tabOwner && stageModes.generate === "individual" ? materials.filter((m) => !m.author || m.author.id === tabOwner.id) : materials;
+  const panel = <RefSidebar key={tabOwner?.id ?? "group"} editor={editor} materials={sideMaterials} canInsert={!!tab?.editable} owner={tabOwner} onCollapse={() => setSidebar(false)} />;
 
   // 모바일 시트: 왼쪽에서 들어오고 왼쪽으로 나간다(같은 길). 놓는 속도의 방향으로 닫힐지 정한다.
   function onSheetDragEnd(_: unknown, info: PanInfo) {

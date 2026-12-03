@@ -13,6 +13,7 @@ import { SettingsMenu } from "../SettingsMenu";
 import { Badge, clsx } from "../ui";
 import { useRoomCtx } from "./context";
 import { prefetchGroup } from "./hooks";
+import { StageSpace } from "./Space";
 import { AnalyzeStage } from "./stages/AnalyzeStage";
 import { CollectStage } from "./stages/CollectStage";
 import { OrganizeStage } from "./stages/OrganizeStage";
@@ -159,12 +160,15 @@ export function StageShell({
             <p className="sr-only">
               {current?.label}. {current?.desc}
             </p>
-            {stage === "plan" && <PlanStage />}
-            {stage === "collect" && <CollectStage />}
-            {stage === "analyze" && <AnalyzeStage />}
-            {stage === "organize" && <OrganizeStage />}
-            {stage === "write" && <WriteStage />}
-            {stage === "reflect" && <ReflectStage />}
+            {/* 개별 단계는 개인 공간(개인 방)에서 연다 */}
+            <StageSpace stage={stage}>
+              {stage === "plan" && <PlanStage />}
+              {stage === "collect" && <CollectStage />}
+              {stage === "analyze" && <AnalyzeStage />}
+              {stage === "organize" && <OrganizeStage />}
+              {stage === "write" && <WriteStage />}
+              {stage === "reflect" && <ReflectStage />}
+            </StageSpace>
           </motion.div>
         </AnimatePresence>
       </main>

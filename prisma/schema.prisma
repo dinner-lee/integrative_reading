@@ -28,6 +28,8 @@ model Classroom {
   openStages      String[] @default(["plan", "collect"])
   /// group: 모둠 공동 글 / individual: 개인 글(모둠원이 댓글) / both: 둘 다
   writingMode     String   @default("group")
+  /// 단계별 활동 방식 { plan, generate, organize, reflect }: "group" | "individual". 빠진 값은 기본값(src/lib/stages.ts)
+  stageModes      Json     @default("{}")
   /// 다른 모둠의 진행 상황을 읽기 전용으로 볼 수 있는지
   allowPeerView   Boolean  @default(true)
   /// 학생이 직접 모둠을 고를 수 있는지
@@ -53,6 +55,7 @@ model Group {
   students    Student[]
   materials   Material[]
   runs        AnalysisRun[]
+  reflection  GroupReflection?
 
   @@index([classroomId])
 }
@@ -111,6 +114,8 @@ model AnalysisRun {
   group       Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
   createdById String?
   createdBy   Student? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  /// 개별 생성일 때 이 분석을 한 학생(개인 공간의 분석). 모둠 분석이면 비어 있음
+  ownerId     String?
   method      String
   params      Json
   materialIds String[]
@@ -122,6 +127,16 @@ model AnalysisRun {
   createdAt   DateTime @default(now())
 
   @@index([groupId])
+  @@index([groupId, ownerId])
+}
+
+/// 고쳐쓰기·성찰을 모둠으로 할 때 모둠이 함께 쓰는 성찰 답
+model GroupReflection {
+  id        String   @id @default(cuid())
+  groupId   String   @unique
+  group     Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  answers   Json
+  updatedAt DateTime @updatedAt
 }
 
 model Reflection {

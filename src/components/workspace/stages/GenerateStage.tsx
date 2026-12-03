@@ -16,7 +16,7 @@ import type { Sel } from "../analysis/ResultView";
 import { userKey, useRoomCtx } from "../context";
 import { Discussion, DiscussionCount } from "../Discussion";
 import { DraggableItem, dropClass, useDragToDrop } from "../dnd";
-import { useMaterials } from "../hooks";
+import { useScopedMaterials } from "../Space";
 import { PlanSummary } from "../PlanSummary";
 import { FocusDots } from "../Presence";
 import type { Material } from "../types";
@@ -51,7 +51,7 @@ export function useSetDecision() {
 /** 분석 작업대의 '묶음 판' 창: 묶음 이름·메모·우선순위, 묶음 사이로 자료 옮기기, 모둠 논의 */
 export function ClusterBoard({ onStartAnalysis, onOpen, selected, onSelect }: { onStartAnalysis?: () => void; onOpen: (m: Material) => void } & Sel) {
   const { groupId, canEdit } = useRoomCtx();
-  const { materials } = useMaterials(groupId);
+  const { materials } = useScopedMaterials();
   // 읽기 전용으로 아직 만들어지지 않은 방을 열면 저장소가 비어 있을 수 있다
   const clustersRaw = useStorage((root) => root.clusters ?? null);
   const clusters = useMemo(() => clustersRaw ?? [], [clustersRaw]);

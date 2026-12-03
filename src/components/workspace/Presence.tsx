@@ -14,9 +14,10 @@ export function PresenceBar() {
   );
   const self = useSelf((s) => ({ key: "self", name: s.info.name, color: s.info.color, stage: s.presence.stage, me: true }), shallow);
   const people = [...(self ? [self] : []), ...others];
-  // 같은 사람이 여러 탭으로 들어온 경우 한 번만
+  // 같은 사람이 여러 탭으로(또는 개별 단계에서 앞 단계 결과를 읽으려고) 들어온 경우 한 번만. 단계가 있는 연결을 먼저 센다
   const seen = new Set<string>();
-  const unique = people.filter((p) => (seen.has(p.name) ? false : (seen.add(p.name), true)));
+  const ordered = [...people].sort((a, b) => Number(!!b.me) - Number(!!a.me) || Number(!!b.stage) - Number(!!a.stage));
+  const unique = ordered.filter((p) => (seen.has(p.name) ? false : (seen.add(p.name), true)));
 
   return (
     <div className="flex items-center -space-x-1.5" aria-label="지금 접속한 사람">

@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "./db";
 import { liveblocks } from "./liveblocks-server";
-import { groupRoomId } from "./rooms";
+import { groupRoomId, personalRoomId } from "./rooms";
 
 export type BoardJson = {
   plan?: { topic?: string; purpose?: string; audience?: string; format?: string };
@@ -13,13 +13,22 @@ export type BoardJson = {
   titles?: Record<string, string>;
 };
 
-/** 모둠 방의 Liveblocks Storage를 JSON으로 읽는다. 방이 아직 없으면 빈 값. */
-export async function readBoard(classroomId: string, groupId: string): Promise<BoardJson> {
+async function readRoom(roomId: string): Promise<BoardJson> {
   try {
-    return (await liveblocks().getStorageDocument(groupRoomId(classroomId, groupId), "json")) as unknown as BoardJson;
+    return (await liveblocks().getStorageDocument(roomId, "json")) as unknown as BoardJson;
   } catch {
     return {};
   }
+}
+
+/** 모둠 방의 Liveblocks Storage를 JSON으로 읽는다. 방이 아직 없으면 빈 값. */
+export function readBoard(classroomId: string, groupId: string): Promise<BoardJson> {
+  return readRoom(groupRoomId(classroomId, groupId));
+}
+
+/** 개별 단계를 한 학생의 개인 방 Storage. 아직 열지 않았으면 빈 값. */
+export function readPersonalBoard(classroomId: string, groupId: string, studentId: string): Promise<BoardJson> {
+  return readRoom(personalRoomId(classroomId, groupId, studentId));
 }
 
 /** 편집기 field별 가장 최근 초고 스냅숏 (클라이언트가 주기적으로 기록) */

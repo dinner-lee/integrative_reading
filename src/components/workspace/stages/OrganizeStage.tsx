@@ -14,7 +14,7 @@ import { Button, Collapse, Empty, SectionTitle, Segmented, Spinner, Textarea, cl
 import { useRoomCtx } from "../context";
 import { Discussion } from "../Discussion";
 import { DraggableItem, dropClass, useDragToDrop } from "../dnd";
-import { useMaterials } from "../hooks";
+import { mergeClusters, mergeDecisions, useScopedMaterials, useSource } from "../Space";
 import { MaterialDetail } from "../MaterialDetail";
 import { PlanSummary } from "../PlanSummary";
 import { FocusDots } from "../Presence";
@@ -25,10 +25,12 @@ type Role = keyof typeof ROLES;
 
 /** 조직하기: 왼쪽은 선정한 자료 목록, 오른쪽은 처음·가운데·끝 개요 칸 */
 export function OrganizeStage() {
-  const { groupId, canEdit } = useRoomCtx();
-  const { materials } = useMaterials(groupId);
-  const clusters = useStorage((root) => root.clusters ?? null) ?? [];
-  const decisions = useStorage((root) => root.decisions);
+  const { canEdit } = useRoomCtx();
+  // 선정한 자료·묶음은 생성 단계를 한 곳에서 이어 받는다 (개별 생성 → 모둠 조직이면 모둠원 것을 모음)
+  const { materials } = useScopedMaterials();
+  const gen = useSource("generate");
+  const clusters = mergeClusters(gen.parts);
+  const decisions = mergeDecisions(gen.parts, materials);
   const outlineRaw = useStorage((root) => root.outline ?? null);
   const outline = useMemo(() => outlineRaw ?? [], [outlineRaw]);
   const updatePresence = useUpdateMyPresence();
@@ -68,7 +70,7 @@ export function OrganizeStage() {
   const onDrop = useCallback((materialId: string, sectionId: string) => place(sectionId, materialId), [place]);
   const dnd = useDragToDrop(onDrop);
 
-  if (!materials) {
+  if (!materials || !gen.ready) {
     return (
       <div className="flex items-center gap-2 py-10 text-sm text-ink-3">
         <Spinner /> 불러오는 중…
@@ -84,7 +86,8 @@ export function OrganizeStage() {
   return (
     <div className="mx-auto max-w-6xl">
       <SectionTitle title="조직하기" desc="선정한 자료를 개요의 어느 칸에 쓸지 정해요. 왼쪽 자료를 오른쪽 칸으로 끌어다 놓아요." />
-      <PlanSummary className="mb-8" />
+      <PlanSummary className={gen.merged ? "mb-3" : "mb-8"} />
+      {gen.merged ? <p className="mb-8 text-[13px] text-ink-3">자료 모으기·분석하기를 각자 했어요. 모둠원 각자가 선정한 자료를 모아 보여 줘요.</p> : null}
       <div className="grid gap-10 lg:grid-cols-[300px_1fr]">
         <aside className="panel p-5 lg:sticky lg:top-24 lg:self-start">
           <div className="mb-3 flex items-center justify-between gap-2">

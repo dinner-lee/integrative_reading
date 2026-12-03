@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client/api";
-import { METHODS, STAGES, WRITING_MODES, type WritingMode } from "@/lib/stages";
+import { ACTIVITY_MODE_LABEL, METHODS, MODE_PROCESSES, STAGES, WRITING_MODES, type ActivityMode, type WritingMode } from "@/lib/stages";
 import { useDialog } from "../dialogs";
-import { Badge, Button, Card, Notice, Section, Sections, clsx } from "../ui";
+import { Badge, Button, Card, Notice, Section, Sections, Segmented, clsx } from "../ui";
 import { MaterialsImport, StudentsImport } from "./BulkImport";
 import { useClassroom, type Group, type Student } from "./ClassroomContext";
 import { PageHeader } from "./TeacherShell";
@@ -126,19 +126,15 @@ export function BasicSettings() {
           </div>
         </Section>
 
+        <Section
+          title="활동 방식"
+          desc="단계마다 모둠으로 할지 개별로 할지 정합니다. 개별 단계는 학생마다 개인 공간에서 하고, 모둠원의 공간은 읽기만 합니다. 앞 단계의 결과는 다음 단계로 이어집니다(개별 → 모둠은 모둠원 각자의 결과를 모아서, 모둠 → 개별은 모둠의 결과를 출발점으로)."
+        >
+          <ActivityModes />
+        </Section>
+
         <Section title="수업 설정">
           <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
-            <div>
-              <h3 className="mb-2 text-[15px] font-semibold">표현하기 방식</h3>
-              <div className="space-y-1">
-                {(Object.keys(WRITING_MODES) as WritingMode[]).map((k) => (
-                  <label key={k} className="flex items-center gap-2 text-sm">
-                    <input type="radio" className="accent-[var(--accent)]" checked={c.writingMode === k} onChange={() => patch({ writingMode: k })} />
-                    {WRITING_MODES[k]}
-                  </label>
-                ))}
-              </div>
-            </div>
             <div>
               <h3 className="mb-2 text-[15px] font-semibold">학생에게 보일 분석 방법</h3>
               <div className="space-y-1">
@@ -208,6 +204,53 @@ export function BasicSettings() {
         </Section>
       </Sections>
     </Shell>
+  );
+}
+
+const WRITING_SHORT: Record<WritingMode, string> = { group: "모둠", individual: "개별", both: "둘 다" };
+
+/** 과정마다 모둠·개별(표현하기는 모둠 글·개인 글·둘 다)을 고르는 표 */
+function ActivityModes() {
+  const { c, patch } = useClassroom();
+  const row = "grid items-center gap-x-6 gap-y-2 py-3 sm:grid-cols-[13rem_1fr]";
+  const rows = [
+    ...MODE_PROCESSES.filter((p) => p.key !== "reflect").map((p) => ({ key: p.key, label: p.label, detail: "detail" in p ? p.detail : undefined })),
+    { key: "write" as const, label: "표현하기", detail: undefined },
+    { key: "reflect" as const, label: "고쳐쓰기", detail: "고쳐쓰기·성찰" },
+  ];
+  return (
+    <div className="divide-y divide-line" role="list" aria-label="단계별 활동 방식">
+      {rows.map((r) => (
+        <div key={r.key} className={row} role="listitem">
+          <p className="text-[15px] font-semibold">
+            {r.label}
+            {r.detail ? <span className="ml-1.5 text-[13px] font-normal text-ink-3">{r.detail}</span> : null}
+          </p>
+          {r.key === "write" ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <div aria-label="표현하기 활동 방식" className="w-fit">
+                <Segmented<WritingMode>
+                  size="sm"
+                  value={c.writingMode}
+                  onChange={(v) => patch({ writingMode: v })}
+                  options={(Object.keys(WRITING_SHORT) as WritingMode[]).map((v) => ({ value: v, label: WRITING_SHORT[v] }))}
+                />
+              </div>
+              <span className="text-[13px] text-ink-3">{WRITING_MODES[c.writingMode]}</span>
+            </div>
+          ) : (
+            <div aria-label={`${r.label} 활동 방식`} className="w-fit">
+              <Segmented<ActivityMode>
+                size="sm"
+                value={c.stageModes[r.key]}
+                onChange={(v) => patch({ stageModes: { [r.key]: v } })}
+                options={(["group", "individual"] as ActivityMode[]).map((v) => ({ value: v, label: ACTIVITY_MODE_LABEL[v] }))}
+              />
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }
 

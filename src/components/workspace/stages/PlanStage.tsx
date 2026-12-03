@@ -9,9 +9,13 @@ import { userKey, useRoomCtx } from "../context";
 
 const FORMATS = ["설명문", "안내문", "기사문", "보고서", "카드뉴스", "기타"];
 
-/** 계획하기: 모둠 계획 한 장 + 모둠원 각자의 생각 */
+/**
+ * 계획하기.
+ * 모둠: 모둠 계획 한 장 + 모둠원 각자의 생각. 개별: 개인 공간에서 내 글의 계획 한 장(모둠원의 계획은 위 막대에서 골라 봄).
+ */
 export function PlanStage() {
-  const { canEdit, viewer, members } = useRoomCtx();
+  const { canEdit, viewer, members, space } = useRoomCtx();
+  const personal = space.kind === "personal" ? space.owner : null;
   const plan = useStorage((root) => root.plan);
   const memberPlans = useStorage((root) => root.memberPlans);
   const myKey = userKey(viewer.role, viewer.id);
@@ -36,14 +40,18 @@ export function PlanStage() {
   );
 
   const mine = memberPlans?.[myKey];
-  const isMember = viewer.role === "student" && canEdit;
+  const isMember = viewer.role === "student" && canEdit && !personal;
 
   return (
     <div className="mx-auto max-w-5xl">
       <SectionTitle title="계획하기" desc="무엇에 대해, 누구에게, 왜 쓰는지 정해요." />
 
       <div className="space-y-5">
-        <Section panel title="우리 모둠의 글" desc="화제, 형식, 목적, 독자를 함께 정해요.">
+        <Section
+          panel
+          title={personal ? (personal.id === viewer.id ? "나의 글" : `${personal.name}의 글`) : "우리 모둠의 글"}
+          desc={personal ? "화제, 형식, 목적, 독자를 각자 정해요. 모둠원은 읽기만 해요." : "화제, 형식, 목적, 독자를 함께 정해요."}
+        >
         <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
           <Field label="화제" hint="예: 자전거 통학">
             <Input value={plan?.topic ?? ""} onChange={(e) => setPlan("topic", e.target.value)} disabled={!canEdit} maxLength={80} />
@@ -98,6 +106,7 @@ export function PlanStage() {
           </Section>
         ) : null}
 
+        {personal ? null : (
         <Section panel title="모둠원의 생각">
           <ul className="divide-y divide-line">
             {members
@@ -143,6 +152,7 @@ export function PlanStage() {
             {members.filter((m) => !(isMember && m.id === viewer.id)).length === 0 ? <li className="py-2 text-sm text-ink-3">아직 다른 모둠원이 없어요.</li> : null}
           </ul>
         </Section>
+        )}
       </div>
     </div>
   );

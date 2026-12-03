@@ -8,14 +8,15 @@ import { springs } from "../../motion";
 import { useToast } from "../../toast";
 import { Button, Card, Empty, Modal, Notice, Segmented, SectionTitle, Spinner } from "../../ui";
 import { useRoomCtx } from "../context";
-import { useMaterials } from "../hooks";
 import { MaterialDetail, MaterialMeta } from "../MaterialDetail";
 import { MaterialForm } from "../MaterialForm";
+import { useScopedMaterials } from "../Space";
 import type { Material } from "../types";
 
 export function CollectStage() {
-  const { groupId, canEdit, viewer } = useRoomCtx();
-  const { materials, error, notify } = useMaterials(groupId);
+  const { canEdit, viewer } = useRoomCtx();
+  // 개별 생성이면 이 공간 주인이 모은 자료 + 선생님이 준 자료만
+  const { materials, error, notify, scopedTo } = useScopedMaterials();
   const [filter, setFilter] = useState<"all" | "mine">("all");
   const [editing, setEditing] = useState<Material | "new" | null>(null);
   const [viewing, setViewing] = useState<Material | null>(null);
@@ -23,8 +24,8 @@ export function CollectStage() {
   const toast = useToast();
 
   const list = useMemo(
-    () => (materials ?? []).filter((m) => filter === "all" || m.author?.id === viewer.id),
-    [materials, filter, viewer.id],
+    () => (materials ?? []).filter((m) => scopedTo || filter === "all" || m.author?.id === viewer.id),
+    [materials, filter, viewer.id, scopedTo],
   );
   const onlineCount = (materials ?? []).filter((m) => m.isOnline).length;
 
@@ -70,9 +71,9 @@ export function CollectStage() {
       {materials ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-ink-2">
-            모둠 자료 <b className="text-ink">{materials.length}</b>개 (온라인 {onlineCount}, 오프라인 {materials.length - onlineCount})
+            {scopedTo ? (scopedTo.id === viewer.id ? "내 자료" : `${scopedTo.name}의 자료`) : "모둠 자료"} <b className="text-ink">{materials.length}</b>개 (온라인 {onlineCount}, 오프라인 {materials.length - onlineCount})
           </p>
-          {canEdit ? (
+          {canEdit && !scopedTo ? (
             <Segmented
               size="sm"
               value={filter}
@@ -97,7 +98,7 @@ export function CollectStage() {
 
       {materials && list.length === 0 ? (
         <Empty title="아직 등록한 자료가 없어요" icon={<FileText size={28} />}>
-          {canEdit ? "모둠원이 함께 자료를 모아요. 자료가 4개 이상 모이면 다음 단계에서 묶어 볼 수 있어요." : null}
+          {canEdit ? (scopedTo ? "각자 자료를 모아요. 자료가 4개 이상 모이면 다음 단계에서 내 자료를 묶어 볼 수 있어요." : "모둠원이 함께 자료를 모아요. 자료가 4개 이상 모이면 다음 단계에서 묶어 볼 수 있어요.") : null}
         </Empty>
       ) : null}
 
@@ -118,7 +119,7 @@ export function CollectStage() {
                 <span>
                   {m.author?.name ?? "이름 없음"}, {m.content.length.toLocaleString()}자
                 </span>
-                {canEdit ? (
+                {canEdit && !(scopedTo && !m.author) ? (
                   <span className="flex gap-1">
                     <Button size="sm" variant="ghost" onClick={() => setEditing(m)} aria-label="고치기">
                       <Pencil size={14} />

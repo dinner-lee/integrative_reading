@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/client/api";
-import type { WritingMode } from "@/lib/stages";
+import type { StageModes, WritingMode } from "@/lib/stages";
 import { Notice, Spinner } from "../ui";
 import { useTeacherShell } from "./TeacherShell";
 
@@ -17,6 +17,7 @@ export type Classroom = {
   inviteCode: string;
   openStages: string[];
   writingMode: WritingMode;
+  stageModes: StageModes;
   allowPeerView: boolean;
   selfSelectGroup: boolean;
   enabledMethods: string[];
@@ -51,7 +52,7 @@ type Ctx = {
   setError: (e: string | null) => void;
   load: () => Promise<void>;
   loadProgress: () => Promise<void>;
-  patch: (data: Partial<Classroom>) => Promise<void>;
+  patch: (data: Partial<Omit<Classroom, "stageModes">> & { stageModes?: Partial<StageModes> }) => Promise<void>;
   action: (fn: () => Promise<unknown>) => Promise<void>;
 };
 const C = createContext<Ctx | null>(null);
@@ -102,8 +103,8 @@ export function ClassroomProvider({ classroomId, children }: { classroomId: stri
   }, [load, loadProgress]);
 
   const patch = useCallback(
-    async (data: Partial<Classroom>) => {
-      setC((prev) => (prev ? { ...prev, ...data } : prev));
+    async (data: Partial<Omit<Classroom, "stageModes">> & { stageModes?: Partial<StageModes> }) => {
+      setC((prev) => (prev ? { ...prev, ...data, stageModes: { ...prev.stageModes, ...data.stageModes } } : prev));
       try {
         await api(`/api/teacher/classrooms/${classroomId}`, { method: "PATCH", json: data });
         // 이름·보관 상태는 왼쪽 패널 목록에도 보인다

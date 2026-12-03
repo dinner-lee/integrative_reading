@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import type { StageModes } from "@/lib/stages";
 import type { Me } from "./types";
 
 /**
@@ -15,6 +16,10 @@ export type RoomCtx = {
   classroomId: string;
   members: { id: string; name: string }[];
   writingMode: "group" | "individual" | "both";
+  /** 단계별 활동 방식(모둠·개별) */
+  stageModes: StageModes;
+  /** 지금 방: 모둠 공간이거나, 개별 단계에서 연 어떤 모둠원의 개인 공간 */
+  space: { kind: "group" } | { kind: "personal"; owner: { id: string; name: string } };
   canEdit: boolean;
   /** 댓글을 쓸 수 있는지 (교사는 내용은 읽기 전용, 댓글은 가능) */
   canComment: boolean;

@@ -16,9 +16,10 @@ import { HistoryWindow, MaterialTable, NoRun, PreprocessWindow, SummaryWindow, d
 import { Canvas, LAYOUT_GAP as G, NARROW, ToolPalette, WindowFrame, extentOf, useLayout, type Layout, type Win } from "../analysis/Workspace";
 import { useRoomCtx } from "../context";
 import { FALLBACK_METHODS, FALLBACK_STOPWORDS } from "@/lib/analysis-fallback";
-import { primeRunCache, useAnalysisDefaults, useMaterials, useRun, useRuns } from "../hooks";
+import { primeRunCache, useAnalysisDefaults, useRun, useRuns } from "../hooks";
 import { MaterialDetail } from "../MaterialDetail";
 import { ClusterBoard } from "./GenerateStage";
+import { useScopedMaterials } from "../Space";
 import type { Material, RunFull } from "../types";
 
 export { describeParams };
@@ -133,9 +134,11 @@ function homeOf(tool: Tool, W: number, H: number, n: number): Win {
 }
 
 export function AnalyzeStage() {
-  const { groupId, canEdit, viewer, me } = useRoomCtx();
-  const { materials } = useMaterials(groupId);
-  const { runs, notify: notifyRuns } = useRuns(groupId);
+  const { groupId, canEdit, viewer, me, space } = useRoomCtx();
+  // 개별 생성: 이 공간 주인이 모은 자료(+선생님이 준 자료)와 그 학생의 개인 분석 기록만
+  const { materials, scopedTo } = useScopedMaterials();
+  const personal = space.kind === "personal" ? space.owner.id : null;
+  const { runs, notify: notifyRuns } = useRuns(groupId, personal);
   const board = useStorage((root) => root.board);
   const namedCount = useStorage((root) => root.clusters?.filter((c) => c.name.trim()).length ?? 0);
   const sortedAll = useStorage((root) => {
@@ -195,7 +198,9 @@ export function AnalyzeStage() {
     return (
       <div className="mx-auto max-w-3xl">
         <SectionTitle title="자료 분석하기" />
-        <Empty title="자료가 2개 이상 있어야 분석할 수 있어요">자료 모으기 단계에서 자료를 더 등록해 주세요. 4개 이상이면 결과가 더 안정적이에요.</Empty>
+        <Empty title="자료가 2개 이상 있어야 분석할 수 있어요">
+          {scopedTo ? "개별 활동이라 각자 모은 자료로 분석해요. " : ""}자료 모으기 단계에서 자료를 더 등록해 주세요. 4개 이상이면 결과가 더 안정적이에요.
+        </Empty>
       </div>
     );
   }
@@ -240,7 +245,7 @@ export function AnalyzeStage() {
         setRunning(true);
         setError(null);
         try {
-          const body = { ...cond, mining: { ...cond.mining, k: cond.method === "tfidf_kmeans" ? cond.mining.k : (cond.mining.k ?? 3) } };
+          const body = { ...cond, personal: !!personal, mining: { ...cond.mining, k: cond.method === "tfidf_kmeans" ? cond.mining.k : (cond.mining.k ?? 3) } };
           const r = await api<{ run: RunFull }>("/api/runs", { method: "POST", json: body });
           primeRunCache(r.run);
           setSelectedRun(r.run.id);

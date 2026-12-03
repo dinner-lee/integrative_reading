@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { authorizeGroup, handle } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { groupRoomId } from "@/lib/rooms";
+import { normalizeStageModes } from "@/lib/stages";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -16,7 +17,7 @@ export const GET = handle(async (_req: Request, { params }: Ctx) => {
   });
   return NextResponse.json({
     group: { id: group.id, name: group.name, roomId: groupRoomId(group.classroomId, group.id) },
-    classroom: { id: group.classroomId, name: group.classroom.name, writingMode: group.classroom.writingMode },
+    classroom: { id: group.classroomId, name: group.classroom.name, writingMode: group.classroom.writingMode, stageModes: normalizeStageModes(group.classroom.stageModes) },
     members,
   });
 });

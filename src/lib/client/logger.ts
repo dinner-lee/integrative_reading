@@ -17,6 +17,8 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let classroomId: string | undefined;
 /** 지금 학생이 보고 있는 자기 모둠 단계. 단계를 따로 적지 않은 사건에 붙인다. */
 let currentStage: string | null = null;
+/** 개별 단계의 개인 공간에서 일할 때 그 공간 주인 학생 id (연구 로그에서 모둠 활동과 구분) */
+let currentSpace: string | null = null;
 
 export function flush(useBeacon = false) {
   if (!queue.length) return;
@@ -44,6 +46,10 @@ export function setLogStage(stage: string | null) {
   currentStage = stage;
 }
 
+export function setLogSpace(ownerId: string | null) {
+  currentSpace = ownerId;
+}
+
 /** 교사 화면에서 로그를 남길 때 학급을 지정 */
 export function setLogClassroom(id: string) {
   classroomId = id;
@@ -51,7 +57,8 @@ export function setLogClassroom(id: string) {
 
 export function track(type: string, payload?: Record<string, unknown>, opts?: { stage?: string | null; groupId?: string | null }) {
   ensureTimer();
-  queue.push({ type, payload, stage: opts?.stage ?? currentStage, groupId: opts?.groupId, at: Date.now() });
+  const withSpace = currentSpace ? { ...payload, space: "personal", spaceOwner: currentSpace } : payload;
+  queue.push({ type, payload: withSpace, stage: opts?.stage ?? currentStage, groupId: opts?.groupId, at: Date.now() });
   if (queue.length >= 50) flush();
 }
 

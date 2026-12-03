@@ -1,3 +1,5 @@
+import type { StageModes } from "@/lib/stages";
+
 export type Material = {
   id: string;
   groupId: string;
@@ -26,6 +28,7 @@ export type Me = {
     name: string;
     openStages: string[];
     writingMode: "group" | "individual" | "both";
+    stageModes: StageModes;
     allowPeerView: boolean;
     selfSelectGroup: boolean;
     enabledMethods: string[];

@@ -15,7 +15,7 @@ import type { Me } from "./types";
 
 type GroupInfo = {
   group: { id: string; name: string; roomId: string };
-  classroom: { id: string; name: string; writingMode: Me["classroom"]["writingMode"] };
+  classroom: { id: string; name: string; writingMode: Me["classroom"]["writingMode"]; stageModes: Me["classroom"]["stageModes"] };
   members: { id: string; name: string }[];
 };
 
@@ -54,6 +54,8 @@ export function PeerViewer({ groupId, initialStage }: { groupId: string; initial
           classroomId: info.classroom.id,
           members: info.members,
           writingMode: info.classroom.writingMode,
+          stageModes: info.classroom.stageModes,
+          space: { kind: "group" },
           canEdit: false,
           canComment: false,
           isOwnGroup: false,
@@ -110,6 +112,8 @@ export function TeacherGroupViewer({ groupId, teacher, initialStage }: { groupId
           classroomId: info.classroom.id,
           members: info.members,
           writingMode: info.classroom.writingMode,
+          stageModes: info.classroom.stageModes,
+          space: { kind: "group" },
           canEdit: false,
           canComment: true,
           isOwnGroup: false,

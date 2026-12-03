@@ -1,6 +1,5 @@
 "use client";
 
-import { useStorage } from "@liveblocks/react/suspense";
 import type { Editor } from "@tiptap/react";
 import { BookOpen, ChevronDown, ChevronRight, ListPlus, ListTree, PanelLeftClose, Quote, Target, TextQuote } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -9,6 +8,7 @@ import { citation, mediaLabel } from "@/lib/media";
 import { useToast } from "../../toast";
 import { Button, clsx } from "../../ui";
 import { PlanSummary } from "../PlanSummary";
+import { mergeDecisions, mergeOutline, useSource } from "../Space";
 import type { Material } from "../types";
 
 type Tab = "outline" | "materials" | "plan";
@@ -19,10 +19,26 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
  * 글을 쓸 때 옆에 두는 참고 목록.
  * 위: 폴더 목록(개요·자료·계획), 아래: 고른 목록의 내용이 한 가지 모양의 행으로.
  */
-export function RefSidebar({ editor, materials, canInsert, onCollapse }: { editor: Editor | null; materials: Material[]; canInsert: boolean; onCollapse?: () => void }) {
+export function RefSidebar({
+  editor,
+  materials,
+  canInsert,
+  onCollapse,
+  owner,
+}: {
+  editor: Editor | null;
+  materials: Material[];
+  canInsert: boolean;
+  onCollapse?: () => void;
+  /** 개인 글 탭이면 그 학생. 개요·선정·계획을 그 학생 기준으로 이어 받는다(모둠 글이면 null) */
+  owner: { id: string; name: string } | null;
+}) {
   const [tab, setTab] = useState<Tab>("outline");
-  const outline = useStorage((root) => root.outline);
-  const decisions = useStorage((root) => root.decisions);
+  // 개요는 조직하기를, 선정은 생성하기를 한 곳에서 읽는다 (개별로 했고 모둠 글이면 모둠원 것을 모음)
+  const org = useSource("organize", owner);
+  const gen = useSource("generate", owner);
+  const outline = mergeOutline(org.parts);
+  const decisions = mergeDecisions(gen.parts, materials);
   const byId = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials]);
 
   function insert(html: string, what: string, payload: Record<string, unknown> = {}) {
@@ -125,7 +141,7 @@ export function RefSidebar({ editor, materials, canInsert, onCollapse }: { edito
 
         {tab === "plan" ? (
           <div className="px-2">
-            <PlanSummary compact />
+            <PlanSummary compact owner={owner} />
           </div>
         ) : null}
       </div>

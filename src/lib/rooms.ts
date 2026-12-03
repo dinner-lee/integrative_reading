@@ -1,11 +1,16 @@
-/** Liveblocks 방 이름 규칙: 모둠마다 방 하나 */
+/** Liveblocks 방 이름 규칙: 모둠마다 모둠 방 하나 + 모둠원마다 개인 방 하나(개별 단계용) */
 export function groupRoomId(classroomId: string, groupId: string) {
   return `c:${classroomId}:g:${groupId}`;
 }
 
+/** 개별 단계를 하는 개인 공간. 모둠원은 읽기만, 교사는 모두 */
+export function personalRoomId(classroomId: string, groupId: string, studentId: string) {
+  return `c:${classroomId}:g:${groupId}:s:${studentId}`;
+}
+
 export function parseRoomId(roomId: string) {
-  const m = /^c:([^:]+):g:([^:]+)$/.exec(roomId);
-  return m ? { classroomId: m[1], groupId: m[2] } : null;
+  const m = /^c:([^:]+):g:([^:]+)(?::s:([^:]+))?$/.exec(roomId);
+  return m ? { classroomId: m[1], groupId: m[2], studentId: m[3] ?? null } : null;
 }
 
 /** 공동 편집기 field 이름 */

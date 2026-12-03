@@ -40,3 +40,44 @@ export const WRITING_MODES = {
 } as const;
 
 export type WritingMode = keyof typeof WRITING_MODES;
+
+/*
+ * 단계별 활동 방식. 과정(계획·생성·조직·고쳐쓰기)마다 모둠으로 할지 개별로 할지 정한다.
+ * 표현하기는 따로 writingMode(모둠·개별·둘 다)를 쓴다.
+ * 개별 단계는 학생마다 개인 공간(Liveblocks 개인 방)에서 하고, 모둠원은 읽기만 한다.
+ */
+export type ActivityMode = "group" | "individual";
+export const MODE_PROCESSES = [
+  { key: "plan", label: "계획하기", stages: ["plan"] },
+  { key: "generate", label: "생성하기", detail: "자료 모으기·자료 분석하기", stages: ["collect", "analyze"] },
+  { key: "organize", label: "조직하기", stages: ["organize"] },
+  { key: "reflect", label: "고쳐쓰기", detail: "고쳐쓰기·성찰", stages: ["reflect"] },
+] as const;
+export type ModeProcess = (typeof MODE_PROCESSES)[number]["key"];
+export type StageModes = Record<ModeProcess, ActivityMode>;
+
+/** 지금까지의 동작과 같은 기본값: 계획·생성·조직은 모둠, 성찰은 각자 */
+export const DEFAULT_STAGE_MODES: StageModes = { plan: "group", generate: "group", organize: "group", reflect: "individual" };
+
+export const ACTIVITY_MODE_LABEL: Record<ActivityMode, string> = { group: "모둠", individual: "개별" };
+
+/** DB의 JSON 값을 빠짐없는 설정으로 */
+export function normalizeStageModes(v: unknown): StageModes {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const out = { ...DEFAULT_STAGE_MODES };
+  for (const p of MODE_PROCESSES) {
+    if (o[p.key] === "group" || o[p.key] === "individual") out[p.key] = o[p.key] as ActivityMode;
+  }
+  return out;
+}
+
+/** 단계(collect, analyze 등)가 속한 과정 */
+export function processOf(stage: StageKey): ModeProcess | null {
+  return MODE_PROCESSES.find((p) => (p.stages as readonly string[]).includes(stage))?.key ?? null;
+}
+
+/** 이 단계를 개별로 하는지 (표현하기는 writingMode가 따로 정한다) */
+export function isIndividualStage(stage: StageKey, modes: StageModes) {
+  const p = processOf(stage);
+  return p ? modes[p] === "individual" : false;
+}

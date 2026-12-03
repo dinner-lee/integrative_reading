@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { handle, requireStudent } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { groupRoomId } from "@/lib/rooms";
+import { normalizeStageModes } from "@/lib/stages";
 
 /** 학생 화면이 주기적으로 불러오는 내 정보 + 학급 설정(열린 단계 등) */
 export const GET = handle(async () => {
@@ -28,6 +29,7 @@ export const GET = handle(async () => {
       name: c.name,
       openStages: c.openStages,
       writingMode: c.writingMode,
+      stageModes: normalizeStageModes(c.stageModes),
       allowPeerView: c.allowPeerView,
       selfSelectGroup: c.selfSelectGroup,
       enabledMethods: c.enabledMethods,

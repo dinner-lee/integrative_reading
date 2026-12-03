@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { ApiError, handle, requireOwnClassroom } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { latestDrafts, readBoard } from "@/lib/teacher-data";
+import { latestDrafts, readBoard, readPersonalBoard } from "@/lib/teacher-data";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -108,8 +108,17 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
   }
 
   if (type === "boards") {
+    // 모둠 공간 + 모둠원마다 개인 공간(개별 단계에서 쓴 것)
+    const members = await db.student.findMany({ where: { classroomId: id, groupId: { not: null } }, select: { id: true, name: true, groupId: true } });
     const boards = await Promise.all(
-      groups.map(async (g) => ({ group: g.name, groupId: g.id, storage: await readBoard(id, g.id) })),
+      groups.map(async (g) => ({
+        group: g.name,
+        groupId: g.id,
+        storage: await readBoard(id, g.id),
+        personal: await Promise.all(
+          members.filter((m) => m.groupId === g.id).map(async (m) => ({ student: m.name, studentId: m.id, storage: await readPersonalBoard(id, g.id, m.id) })),
+        ),
+      })),
     );
     return file(JSON.stringify(boards, null, 2), `${base}_모둠보드.json`, "application/json");
   }
@@ -141,16 +150,20 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
       where: { student: { classroomId: id } },
       include: { student: { select: { name: true, groupId: true } } },
     });
-    const keys = [...new Set(rows.flatMap((r) => Object.keys(r.answers as object)))];
+    // 고쳐쓰기·성찰을 모둠으로 했을 때의 모둠 성찰 (student 열은 '모둠')
+    const groupRows = await db.groupReflection.findMany({ where: { group: { classroomId: id } } });
+    const keys = [...new Set([...rows, ...groupRows].flatMap((r) => Object.keys(r.answers as object)))];
     return file(
       csv([
-        ["group", "student", "updated", ...keys],
+        ["group", "scope", "student", "updated", ...keys],
         ...rows.map((r) => [
           r.student.groupId ? gname.get(r.student.groupId) : "",
+          "individual",
           r.student.name,
           r.updatedAt.toISOString(),
           ...keys.map((k) => (r.answers as Record<string, string>)[k]),
         ]),
+        ...groupRows.map((r) => [gname.get(r.groupId), "group", "모둠", r.updatedAt.toISOString(), ...keys.map((k) => (r.answers as Record<string, string>)[k])]),
       ]),
       `${base}_성찰.csv`,
       "text/csv",

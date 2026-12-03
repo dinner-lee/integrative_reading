@@ -3,7 +3,7 @@ import { z } from "zod";
 import { handle, requireOwnClassroom } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { logEvent } from "@/lib/log";
-import { STAGE_KEYS } from "@/lib/stages";
+import { STAGE_KEYS, normalizeStageModes } from "@/lib/stages";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -18,7 +18,7 @@ export const GET = handle(async (_req: Request, { params }: Ctx) => {
       select: { id: true, name: true, groupId: true, createdAt: true, lastSeenAt: true },
     }),
   ]);
-  return NextResponse.json({ classroom, groups, students });
+  return NextResponse.json({ classroom: { ...classroom, stageModes: normalizeStageModes(classroom.stageModes) }, groups, students });
 });
 
 const Patch = z.object({
@@ -29,6 +29,16 @@ const Patch = z.object({
     .transform((v) => v.filter((k) => (STAGE_KEYS as string[]).includes(k)))
     .optional(),
   writingMode: z.enum(["group", "individual", "both"]).optional(),
+  /** 단계별 활동 방식. 바꾼 과정만 보내도 된다 */
+  stageModes: z
+    .object({
+      plan: z.enum(["group", "individual"]),
+      generate: z.enum(["group", "individual"]),
+      organize: z.enum(["group", "individual"]),
+      reflect: z.enum(["group", "individual"]),
+    })
+    .partial()
+    .optional(),
   allowPeerView: z.boolean().optional(),
   selfSelectGroup: z.boolean().optional(),
   // 예전 학급의 'bertopic'(지금은 없는 방법)은 받아서 걸러낸다
@@ -41,9 +51,11 @@ const Patch = z.object({
 
 export const PATCH = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
-  const { teacher } = await requireOwnClassroom(id);
-  const data = Patch.parse(await req.json());
-  const classroom = await db.classroom.update({ where: { id }, data });
+  const { teacher, classroom: before } = await requireOwnClassroom(id);
+  const { stageModes, ...rest } = Patch.parse(await req.json());
+  const data = stageModes ? { ...rest, stageModes: { ...normalizeStageModes(before.stageModes), ...stageModes } } : rest;
+  const updated = await db.classroom.update({ where: { id }, data });
+  const classroom = { ...updated, stageModes: normalizeStageModes(updated.stageModes) };
   await logEvent({
     classroomId: id,
     actorType: "teacher",

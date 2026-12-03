@@ -86,7 +86,8 @@ function useResource<T>(url: string | null, eventType: "materials-changed" | "ru
 }
 
 const materialsUrl = (groupId: string) => `/api/materials?groupId=${groupId}`;
-const runsUrl = (groupId: string) => `/api/runs?groupId=${groupId}`;
+/** owner가 있으면 그 학생의 개인 분석 기록(개별 생성), 없으면 모둠 분석 기록 */
+const runsUrl = (groupId: string, owner?: string | null) => `/api/runs?groupId=${groupId}${owner ? `&owner=${owner}` : ""}`;
 const DEFAULTS_URL = "/api/analysis/defaults";
 
 /** 모둠 자료 목록. 다른 모둠원이 바꾸면 방 이벤트로 다시 불러온다. */
@@ -95,8 +96,8 @@ export function useMaterials(groupId: string) {
   return { materials: r.data?.materials ?? null, error: r.error, reload: r.reload, notify: r.notify };
 }
 
-export function useRuns(groupId: string) {
-  const r = useResource<{ runs: RunSummary[] }>(runsUrl(groupId), "runs-changed");
+export function useRuns(groupId: string, owner?: string | null) {
+  const r = useResource<{ runs: RunSummary[] }>(runsUrl(groupId, owner), "runs-changed");
   return { runs: r.data?.runs ?? null, error: r.error, reload: r.reload, notify: r.notify };
 }
 

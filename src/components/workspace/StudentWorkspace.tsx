@@ -77,6 +77,8 @@ export function StudentWorkspace() {
           classroomId: me.classroom.id,
           members: me.members,
           writingMode: me.classroom.writingMode,
+          stageModes: me.classroom.stageModes,
+          space: { kind: "group" },
           canEdit: true,
           canComment: true,
           isOwnGroup: true,

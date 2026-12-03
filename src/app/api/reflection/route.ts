@@ -1,11 +1,24 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { handle, requireStudent } from "@/lib/auth";
+import { ApiError, handle, requireStudent } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { logEvent } from "@/lib/log";
 
-export const GET = handle(async () => {
+/**
+ * 성찰 답. scope=group이면 모둠이 함께 쓰는 성찰(고쳐쓰기를 모둠으로 할 때), 아니면 내 성찰.
+ * 모둠 성찰은 여럿이 동시에 고칠 수 있어, 보낸 문항만 기존 답에 덮어쓴다.
+ */
+function isGroup(req: Request) {
+  return new URL(req.url).searchParams.get("scope") === "group";
+}
+
+export const GET = handle(async (req: Request) => {
   const st = await requireStudent();
+  if (isGroup(req)) {
+    if (!st.groupId) throw new ApiError(400, "모둠이 있어야 해요.");
+    const r = await db.groupReflection.findUnique({ where: { groupId: st.groupId } });
+    return NextResponse.json({ answers: (r?.answers as Record<string, string>) ?? {}, updatedAt: r?.updatedAt ?? null });
+  }
   const r = await db.reflection.findUnique({ where: { studentId: st.id } });
   return NextResponse.json({ answers: (r?.answers as Record<string, string>) ?? {}, updatedAt: r?.updatedAt ?? null });
 });
@@ -15,11 +28,28 @@ const Body = z.object({ answers: z.record(z.string(), z.string().max(5000)) });
 export const PUT = handle(async (req: Request) => {
   const st = await requireStudent();
   const { answers } = Body.parse(await req.json());
-  const r = await db.reflection.upsert({
-    where: { studentId: st.id },
-    create: { studentId: st.id, answers },
-    update: { answers },
-  });
+  const group = isGroup(req);
+  let updatedAt: Date;
+  let saved: Record<string, string>;
+  if (group) {
+    if (!st.groupId) throw new ApiError(400, "모둠이 있어야 해요.");
+    const groupId = st.groupId;
+    const r = await db.$transaction(async (tx) => {
+      const cur = await tx.groupReflection.findUnique({ where: { groupId } });
+      const merged = { ...((cur?.answers as Record<string, string>) ?? {}), ...answers };
+      return tx.groupReflection.upsert({ where: { groupId }, create: { groupId, answers: merged }, update: { answers: merged } });
+    });
+    updatedAt = r.updatedAt;
+    saved = r.answers as Record<string, string>;
+  } else {
+    const r = await db.reflection.upsert({
+      where: { studentId: st.id },
+      create: { studentId: st.id, answers },
+      update: { answers },
+    });
+    updatedAt = r.updatedAt;
+    saved = answers;
+  }
   await logEvent({
     classroomId: st.classroomId,
     groupId: st.groupId,
@@ -27,8 +57,8 @@ export const PUT = handle(async (req: Request) => {
     actorId: st.id,
     actorName: st.name,
     stage: "reflect",
-    type: "reflection.save",
+    type: group ? "reflection.group_save" : "reflection.save",
     payload: { answers },
   });
-  return NextResponse.json({ updatedAt: r.updatedAt });
+  return NextResponse.json({ updatedAt, answers: saved });
 });
