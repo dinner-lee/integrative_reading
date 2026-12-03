@@ -1,13 +1,14 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, ExternalLink, History, Monitor, RefreshCw } from "lucide-react";
-import Link from "next/link";
+import { AlertTriangle, ExternalLink, History, Monitor, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { buildTimeline, fmtClock, fmtDur, logLines, MODE_LABEL, type ActEvent, type Mode, type Timeline } from "@/lib/activity-model";
 import { api } from "@/lib/client/api";
 import { STAGE_COLORS } from "@/lib/colors";
 import { STAGES } from "@/lib/stages";
 import { Badge, Button, Empty, Modal, Notice, Section, Sections, Spinner, clsx } from "../ui";
+import { GroupProgress } from "./ClassroomPages";
+import { PageHeader } from "./TeacherShell";
 
 /* ───────────── 데이터 ───────────── */
 
@@ -171,15 +172,12 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
   const viewHref = (r: Row) => (r.groupId ? `/teacher/c/${classroomId}/g/${r.groupId}${r.tl.current.stage ? `?stage=${r.tl.current.stage}` : ""}` : null);
 
   return (
-    <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6">
-      <Link href={`/teacher/c/${classroomId}`} className="inline-flex items-center gap-1 text-sm text-ink-2 hover:text-ink">
-        <ArrowLeft size={15} /> 학급 관리
-      </Link>
-      <div className="mb-6 mt-2 flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold">
-          {name} <span className="text-ink-3">· 수업 현황</span>
-        </h1>
-        <div className="ml-auto flex flex-wrap items-center gap-2 text-[13px] text-ink-3">
+    <main className="mx-auto max-w-[1400px] px-4 py-7 sm:px-8 lg:py-9">
+      <PageHeader
+        eyebrow={name}
+        title="대시보드"
+        actions={
+        <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-3">
           <label className="flex items-center gap-1.5">
             <span>날짜</span>
             <select value={data.date} onChange={(e) => setDate(e.target.value)} className="rounded-lg bg-surface-2 px-2 py-1 text-ink shadow-[0_0_0_1px_var(--line)]" aria-label="날짜">
@@ -201,7 +199,8 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
             <RefreshCw size={14} />
           </Button>
         </div>
-      </div>
+        }
+      />
       {error ? <Notice tone="bad" className="mb-4">{error}</Notice> : null}
 
       {/* 요약 */}
@@ -266,8 +265,11 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
           <StudentTable rows={rows} groups={data.groups} live={live} now={now} onOpen={setOpenId} viewHref={viewHref} />
         </Section>
 
-        <Section title="시간 띠">
+        <Section title="활동 타임라인">
           <Swimlane rows={rows} groups={data.groups} now={live ? now : null} onOpen={setOpenId} />
+        </Section>
+        <Section title="모둠 현황" desc="모둠마다 모은 자료, 분석, 선별, 개요, 초고가 어디까지 왔는지 봅니다.">
+          <GroupProgress />
         </Section>
       </Sections>
 
@@ -470,7 +472,7 @@ function Mini({ v, color }: { v: number; color: string }) {
   );
 }
 
-/* 시간 띠 */
+/* 활동 타임라인 */
 
 function segStyle(s: { stage: string | null; peer?: string; mode: Mode }): React.CSSProperties {
   const color = STAGE_COLORS[s.peer ? "peer" : (s.stage ?? "none")] ?? STAGE_COLORS.none;

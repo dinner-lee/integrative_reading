@@ -24,7 +24,7 @@ export function JoinButton({ size = "lg" }: { size?: "lg" | "md" }) {
         수업 참여하기 <ArrowRight size={size === "lg" ? 18 : 17} aria-hidden />
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title="수업 참여하기" size="sm">
-        <div className="px-5 pb-6 pt-1">
+        <div className="pt-1">
           <JoinForm />
         </div>
       </Modal>

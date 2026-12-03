@@ -1,0 +1,469 @@
+"use client";
+
+import { Check, Copy, Download, ExternalLink, Pencil, Plus, RefreshCw, Trash2, UserMinus } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, useSyncExternalStore } from "react";
+import { api } from "@/lib/client/api";
+import { METHODS, STAGES, WRITING_MODES, type WritingMode } from "@/lib/stages";
+import { useDialog } from "../dialogs";
+import { Badge, Button, Card, Notice, Section, Sections, clsx } from "../ui";
+import { MaterialsImport, StudentsImport } from "./BulkImport";
+import { useClassroom, type Group, type Student } from "./ClassroomContext";
+import { PageHeader } from "./TeacherShell";
+
+/** 고른 수업의 세 설정 화면: 기본 설정, 학급 설정, 활동 설정 (그리고 대시보드 아래의 모둠 현황) */
+
+const EXPORTS = [
+  { type: "events", label: "활동 로그", ext: "CSV" },
+  { type: "materials", label: "수집 자료", ext: "CSV" },
+  { type: "runs", label: "분석 기록", ext: "JSON" },
+  { type: "boards", label: "모둠 보드", ext: "JSON" },
+  { type: "drafts", label: "초고", ext: "CSV" },
+  { type: "reflections", label: "성찰", ext: "CSV" },
+];
+
+function ago(iso: string | null) {
+  if (!iso) return "아직 없음";
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return "방금";
+  if (s < 3600) return `${Math.floor(s / 60)}분 전`;
+  if (s < 86400) return `${Math.floor(s / 3600)}시간 전`;
+  return new Date(iso).toLocaleDateString("ko-KR");
+}
+
+const useOrigin = () =>
+  useSyncExternalStore(
+    () => () => {},
+    () => window.location.origin,
+    () => "",
+  );
+
+function Shell({ title, children }: { title: string; children: React.ReactNode }) {
+  const { c, error } = useClassroom();
+  return (
+    <main className="mx-auto max-w-5xl px-4 py-7 sm:px-8 lg:py-9">
+      <PageHeader eyebrow={c.name} title={title} badge={c.archived ? <Badge>보관됨 · 학생 입장 불가</Badge> : null} />
+      {error ? (
+        <Notice tone="bad" className="mb-4">
+          {error}
+        </Notice>
+      ) : null}
+      {children}
+    </main>
+  );
+}
+
+/* ───────── 기본 설정: 수업 이름, 초대 링크, 수업 설정, 내보내기, 보관 ───────── */
+
+export function BasicSettings() {
+  const router = useRouter();
+  const { classroomId, c, patch, action } = useClassroom();
+  const { confirm, prompt } = useDialog();
+  const origin = useOrigin();
+  const [copied, setCopied] = useState<string | null>(null);
+  const link = `${origin}/join/${c.inviteCode}`;
+
+  function copy(text: string, key: string) {
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(key);
+      setTimeout(() => setCopied(null), 1500);
+    });
+  }
+
+  return (
+    <Shell title="기본 설정">
+      <Sections>
+        <Section title="수업 이름">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-lg font-semibold">{c.name}</p>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={async () => {
+                const name = await prompt({ title: "수업 이름 바꾸기", label: "수업 이름", defaultValue: c.name, confirmLabel: "바꾸기" });
+                if (name) patch({ name });
+              }}
+            >
+              <Pencil size={14} /> 이름 바꾸기
+            </Button>
+          </div>
+        </Section>
+
+        <Section title="초대 링크" desc="학생은 이 링크로 들어오거나, 첫 화면의 '수업 참여하기'에 초대 코드를 입력합니다.">
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="rounded-xl bg-paper-2 px-4 py-3 text-center">
+              <p className="text-[11px] text-ink-3">초대 코드</p>
+              <p className="font-mono text-3xl font-bold tracking-[0.18em]">{c.inviteCode}</p>
+            </div>
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-sm">
+                <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{link}</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => copy(link, "link")}>
+                  {copied === "link" ? <Check size={14} /> : <Copy size={14} />} 링크 복사
+                </Button>
+                <Button size="sm" onClick={() => copy(c.inviteCode, "code")}>
+                  {copied === "code" ? <Check size={14} /> : <Copy size={14} />} 코드 복사
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: "초대 코드를 새로 만들까요?",
+                      body: "지금 코드와 링크로는 더 들어올 수 없어요. 이미 들어온 학생은 그대로예요.",
+                      confirmLabel: "새 코드 만들기",
+                    });
+                    if (ok) action(() => api(`/api/teacher/classrooms/${classroomId}/invite`, { method: "POST" }));
+                  }}
+                >
+                  <RefreshCw size={14} /> 새 코드
+                </Button>
+              </div>
+            </div>
+          </div>
+        </Section>
+
+        <Section title="수업 설정">
+          <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
+            <div>
+              <h3 className="mb-2 text-[15px] font-semibold">표현하기 방식</h3>
+              <div className="space-y-1">
+                {(Object.keys(WRITING_MODES) as WritingMode[]).map((k) => (
+                  <label key={k} className="flex items-center gap-2 text-sm">
+                    <input type="radio" className="accent-[var(--accent)]" checked={c.writingMode === k} onChange={() => patch({ writingMode: k })} />
+                    {WRITING_MODES[k]}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div>
+              <h3 className="mb-2 text-[15px] font-semibold">학생에게 보일 분석 방법</h3>
+              <div className="space-y-1">
+                {METHODS.map((m) => (
+                  <label key={m.key} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="accent-[var(--accent)]"
+                      checked={c.enabledMethods.includes(m.key)}
+                      onChange={(e) => patch({ enabledMethods: e.target.checked ? [...c.enabledMethods, m.key] : c.enabledMethods.filter((x) => x !== m.key) })}
+                    />
+                    {m.label}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="md:col-span-2">
+              <h3 className="mb-2 text-[15px] font-semibold">다른 모둠 보기</h3>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" className="accent-[var(--accent)]" checked={c.allowPeerView} onChange={(e) => patch({ allowPeerView: e.target.checked })} />
+                다른 모둠의 진행 상황 보기 허용 (읽기 전용)
+              </label>
+            </div>
+          </div>
+        </Section>
+
+        <Section title="연구 자료 내보내기">
+          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {EXPORTS.map((e) => (
+              <li key={e.type}>
+                <a href={`/api/teacher/classrooms/${classroomId}/export?type=${e.type}`} className="pressable flex h-full items-start gap-2 rounded-xl bg-surface-2 px-3 py-2.5 hover:bg-paper-2">
+                  <Download size={15} className="mt-0.5 shrink-0 text-ink-3" />
+                  <span className="text-sm font-semibold">
+                    {e.label} <span className="text-xs font-normal text-ink-3">{e.ext}</span>
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </Section>
+
+        <Section title="수업 보관" desc="보관하면 학생이 더 들어올 수 없고, 기록은 그대로 남습니다. 지우면 모든 자료와 기록이 사라집니다.">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => patch({ archived: !c.archived })}>
+              {c.archived ? "보관 풀기" : "수업 보관하기 (학생 입장 막기)"}
+            </Button>
+            <Button
+              variant="danger"
+              onClick={async () => {
+                const typed = await prompt({
+                  title: "수업을 지울까요?",
+                  body: "수업과 모든 자료, 분석 기록, 활동 로그가 지워져요. 먼저 내보내기를 받아 두세요.",
+                  label: "수업 이름",
+                  mustMatch: c.name,
+                  confirmLabel: "수업 지우기",
+                  danger: true,
+                });
+                if (typed !== c.name) return;
+                await api(`/api/teacher/classrooms/${classroomId}`, { method: "DELETE" });
+                router.replace("/teacher");
+                router.refresh();
+              }}
+            >
+              <Trash2 size={15} /> 수업 지우기
+            </Button>
+          </div>
+        </Section>
+      </Sections>
+    </Shell>
+  );
+}
+
+/* ───────── 학급 설정: 학생 명단 등록, 모둠 편성 ───────── */
+
+export function ClassSettings() {
+  const { classroomId, c, groups, students, patch, action } = useClassroom();
+  const { confirm, prompt } = useDialog();
+  const unassigned = students.filter((s) => !s.groupId);
+
+  return (
+    <Shell title="학급 설정">
+      <Sections>
+        <Section title="학생 명단 등록">
+          <div className="max-w-2xl">
+            <StudentsImport classroomId={classroomId} groups={groups} students={students} onDone={() => action(async () => {})} />
+          </div>
+        </Section>
+
+        <Section
+          title="모둠 편성"
+          desc={`학생 ${students.length}명, 모둠 ${groups.length}개`}
+          actions={
+            <Button size="sm" onClick={() => action(() => api(`/api/teacher/classrooms/${classroomId}/groups`, { method: "POST", json: {} }))}>
+              <Plus size={14} /> 모둠 더하기
+            </Button>
+          }
+        >
+          <label className="mb-4 flex items-center gap-2 text-sm">
+            <input type="checkbox" className="accent-[var(--accent)]" checked={c.selfSelectGroup} onChange={(e) => patch({ selfSelectGroup: e.target.checked })} />
+            학생이 직접 모둠 고르기
+          </label>
+          {unassigned.length ? (
+            <Card className="mb-4 border-warn/40 bg-warn-soft/40 p-4">
+              <p className="mb-2 text-sm font-semibold">모둠이 없는 학생 {unassigned.length}명</p>
+              <ul className="flex flex-wrap gap-2">
+                {unassigned.map((s) => (
+                  <StudentChip key={s.id} s={s} groups={groups} action={action} />
+                ))}
+              </ul>
+            </Card>
+          ) : null}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {groups.map((g) => {
+              const members = students.filter((s) => s.groupId === g.id);
+              return (
+                <Card key={g.id} className="p-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <h3 className="font-bold">
+                      {g.name} <span className="text-sm font-normal text-ink-3">{members.length}명</span>
+                    </h3>
+                    <span className="flex">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label="모둠 이름 바꾸기"
+                        onClick={async () => {
+                          const name = await prompt({ title: "모둠 이름 바꾸기", label: "모둠 이름", defaultValue: g.name, confirmLabel: "바꾸기", maxLength: 30 });
+                          if (name) action(() => api(`/api/teacher/groups/${g.id}`, { method: "PATCH", json: { name } }));
+                        }}
+                      >
+                        <Pencil size={14} />
+                      </Button>
+                      {members.length === 0 ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label="모둠 지우기"
+                          onClick={async () => {
+                            if (await confirm({ title: `${g.name}을 지울까요?`, confirmLabel: "지우기", danger: true })) action(() => api(`/api/teacher/groups/${g.id}`, { method: "DELETE" }));
+                          }}
+                        >
+                          <Trash2 size={14} />
+                        </Button>
+                      ) : null}
+                    </span>
+                  </div>
+                  <ul className="flex flex-wrap gap-2">
+                    {members.map((s) => (
+                      <StudentChip key={s.id} s={s} groups={groups} action={action} />
+                    ))}
+                    {!members.length ? <li className="text-[13px] text-ink-3">아직 학생이 없어요.</li> : null}
+                  </ul>
+                </Card>
+              );
+            })}
+          </div>
+        </Section>
+      </Sections>
+    </Shell>
+  );
+}
+
+function StudentChip({ s, groups, action }: { s: Student; groups: Group[]; action: (fn: () => Promise<unknown>) => void }) {
+  const { confirm } = useDialog();
+  return (
+    <li className="flex items-center gap-1 rounded-full bg-paper-2 py-1 pl-3 pr-1 text-sm">
+      <span className="font-medium" title={`마지막 접속 ${new Date(s.lastSeenAt).toLocaleString("ko-KR")}`}>
+        {s.name}
+      </span>
+      <select
+        value={s.groupId ?? ""}
+        onChange={(e) => action(() => api(`/api/teacher/students/${s.id}`, { method: "PATCH", json: { groupId: e.target.value || null } }))}
+        className="h-7 rounded-full bg-surface px-2 text-[13px]"
+        aria-label={`${s.name} 모둠`}
+      >
+        <option value="">모둠 없음</option>
+        {groups.map((g) => (
+          <option key={g.id} value={g.id}>
+            {g.name}
+          </option>
+        ))}
+      </select>
+      <button
+        onClick={async () => {
+          if (await confirm({ title: `${s.name} 학생을 학급에서 뺄까요?`, body: "이 학생이 올린 자료는 남아요.", confirmLabel: "빼기", danger: true }))
+            action(() => api(`/api/teacher/students/${s.id}`, { method: "DELETE" }));
+        }}
+        className="p-1 text-ink-3 hover:text-bad"
+        aria-label={`${s.name} 빼기`}
+      >
+        <UserMinus size={14} />
+      </button>
+    </li>
+  );
+}
+
+/* ───────── 활동 설정: 단계 열기, 자료 일괄 등록 ───────── */
+
+export function ActivitySettings() {
+  const { classroomId, c, groups, patch, action } = useClassroom();
+  return (
+    <Shell title="활동 설정">
+      <Sections>
+        <Section title="단계 열기" desc="연 단계만 학생 화면에서 들어갈 수 있습니다.">
+          <div className="flex flex-wrap gap-1.5">
+            {STAGES.map((s, i) => {
+              const on = c.openStages.includes(s.key);
+              return (
+                <button
+                  key={s.key}
+                  aria-pressed={on}
+                  onClick={() => patch({ openStages: on ? c.openStages.filter((x) => x !== s.key) : [...c.openStages, s.key] })}
+                  className={clsx(
+                    "pressable rounded-full border px-3.5 py-1.5 text-sm",
+                    on ? "border-primary bg-primary font-semibold text-on-primary" : "border-line bg-surface text-ink-2 hover:bg-paper-2",
+                  )}
+                >
+                  {i + 1}. {s.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-3 flex gap-2">
+            <Button size="sm" variant="ghost" onClick={() => patch({ openStages: STAGES.map((s) => s.key) })}>
+              모두 열기
+            </Button>
+          </div>
+        </Section>
+
+        <Section title="자료 일괄 등록">
+          <div className="max-w-2xl">
+            <MaterialsImport classroomId={classroomId} groups={groups} onDone={() => action(async () => {})} />
+          </div>
+        </Section>
+      </Sections>
+    </Shell>
+  );
+}
+
+/* ───────── 대시보드 아래: 모둠 현황 ───────── */
+
+export function GroupProgress() {
+  const { classroomId, students, groups, progress, loadProgress } = useClassroom();
+  const unassigned = students.filter((s) => !s.groupId);
+  return (
+    <div>
+      {progress ? (
+        <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="학급 요약">
+          {[
+            { label: "학생", value: students.length, sub: `모둠 없음 ${unassigned.length}` },
+            { label: "수집 자료", value: progress.reduce((a, g) => a + g.materials, 0), sub: `모둠 ${groups.length}개` },
+            { label: "분석 실행", value: progress.reduce((a, g) => a + g.runs, 0), sub: `채택 ${progress.filter((g) => g.adoptedRun).length}모둠` },
+            { label: "선정한 자료", value: progress.reduce((a, g) => a + g.decisions.selected, 0), sub: `제외 ${progress.reduce((a, g) => a + g.decisions.excluded, 0)}` },
+          ].map((s) => (
+            <Card key={s.label} className="px-5 py-4">
+              <p className="text-sm text-ink-3">{s.label}</p>
+              <div className="mt-2 flex items-end justify-between gap-2">
+                <p className="text-3xl font-semibold tabular-nums tracking-tight">{s.value}</p>
+                <Badge>{s.sub}</Badge>
+              </div>
+            </Card>
+          ))}
+        </div>
+      ) : null}
+      <div className="mb-2 flex justify-end">
+        <Button size="sm" variant="ghost" onClick={loadProgress}>
+          <RefreshCw size={14} /> 새로 고침
+        </Button>
+      </div>
+      <Card className="overflow-x-auto">
+        <table className="w-full min-w-[860px] text-sm">
+          <thead className="bg-surface-2 text-left text-[13px] text-ink-3">
+            <tr>
+              <th className="px-3 py-2 font-semibold">모둠</th>
+              <th className="px-3 py-2 font-semibold">화제</th>
+              <th className="px-3 py-2 text-right font-semibold">자료</th>
+              <th className="px-3 py-2 text-right font-semibold">분석</th>
+              <th className="px-3 py-2 font-semibold">묶음 이름</th>
+              <th className="px-3 py-2 font-semibold">선정·보류·제외</th>
+              <th className="px-3 py-2 font-semibold">개요</th>
+              <th className="px-3 py-2 text-right font-semibold">초고</th>
+              <th className="px-3 py-2 font-semibold">최근 활동</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {(progress ?? []).map((g) => (
+              <tr key={g.id} className="border-t border-line">
+                <td className="px-3 py-2">
+                  <p className="font-semibold">{g.name}</p>
+                  <p className="text-xs text-ink-3">{g.students.map((s) => s.name).join(", ") || "학생 없음"}</p>
+                </td>
+                <td className="max-w-[12rem] truncate px-3 py-2">{g.topic || <span className="text-ink-3">아직 없음</span>}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{g.materials}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{g.runs}</td>
+                <td className="px-3 py-2 tabular-nums">{g.clusters ? `${g.namedClusters}/${g.clusters}` : "아직 없음"}</td>
+                <td className="px-3 py-2">
+                  <span className="flex gap-1">
+                    <Badge tone="ok">{g.decisions.selected}</Badge>
+                    <Badge tone="warn">{g.decisions.hold}</Badge>
+                    <Badge tone="bad">{g.decisions.excluded}</Badge>
+                  </span>
+                </td>
+                <td className="px-3 py-2 tabular-nums">
+                  {g.outlineSections}칸, 자료 {g.outlinePlaced}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">{g.draftChars.toLocaleString()}자</td>
+                <td className="px-3 py-2 text-ink-2">{ago(g.lastActivity)}</td>
+                <td className="px-3 py-2">
+                  <Link href={`/teacher/c/${classroomId}/g/${g.id}`} className="inline-flex items-center gap-1 whitespace-nowrap text-accent hover:underline">
+                    들어가 보기 <ExternalLink size={13} />
+                  </Link>
+                </td>
+              </tr>
+            ))}
+            {progress && progress.length === 0 ? (
+              <tr>
+                <td colSpan={10} className="px-3 py-6 text-center text-ink-3">
+                  모둠이 없어요. 학급 설정에서 모둠을 만들어 주세요.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </Card>
+    </div>
+  );
+}
