@@ -603,3 +603,121 @@ h3 {
   white-space: nowrap;
   user-select: none;
 }
+
+/* ===== 첫 화면(src/app/page.tsx) 전용 움직임. 동작 줄이기 설정이면 모두 멈춘다. =====
+   next.config의 turbopack 규칙이 모든 .css를 전역 CSS로 다뤄 CSS 모듈을 쓸 수 없으므로 lp- 접두어로 여기에 둔다. */
+
+/* 히어로 두 줄: 천천히 떠오르기 */
+.lp-hero-line {
+  animation: lp-rise 1.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.lp-hero-line-2 {
+  animation-delay: 0.35s;
+}
+.lp-hero-after {
+  animation: lp-rise 1.2s cubic-bezier(0.22, 1, 0.36, 1) 0.8s both;
+}
+@keyframes lp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 아래로 내리기 안내 */
+.lp-cue {
+  animation: lp-cue 2.4s ease-in-out infinite;
+}
+@keyframes lp-cue {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translateY(6px);
+    opacity: 1;
+  }
+}
+
+/* READ · WEAVE · WRITE: 낱말이 차례로 밝아진다 (한 바퀴 9초, 낱말마다 3초) */
+.lp-word {
+  color: rgba(244, 241, 232, 0.09);
+  animation: lp-word 9s linear infinite;
+}
+.lp-word-1 {
+  --c: #8eb2ea;
+  animation-delay: 0s;
+}
+.lp-word-2 {
+  --c: #f2d48c;
+  animation-delay: 3s;
+}
+.lp-word-3 {
+  --c: #b9aef5;
+  animation-delay: 6s;
+}
+@keyframes lp-word {
+  0% {
+    color: rgba(244, 241, 232, 0.09);
+  }
+  4%,
+  30% {
+    color: var(--c);
+  }
+  36%,
+  100% {
+    color: rgba(244, 241, 232, 0.09);
+  }
+}
+/* 아래 문구 색도 같은 순서로 바뀐다 */
+.lp-sub {
+  animation: lp-sub 9s linear infinite;
+}
+@keyframes lp-sub {
+  0%,
+  30% {
+    color: #8eb2ea;
+  }
+  36%,
+  63% {
+    color: #f2d48c;
+  }
+  69%,
+  96% {
+    color: #b9aef5;
+  }
+  100% {
+    color: #8eb2ea;
+  }
+}
+
+/* 소개 구역: 화면에 들어올 때 떠오르기 (스크롤 연동을 지원하는 브라우저만) */
+@supports (animation-timeline: view()) {
+  .lp-reveal {
+    animation: lp-rise linear both;
+    animation-timeline: view();
+    animation-range: entry 5% entry 45%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-hero-line,
+  .lp-hero-after,
+  .lp-cue,
+  .lp-sub,
+  .lp-reveal {
+    animation: none;
+  }
+  .lp-word {
+    animation: none;
+    color: var(--c);
+  }
+  .lp-sub {
+    color: #f4f1e8;
+  }
+}
