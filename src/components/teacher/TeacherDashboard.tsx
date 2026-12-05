@@ -264,7 +264,7 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
         ) : null}
 
         {live ? (
-          <Section title="실시간 작업 내용" wideDesc desc="모둠 화면을 열지 않아도 학생이 단계마다 입력하는 내용이 바로 보입니다. 단계 이름을 누르면 그 단계의 모둠 화면이 새 탭으로 열립니다.">
+          <Section title="실시간 작업 내용" wideDesc desc="학생이 단계마다 입력하는 내용이 바로 보입니다. 칸에 마우스를 올리면 전체 내용이 보이고, 칸 오른쪽 아래 아이콘으로 그 단계 화면을 새 탭에서 엽니다.">
             <LiveWork />
           </Section>
         ) : null}
