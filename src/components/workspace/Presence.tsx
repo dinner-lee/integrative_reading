@@ -9,7 +9,11 @@ import { clsx } from "../ui";
 export function PresenceBar() {
   // 편집기 커서 같은 다른 presence 변화에는 다시 그리지 않도록 필요한 값만 고른다
   const others = useOthers(
-    (list) => list.map((o) => ({ key: String(o.connectionId), name: o.info.name, color: o.info.color, stage: o.presence.stage, me: false })),
+    // 대시보드에서 내용을 읽기만 하는 선생님 연결(단계 없음)은 학생 화면에 보이지 않게
+    (list) =>
+      list
+        .filter((o) => !(o.info.role === "teacher" && !o.presence.stage))
+        .map((o) => ({ key: String(o.connectionId), name: o.info.name, color: o.info.color, stage: o.presence.stage, me: false })),
     (a, b) => a.length === b.length && a.every((x, i) => shallow(x, b[i])),
   );
   const self = useSelf((s) => ({ key: "self", name: s.info.name, color: s.info.color, stage: s.presence.stage, me: true }), shallow);

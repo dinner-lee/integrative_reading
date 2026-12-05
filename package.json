@@ -22,6 +22,7 @@
     "@liveblocks/react": "^3.24.3",
     "@liveblocks/react-tiptap": "^3.24.3",
     "@liveblocks/react-ui": "^3.24.3",
+    "@liveblocks/yjs": "^3.24.3",
     "@prisma/client": "^6.19.3",
     "@tiptap/core": "^3.31.4",
     "@tiptap/extension-placeholder": "^3.31.4",

@@ -8,6 +8,7 @@ import { STAGE_COLORS } from "@/lib/colors";
 import { STAGES } from "@/lib/stages";
 import { Badge, Button, Empty, Modal, Notice, Section, Sections, Spinner, clsx } from "../ui";
 import { GroupProgress, useIndividualView } from "./ClassroomPages";
+import { LiveWork } from "./LiveWork";
 import { PageHeader } from "./TeacherShell";
 
 /* ───────────── 데이터 ───────────── */
@@ -259,6 +260,12 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
                 </li>
               ))}
             </ul>
+          </Section>
+        ) : null}
+
+        {live ? (
+          <Section title="실시간 작업 내용" wideDesc desc="모둠 화면을 열지 않아도 학생이 단계마다 입력하는 내용이 바로 보입니다. 단계 이름을 누르면 그 단계의 모둠 화면이 새 탭으로 열립니다.">
+            <LiveWork />
           </Section>
         ) : null}
 
