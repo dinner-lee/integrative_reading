@@ -174,7 +174,7 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
   const viewHref = (r: Row) => (r.groupId ? `/teacher/c/${classroomId}/g/${r.groupId}${r.tl.current.stage ? `?stage=${r.tl.current.stage}` : ""}` : null);
 
   return (
-    <main className="mx-auto max-w-[1400px] px-4 py-7 sm:px-8 lg:py-9">
+    <main className="mx-auto max-w-[1800px] px-4 py-7 sm:px-8 lg:py-9">
       <PageHeader
         eyebrow={name}
         title="대시보드"
@@ -264,7 +264,7 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
         ) : null}
 
         {live ? (
-          <Section title="실시간 작업 내용" wideDesc desc="학생이 단계마다 입력하는 내용이 바로 보입니다. 칸에 마우스를 올리면 전체 내용이 보이고, 칸 오른쪽 아래 아이콘으로 그 단계 화면을 새 탭에서 엽니다.">
+          <Section title="실시간 작업 내용">
             <LiveWork />
           </Section>
         ) : null}

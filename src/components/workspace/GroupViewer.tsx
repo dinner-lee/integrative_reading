@@ -68,7 +68,7 @@ export function PeerViewer({ groupId, initialStage }: { groupId: string; initial
           title={info.classroom.name}
           badge={
             <>
-              <span className="text-[13px] text-ink-3">{info.group.name} 둘러보기</span>
+              <span className="shrink-0 whitespace-nowrap text-[13px] text-ink-3">{info.group.name} 둘러보기</span>
               <Badge>읽기 전용</Badge>
             </>
           }
@@ -126,7 +126,7 @@ export function TeacherGroupViewer({ groupId, teacher, initialStage }: { groupId
           title={info.classroom.name}
           badge={
             <>
-              <span className="text-[13px] text-ink-3">{info.group.name}</span>
+              <span className="shrink-0 whitespace-nowrap text-[13px] text-ink-3">{info.group.name}</span>
               <Badge tone="accent">교사 보기</Badge>
             </>
           }

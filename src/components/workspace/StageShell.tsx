@@ -96,7 +96,7 @@ export function StageShell({
             </div>
             <div className="flex h-11 min-w-0 items-center gap-2">
               <p className="brand truncate text-[22px] leading-none">{title}</p>
-              {badge ? <div className="flex items-center gap-1">{badge}</div> : null}
+              {badge ? <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">{badge}</div> : null}
             </div>
           </div>
 

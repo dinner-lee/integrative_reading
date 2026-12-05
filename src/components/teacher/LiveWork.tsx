@@ -56,10 +56,10 @@ function LiveWorkInner() {
         </colgroup>
         <thead className="sticky top-0 z-[1] bg-paper-2 text-[12px] text-ink-2">
           <tr>
-            <th className="px-2 py-1.5 text-left font-semibold">모둠</th>
-            <th className="px-2 py-1.5 text-left font-semibold">학생</th>
+            <th className="px-2 py-1 text-left font-semibold">모둠</th>
+            <th className="px-2 py-1 text-left font-semibold">학생</th>
             {cols.map((col) => (
-              <th key={col.key} className="whitespace-nowrap px-2 py-1.5 text-left font-semibold">
+              <th key={col.key} className="whitespace-nowrap px-2 py-1 text-left font-semibold">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-sm" style={{ background: STAGE_COLORS[col.stage] }} aria-hidden />
                   {col.label}
@@ -180,7 +180,7 @@ function columnsFor(m: Modes, writingMode: "group" | "individual" | "both"): Col
   const cols: Col[] = [
     { key: "plan", stage: "plan", label: "계획", scope: scope(m.plan), width: "w-[18%]" },
     { key: "collect", stage: "collect", label: "수집", scope: scope(m.generate), width: "w-[14%]" },
-    { key: "analyze", stage: "analyze", label: "분석", scope: scope(m.generate), width: "w-[18%]" },
+    { key: "analyze", stage: "analyze", label: "분석 (선정/보류/제외)", scope: scope(m.generate), width: "w-[18%]" },
     { key: "organize", stage: "organize", label: "조직", scope: scope(m.organize), width: "w-[15%]" },
   ];
   if (writingMode !== "individual") cols.push({ key: "writeGroup", stage: "write", label: "표현", scope: "group", width: "w-[18%]" });
@@ -286,19 +286,22 @@ function MemberRow({
   return (
     <tr className={clsx("align-top", first && "[&>td]:border-t-2 [&>td]:border-t-line-strong")}>
       {first ? (
-        <td rowSpan={rows} className="whitespace-nowrap bg-paper-2/60 px-2 py-1.5 font-semibold">
-          <span className="block">{groupName}</span>
-          <Link href={view()} target="_blank" className="mt-0.5 inline-flex items-center gap-0.5 text-[11.5px] font-normal text-accent hover:underline" title={`${groupName} 화면 보기`}>
-            보기 <ExternalLink size={11} />
-          </Link>
+        <td rowSpan={rows} className="whitespace-nowrap bg-paper-2/60 px-2 py-1 font-semibold">
+          <span className="flex items-center gap-1">
+            {groupName}
+            <Link href={view()} target="_blank" className="text-ink-3 hover:text-accent" aria-label={`${groupName} 화면 보기`} title={`${groupName} 화면 보기`}>
+              <ExternalLink size={11} />
+            </Link>
+          </span>
         </td>
       ) : null}
-      <td className="px-2 py-1.5">
-        <span className="flex items-center gap-1.5 font-medium" title={online ? `${member.name}: ${stageLabel ?? "접속 중"}` : `${member.name}: 접속 안 함`}>
+      <td className="px-2 py-1">
+        <span className="flex items-center gap-1.5 whitespace-nowrap" title={online ? `${member.name}: ${stageLabel ? `${stageLabel} 중` : "접속 중"}` : `${member.name}: 접속 안 함`}>
           <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: online ? (stageNow ? STAGE_COLORS[stageNow] : "var(--ok)") : "var(--line-strong)" }} aria-hidden />
-          <span className={clsx("truncate", !online && "text-ink-3")}>{member.name}</span>
+          <span className={clsx("truncate font-medium", !online && "text-ink-3")}>{member.name}</span>
+          {online && stageLabel ? <span className="text-[11px] text-ink-3">{stageLabel}</span> : null}
+          <span className="sr-only">{online ? (stageLabel ? `${stageLabel} 중` : "접속 중") : "접속 안 함"}</span>
         </span>
-        <span className="block whitespace-nowrap pl-3.5 text-[11.5px] text-ink-3">{online ? (stageLabel ? `${stageLabel} 중` : "접속 중") : "접속 안 함"}</span>
       </td>
       {cols.map((col) => {
         if (col.scope === "group") {
@@ -325,9 +328,9 @@ function MemberRow({
 /** 표 칸 하나. 지금 이 단계에 있는 학생의 칸은 단계 색 왼쪽 줄로, 합친 칸은 지금 있는 학생 머리글자로 표시 */
 function Cell({ children, rowSpan, href, active, color, present }: { children: React.ReactNode; rowSpan?: number; href: string; active?: boolean; color?: string; present?: Member[] }) {
   return (
-    <td rowSpan={rowSpan} className={clsx("group/cell relative px-2 py-1.5", active && "bg-accent-soft/40")} style={active ? { boxShadow: `inset 3px 0 0 ${color}` } : undefined}>
+    <td rowSpan={rowSpan} className={clsx("group/cell relative max-w-0 px-2 py-1", active && "bg-accent-soft/40")} style={active ? { boxShadow: `inset 3px 0 0 ${color}` } : undefined}>
       {present?.length ? (
-        <span className="float-right ml-1 flex gap-0.5" aria-label={`지금 이 단계: ${present.map((m) => m.name).join(", ")}`}>
+        <span className="float-right ml-1 flex gap-0.5 leading-none" aria-label={`지금 이 단계: ${present.map((m) => m.name).join(", ")}`}>
           {present.map((m) => (
             <span key={m.id} className="rounded-full px-1 text-[10px] font-bold leading-[15px] text-white" style={{ background: colorFor(m.id) }} title={`${m.name} 지금 이 단계`}>
               {m.name.slice(-2)}
@@ -336,7 +339,7 @@ function Cell({ children, rowSpan, href, active, color, present }: { children: R
         </span>
       ) : null}
       {children}
-      <Link href={href} target="_blank" className="absolute right-1 bottom-1 hidden rounded p-0.5 text-ink-3 hover:text-accent group-hover/cell:block" aria-label="이 단계 화면 보기" title="이 단계 화면 보기">
+      <Link href={href} target="_blank" className="absolute right-0.5 top-1/2 hidden -translate-y-1/2 rounded bg-surface p-0.5 text-ink-3 hover:text-accent group-hover/cell:block" aria-label="이 단계 화면 보기" title="이 단계 화면 보기">
         <ExternalLink size={11} />
       </Link>
     </td>
@@ -345,30 +348,30 @@ function Cell({ children, rowSpan, href, active, color, present }: { children: R
 
 const Dim = ({ children = "—" }: { children?: React.ReactNode }) => <span className="text-ink-3">{children}</span>;
 
-/** 열마다 칸 내용 (두 줄 안팎) */
+const one = "block truncate";
+
+/** 열마다 칸 내용: 한 줄로, 자세한 것은 마우스를 올리면 */
 function cellFor(key: ColKey, d: { board: Board | null; materials: Material[] | null; draft: string }) {
   switch (key) {
     case "plan": {
       const p = d.board?.plan;
       if (!p || !(p.topic || p.purpose || p.audience)) return <Dim />;
       return (
-        <span title={[p.topic && `화제: ${p.topic}`, p.format && `형식: ${p.format}`, p.purpose && `목적: ${p.purpose}`, p.audience && `독자: ${p.audience}`].filter(Boolean).join("\n")}>
-          <span className="block truncate font-semibold">
-            {p.topic || <Dim>화제 없음</Dim>}
-            {p.format ? <span className="font-normal text-ink-3"> · {p.format}</span> : null}
-          </span>
-          <span className="block truncate text-ink-2">{p.purpose || p.audience || ""}</span>
+        <span className={one} title={[p.topic && `화제: ${p.topic}`, p.format && `형식: ${p.format}`, p.purpose && `목적: ${p.purpose}`, p.audience && `독자: ${p.audience}`].filter(Boolean).join("\n")}>
+          <b className="font-semibold">{p.topic || "화제 없음"}</b>
+          {p.format ? <span className="text-ink-3"> · {p.format}</span> : null}
+          {p.purpose ? <span className="text-ink-2"> · {p.purpose}</span> : null}
         </span>
       );
     }
     case "collect": {
       if (d.materials === null) return <Dim>…</Dim>;
-      if (!d.materials.length) return <Dim>0개</Dim>;
+      if (!d.materials.length) return <Dim>0</Dim>;
       const recent = [...d.materials].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       return (
-        <span title={recent.map((m) => `· ${m.title}`).join("\n")}>
-          <span className="block font-semibold tabular-nums">{d.materials.length}개</span>
-          <span className="block truncate text-ink-2">{recent.slice(0, 2).map((m) => m.title).join(" / ")}</span>
+        <span className={one} title={recent.map((m) => `· ${m.title}`).join("\n")}>
+          <b className="font-semibold tabular-nums">{d.materials.length}</b>
+          <span className="text-ink-2"> · {recent[0].title}</span>
         </span>
       );
     }
@@ -379,27 +382,28 @@ function cellFor(key: ColKey, d: { board: Board | null; materials: Material[] | 
       if (!cls.length) return <Dim />;
       const names = cls.map((c) => `${c.name.trim() || "이름 없음"}(${c.materialIds.length})`).join(" · ");
       return (
-        <span title={names}>
-          <span className="block truncate">
-            <span className="text-ink-3">묶음 {cls.length}</span> {names}
-          </span>
-          <span className="block tabular-nums text-ink-2">
-            선정 <b className="font-semibold text-ok">{n("selected")}</b> · 보류 <b className="font-semibold text-warn">{n("hold")}</b> · 제외 <b className="font-semibold text-bad">{n("excluded")}</b>
-          </span>
+        <span className={clsx(one, "tabular-nums")} title={`묶음 ${cls.length}: ${names}\n선정 ${n("selected")} · 보류 ${n("hold")} · 제외 ${n("excluded")}`}>
+          <b className="font-semibold text-ok">{n("selected")}</b>
+          <span className="text-ink-3">/</span>
+          <b className="font-semibold text-warn">{n("hold")}</b>
+          <span className="text-ink-3">/</span>
+          <b className="font-semibold text-bad">{n("excluded")}</b>
+          <span className="text-ink-2"> · {names}</span>
         </span>
       );
     }
     case "organize": {
       const ol = d.board?.outline ?? [];
       if (!ol.length || !ol.some((s) => s.materialIds.length || s.point.trim())) return <Dim />;
-      const placed = new Set(ol.flatMap((s) => s.materialIds)).size;
-      const text = ol.map((s) => `${s.title}(${s.materialIds.length})`).join(" · ");
       return (
-        <span title={ol.map((s) => `${s.title}: 자료 ${s.materialIds.length}${s.point ? ` · ${s.point}` : ""}`).join("\n")}>
-          <span className="block tabular-nums">
-            <span className="font-semibold">{ol.length}칸</span> <span className="text-ink-3">· 자료 {placed}</span>
-          </span>
-          <span className="block truncate text-ink-2">{text}</span>
+        <span className={clsx(one, "tabular-nums")} title={ol.map((s) => `${s.title}: 자료 ${s.materialIds.length}${s.point ? ` · ${s.point}` : ""}`).join("\n")}>
+          {ol.map((s, i) => (
+            <span key={s.id}>
+              {i ? <span className="text-ink-3"> · </span> : null}
+              {s.title}
+              <span className={s.materialIds.length ? "font-semibold text-ink" : "text-ink-3"}>({s.materialIds.length})</span>
+            </span>
+          ))}
         </span>
       );
     }
@@ -408,11 +412,9 @@ function cellFor(key: ColKey, d: { board: Board | null; materials: Material[] | 
       if (!t) return <Dim />;
       const lines = t.split("\n").map((l) => l.trim()).filter(Boolean);
       return (
-        <span title={lines.slice(-8).join("\n")}>
-          <span className="block tabular-nums">
-            <span className="font-semibold">{t.replace(/\s/g, "").length.toLocaleString()}자</span> <span className="text-ink-3">· {lines.length}문단</span>
-          </span>
-          <span className="block truncate text-ink-2">{lines[lines.length - 1]}</span>
+        <span className={one} title={lines.slice(-8).join("\n")}>
+          <b className="font-semibold tabular-nums">{t.replace(/\s/g, "").length.toLocaleString()}자</b>
+          <span className="text-ink-2"> · {lines[lines.length - 1]}</span>
         </span>
       );
     }

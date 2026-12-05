@@ -1,9 +1,9 @@
 "use client";
 
-import { Activity, ChevronRight, LogOut, Menu, Plus, Settings2, SlidersHorizontal, Users, X } from "lucide-react";
+import { Activity, ChevronRight, LayoutList, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, Settings2, SlidersHorizontal, Users, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "@/lib/client/api";
 import { Logo } from "../Logo";
 import { ThemeToggle } from "../ThemeToggle";
@@ -39,12 +39,41 @@ export const CLASS_MENU = [
   { key: "live", href: "/live", label: "대시보드", icon: Activity },
 ] as const;
 
+const PANEL_KEY = "iwl.teacher.panelCollapsed";
+const panelListeners = new Set<() => void>();
+function usePanelCollapsed() {
+  const collapsed = useSyncExternalStore(
+    (cb) => {
+      panelListeners.add(cb);
+      return () => panelListeners.delete(cb);
+    },
+    () => {
+      try {
+        return window.localStorage.getItem(PANEL_KEY) === "1";
+      } catch {
+        return false;
+      }
+    },
+    () => false,
+  );
+  const set = useCallback((v: boolean) => {
+    try {
+      window.localStorage.setItem(PANEL_KEY, v ? "1" : "0");
+    } catch {
+      /* 저장 못 해도 이번 화면에서는 바뀐다 */
+    }
+    panelListeners.forEach((f) => f());
+  }, []);
+  return [collapsed, set] as const;
+}
+
 export function TeacherShell({ teacher, children }: { teacher: { name: string; email: string }; children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [classrooms, setClassrooms] = useState<ClassroomItem[] | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [collapsed, setCollapsed] = usePanelCollapsed();
 
   const refreshClassrooms = useCallback(async () => {
     const r = await api<{ classrooms: ClassroomItem[] }>("/api/teacher/classrooms");
@@ -63,6 +92,11 @@ export function TeacherShell({ teacher, children }: { teacher: { name: string; e
     setDrawer(false);
   }
 
+  const logout = async () => {
+    await api("/api/logout", { method: "POST" });
+    router.replace("/teacher/login");
+  };
+
   const current = /^\/teacher\/c\/([^/]+)/.exec(pathname)?.[1] ?? null;
   const currentName = classrooms?.find((c) => c.id === current)?.name;
 
@@ -77,7 +111,15 @@ export function TeacherShell({ teacher, children }: { teacher: { name: string; e
             <X size={18} />
           </button>
         ) : (
-          <span className="rounded-full bg-paper-2 px-2.5 py-1 text-[11.5px] font-semibold text-ink-2">교사</span>
+          <button
+            type="button"
+            onClick={() => setCollapsed(true)}
+            className="pressable flex h-9 w-9 items-center justify-center rounded-full text-ink-2 hover:bg-paper-2 hover:text-ink"
+            aria-label="패널 접기"
+            title="패널 접기"
+          >
+            <PanelLeftClose size={18} />
+          </button>
         )}
       </div>
 
@@ -159,10 +201,7 @@ export function TeacherShell({ teacher, children }: { teacher: { name: string; e
           className="pressable flex h-9 w-9 items-center justify-center rounded-full text-ink-2 hover:bg-paper-2 hover:text-ink"
           aria-label="로그아웃"
           title="로그아웃"
-          onClick={async () => {
-            await api("/api/logout", { method: "POST" });
-            router.replace("/teacher/login");
-          }}
+          onClick={logout}
         >
           <LogOut size={16} />
         </button>
@@ -175,7 +214,13 @@ export function TeacherShell({ teacher, children }: { teacher: { name: string; e
     <Ctx.Provider value={{ classrooms, refreshClassrooms, openCreate: () => setCreating(true) }}>
       <div className="min-h-dvh lg:flex">
         {/* 넓은 화면: 고정 패널 */}
-        <aside className="sticky top-0 hidden h-dvh w-[264px] shrink-0 border-r border-line bg-surface lg:block">{panel(false)}</aside>
+        {collapsed ? (
+          <aside className="sticky top-0 hidden h-dvh w-[60px] shrink-0 border-r border-line bg-surface lg:block">
+            <Rail current={current} pathname={pathname} onExpand={() => setCollapsed(false)} onLogout={logout} />
+          </aside>
+        ) : (
+          <aside className="sticky top-0 hidden h-dvh w-[264px] shrink-0 border-r border-line bg-surface lg:block">{panel(false)}</aside>
+        )}
 
         {/* 좁은 화면: 위 막대 + 서랍 */}
         <div className="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-surface/90 px-3 py-2 backdrop-blur lg:hidden">
@@ -198,6 +243,37 @@ export function TeacherShell({ teacher, children }: { teacher: { name: string; e
 
       <CreateClassroom open={creating} onClose={() => setCreating(false)} onCreated={refreshClassrooms} />
     </Ctx.Provider>
+  );
+}
+
+/** 접힌 왼쪽 패널: 펼치기, 수업 목록, 고른 수업의 네 메뉴, 로그아웃을 아이콘으로 */
+function Rail({ current, pathname, onExpand, onLogout }: { current: string | null; pathname: string; onExpand: () => void; onLogout: () => void }) {
+  const icon = "pressable flex h-10 w-10 items-center justify-center rounded-xl transition-colors";
+  return (
+    <nav aria-label="교사 메뉴" className="flex h-full flex-col items-center gap-1 py-4">
+      <button type="button" onClick={onExpand} className={clsx(icon, "text-ink-2 hover:bg-paper-2 hover:text-ink")} aria-label="패널 펼치기" title="패널 펼치기">
+        <PanelLeftOpen size={19} />
+      </button>
+      <span className="my-2 h-px w-7 bg-line" aria-hidden />
+      <Link href="/teacher" className={clsx(icon, pathname === "/teacher" ? "bg-accent-soft text-accent" : "text-ink-2 hover:bg-paper-2 hover:text-ink")} aria-label="수업 목록" title="수업 목록">
+        <LayoutList size={18} />
+      </Link>
+      {current
+        ? CLASS_MENU.map((m) => {
+            const href = `/teacher/c/${current}${m.href}`;
+            const active = pathname === href;
+            return (
+              <Link key={m.key} href={href} aria-current={active ? "page" : undefined} className={clsx(icon, active ? "bg-accent-soft text-accent" : "text-ink-2 hover:bg-paper-2 hover:text-ink")} aria-label={m.label} title={m.label}>
+                <m.icon size={18} />
+              </Link>
+            );
+          })
+        : null}
+      <span className="flex-1" />
+      <button type="button" onClick={onLogout} className={clsx(icon, "text-ink-2 hover:bg-paper-2 hover:text-ink")} aria-label="로그아웃" title="로그아웃">
+        <LogOut size={17} />
+      </button>
+    </nav>
   );
 }
 
