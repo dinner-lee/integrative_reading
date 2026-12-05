@@ -50,7 +50,7 @@ export function PlanStage() {
         <Section
           panel
           title={personal ? (personal.id === viewer.id ? "나의 글" : `${personal.name}의 글`) : "우리 모둠의 글"}
-          desc={personal ? "화제, 형식, 목적, 독자를 각자 정해요. 모둠원은 읽기만 해요." : "화제, 형식, 목적, 독자를 함께 정해요."}
+          desc={personal ? "화제, 형식, 목적, 독자를 각자 정해요." : "화제, 형식, 목적, 독자를 함께 정해요."}
         >
         <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
           <Field label="화제" hint="예: 자전거 통학">
