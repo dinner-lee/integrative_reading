@@ -7,8 +7,8 @@ import { api } from "@/lib/client/api";
 import { STAGE_COLORS } from "@/lib/colors";
 import { STAGES } from "@/lib/stages";
 import { Badge, Button, Empty, Modal, Notice, Section, Sections, Spinner, clsx } from "../ui";
-import { GroupProgress, useIndividualView } from "./ClassroomPages";
-import { LiveWork } from "./LiveWork";
+import { GroupProgress, ProgressSummary, useIndividualView } from "./ClassroomPages";
+import { LiveWork, type StudentMeta } from "./LiveWork";
 import { PageHeader } from "./TeacherShell";
 
 /* ───────────── 데이터 ───────────── */
@@ -172,6 +172,53 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
   const seenToday = rows.filter((r) => r.tl.firstIn);
   const open = rows.find((r) => r.id === openId) ?? null;
   const viewHref = (r: Row) => (r.groupId ? `/teacher/c/${classroomId}/g/${r.groupId}${r.tl.current.stage ? `?stage=${r.tl.current.stage}` : ""}` : null);
+  const meta: Record<string, StudentMeta> = Object.fromEntries(
+    rows.map((r) => {
+      const c = r.tl.current;
+      const t = r.tl.totals;
+      const last = r.actions.last;
+      return [
+        r.id,
+        {
+          status: (
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <StatusDot mode={c.mode} />
+              {MODE_LABEL[c.mode]}
+              {c.modeSince ? <span className="tabular-nums text-ink-3">{fmtDur(now - c.modeSince)}</span> : null}
+            </span>
+          ),
+          statusTitle: [
+            !c.online && r.tl.firstIn ? `마지막 접속 ${fmtClock(r.lastSeenAt)}` : "",
+            c.online && c.stageSince ? `${c.peer ? "둘러보기" : stageLabel(c.stage)} ${fmtDur(now - c.stageSince)}째` : "",
+            r.tl.firstIn ? `첫 접속 ${fmtClock(r.tl.firstIn)}` : "오늘 접속 안 함",
+            last ? `마지막 활동 ${actionLabel(last.type)} ${fmtDur(now - last.t)} 전` : "",
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          time: t.online ? fmtDur(t.online) : <span className="text-ink-3">—</span>,
+          inactive: t.online ? (
+            <span className="inline-flex items-center gap-1" title="화면 숨김 · 다른 창 · 입력 없음">
+              <Mini v={t.hidden} color={MODE_COLOR.hidden} />
+              <Mini v={t.blur} color={MODE_COLOR.blur} />
+              <Mini v={t.idle} color={MODE_COLOR.idle} />
+            </span>
+          ) : (
+            <span className="text-ink-3">—</span>
+          ),
+          flags: r.flags.length ? (
+            <span className="flex gap-1 overflow-hidden" title={r.flags.map((f) => f.text).join("\n")}>
+              {r.flags.map((f) => (
+                <Badge key={f.text} tone={f.tone} className="shrink-0 whitespace-nowrap px-1.5 py-0 text-[11px]">
+                  {f.text}
+                </Badge>
+              ))}
+            </span>
+          ) : null,
+          onOpen: () => setOpenId(r.id),
+        },
+      ];
+    }),
+  );
 
   return (
     <main className="mx-auto max-w-[1800px] px-4 py-7 sm:px-8 lg:py-9">
@@ -264,24 +311,24 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
         ) : null}
 
         {live ? (
-          <Section title="실시간 작업 내용">
-            <LiveWork />
+          // 오늘: 접속·활동과 단계별 작업 내용·진행 현황을 한 표에
+          <Section title="학생별 현황" wideDesc desc="상태는 학생 화면에서 30초마다 확인합니다. 2분 넘게 소식이 없으면 '접속 안 함'으로 바뀝니다." actions={<ProgressSummary />}>
+            <LiveWork meta={meta} />
           </Section>
-        ) : null}
-
-        <Section title="학생별 현황" desc={live ? "상태는 학생 화면에서 30초마다 확인합니다. 2분 넘게 소식이 없으면 '접속 안 함'으로 바뀝니다." : `${data.date}의 기록이에요.`}>
-          <StudentTable rows={rows} groups={data.groups} live={live} now={now} onOpen={setOpenId} viewHref={viewHref} />
-        </Section>
+        ) : (
+          <Section title="학생별 현황" desc={`${data.date}의 기록이에요.`}>
+            <StudentTable rows={rows} groups={data.groups} live={live} now={now} onOpen={setOpenId} viewHref={viewHref} />
+          </Section>
+        )}
 
         <Section title="활동 타임라인">
           <Swimlane rows={rows} groups={data.groups} now={live ? now : null} onOpen={setOpenId} />
         </Section>
-        <Section
-          title={individualView ? "개별 현황" : "모둠 현황"}
-          desc="모둠(학생)별 활동 수행 과정을 확인할 수 있습니다."
-        >
-          <GroupProgress />
-        </Section>
+        {live ? null : (
+          <Section title={individualView ? "개별 현황" : "모둠 현황"} desc="모둠(학생)별 활동 수행 과정을 확인할 수 있습니다.">
+            <GroupProgress />
+          </Section>
+        )}
       </Sections>
 
       <Modal open={!!open} onClose={() => setOpenId(null)} title={open ? `${open.name} · ${open.group}` : ""} wide>

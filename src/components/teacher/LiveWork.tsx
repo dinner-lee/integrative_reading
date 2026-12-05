@@ -2,9 +2,9 @@
 
 import { useClient } from "@liveblocks/react/suspense";
 import { getYjsProviderForRoom } from "@liveblocks/yjs";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, History } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type * as Y from "yjs";
 import { api } from "@/lib/client/api";
 import { STAGE_COLORS } from "@/lib/colors";
@@ -24,10 +24,22 @@ import { useClassroom } from "./ClassroomContext";
  * - 자료 목록은 20초마다 서버에서 받는다.
  * 개별 단계는 모둠원 개인 공간을 함께 읽어 학생마다 한 줄씩 보여 준다.
  */
-export function LiveWork() {
+/** 학생 한 명의 접속·활동 칸 (대시보드의 활동 기록에서 계산해 넘겨준다) */
+export type StudentMeta = {
+  status: ReactNode;
+  /** 상태 칸에 마우스를 올리면 보일 자세한 내용 (첫 접속, 마지막 활동 등) */
+  statusTitle: string;
+  time: ReactNode;
+  inactive: ReactNode;
+  flags: ReactNode;
+  onOpen: () => void;
+};
+
+/** 학생별 현황: 접속·활동 칸과 단계별 작업 내용을 한 표에 */
+export function LiveWork({ meta }: { meta: Record<string, StudentMeta> }) {
   return (
     <LiveProviders>
-      <LiveWorkInner />
+      <LiveWorkInner meta={meta} />
     </LiveProviders>
   );
 }
@@ -36,30 +48,47 @@ type Member = { id: string; name: string };
 type Person = { userId: string; name: string; role: string; stage: string | null };
 type RoomLive = { board: Board | null; others: Person[]; drafts: Record<string, string> };
 
-function LiveWorkInner() {
+function LiveWorkInner({ meta }: { meta: Record<string, StudentMeta> }) {
   const { classroomId, c, groups, students } = useClassroom();
-  const teams = groups
-    .map((g) => ({ id: g.id, name: g.name, members: students.filter((s) => s.groupId === g.id).map((s) => ({ id: s.id, name: s.name })) }))
-    .filter((g) => g.members.length);
-  const materials = useGroupMaterials(teams.map((g) => g.id));
+  const unassigned = students.filter((s) => !s.groupId).map((s) => ({ id: s.id, name: s.name }));
+  const teams = [
+    ...groups.map((g) => ({ id: g.id, name: g.name, members: students.filter((s) => s.groupId === g.id).map((s) => ({ id: s.id, name: s.name })) })),
+    // 모둠이 없는 학생도 접속 상태는 보이게 (작업 내용 칸은 비움)
+    { id: "", name: "모둠 없음", members: unassigned },
+  ].filter((g) => g.members.length);
+  const materials = useGroupMaterials(teams.map((g) => g.id).filter(Boolean));
   const cols = columnsFor(c.stageModes, c.writingMode);
-  if (!teams.length) return <p className="text-sm text-ink-3">모둠에 배정된 학생이 없습니다.</p>;
+  if (!teams.length) return <p className="text-sm text-ink-3">등록된 학생이 없습니다.</p>;
   return (
     <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-      <table className="w-full min-w-[1180px] table-fixed border-collapse text-[12.5px] leading-snug [&_td]:border [&_td]:border-line [&_th]:border [&_th]:border-line" aria-label="실시간 작업 내용">
+      <table className="w-full min-w-[1240px] table-fixed border-collapse text-[12.5px] leading-snug [&_td]:border [&_td]:border-line [&_th]:border [&_th]:border-line" aria-label="학생별 현황">
         <colgroup>
           <col className="w-[4.5rem]" />
-          <col className="w-[6.5rem]" />
+          <col className="w-[6.2rem]" />
+          <col className="w-[7.4rem]" />
+          <col className="w-[3.4rem]" />
+          <col className="w-[7.6rem]" />
           {cols.map((col) => (
-            <col key={col.key} className={col.width} />
+            <col key={col.key} />
           ))}
+          <col className="w-[6.5rem]" />
+          <col className="w-[2rem]" />
         </colgroup>
         <thead className="sticky top-0 z-[1] bg-paper-2 text-[12px] text-ink-2">
           <tr>
             <th className="px-2 py-1 text-left font-semibold">모둠</th>
             <th className="px-2 py-1 text-left font-semibold">학생</th>
+            <th className="px-2 py-1 text-left font-semibold">상태</th>
+            <th className="whitespace-nowrap px-2 py-1 text-left font-semibold">접속</th>
+            <th className="truncate px-2 py-1 text-left font-semibold" title="비활성 시간: 화면 숨김 · 다른 창 · 입력 없음">
+              비활성
+            </th>
             {cols.map((col) => (
-              <th key={col.key} className="whitespace-nowrap px-2 py-1 text-left font-semibold">
+              <th
+                key={col.key}
+                className="truncate px-2 py-1 text-left font-semibold"
+                title={`${col.label} · ${col.scope === "group" ? "모둠으로 하는 단계(모둠 칸 하나)" : "개별로 하는 단계(학생마다)"}${col.key === "analyze" ? " · 분석 횟수 · 선정/보류/제외 · 묶음" : ""}`}
+              >
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-sm" style={{ background: STAGE_COLORS[col.stage] }} aria-hidden />
                   {col.label}
@@ -67,11 +96,13 @@ function LiveWorkInner() {
                 </span>
               </th>
             ))}
+            <th className="px-2 py-1 text-left font-semibold">주의</th>
+            <th className="px-1 py-1" aria-label="기록" />
           </tr>
         </thead>
         <tbody>
           {teams.map((g) => (
-            <GroupRows key={g.id} classroomId={classroomId} group={g} materials={materials[g.id] ?? null} cols={cols} writingMode={c.writingMode} anyPersonal={cols.some((x) => x.scope === "individual" && x.key !== "writeMine")} />
+            <GroupRows key={g.id || "none"} classroomId={classroomId} group={g} materials={g.id ? (materials[g.id] ?? null) : []} cols={cols} writingMode={c.writingMode} anyPersonal={!!g.id && cols.some((x) => x.scope === "individual" && x.key !== "writeMine")} meta={meta} />
           ))}
         </tbody>
       </table>
@@ -172,19 +203,19 @@ function fragmentText(f: Y.XmlFragment) {
 
 type Modes = ReturnType<typeof useClassroom>["c"]["stageModes"];
 type ColKey = "plan" | "collect" | "analyze" | "organize" | "writeGroup" | "writeMine";
-type Col = { key: ColKey; stage: StageKey; label: string; scope: "group" | "individual"; width: string };
+type Col = { key: ColKey; stage: StageKey; label: string; scope: "group" | "individual" };
 
 /** 단계마다 한 열. 모둠으로 하는 단계는 모둠의 학생 줄을 합친 칸, 개별 단계는 학생마다 칸. 표현하기가 '둘 다'면 모둠 글·개인 글 두 열 */
 function columnsFor(m: Modes, writingMode: "group" | "individual" | "both"): Col[] {
   const scope = (v: "group" | "individual") => v;
   const cols: Col[] = [
-    { key: "plan", stage: "plan", label: "계획", scope: scope(m.plan), width: "w-[18%]" },
-    { key: "collect", stage: "collect", label: "수집", scope: scope(m.generate), width: "w-[14%]" },
-    { key: "analyze", stage: "analyze", label: "분석 (선정/보류/제외)", scope: scope(m.generate), width: "w-[18%]" },
-    { key: "organize", stage: "organize", label: "조직", scope: scope(m.organize), width: "w-[15%]" },
+    { key: "plan", stage: "plan", label: "계획", scope: scope(m.plan) },
+    { key: "collect", stage: "collect", label: "수집", scope: scope(m.generate) },
+    { key: "analyze", stage: "analyze", label: "분석", scope: scope(m.generate) },
+    { key: "organize", stage: "organize", label: "조직", scope: scope(m.organize) },
   ];
-  if (writingMode !== "individual") cols.push({ key: "writeGroup", stage: "write", label: "표현", scope: "group", width: "w-[18%]" });
-  if (writingMode !== "group") cols.push({ key: "writeMine", stage: "write", label: writingMode === "both" ? "표현(개인 글)" : "표현", scope: "individual", width: "w-[18%]" });
+  if (writingMode !== "individual") cols.push({ key: "writeGroup", stage: "write", label: "표현", scope: "group" });
+  if (writingMode !== "group") cols.push({ key: "writeMine", stage: "write", label: writingMode === "both" ? "개인 글" : "표현", scope: "individual" });
   return cols;
 }
 
@@ -197,6 +228,7 @@ function GroupRows({
   cols,
   writingMode,
   anyPersonal,
+  meta,
 }: {
   classroomId: string;
   group: { id: string; name: string; members: Member[] };
@@ -204,9 +236,12 @@ function GroupRows({
   cols: Col[];
   writingMode: "group" | "individual" | "both";
   anyPersonal: boolean;
+  meta: Record<string, StudentMeta>;
 }) {
   const fields = [...(writingMode !== "individual" ? [GROUP_DRAFT_FIELD] : []), ...(writingMode !== "group" ? group.members.map((m) => studentDraftField(m.id)) : [])];
-  const main = useRoomLive(groupRoomId(classroomId, group.id), fields);
+  const main = useRoomLive(group.id ? groupRoomId(classroomId, group.id) : "", fields);
+  const { progress } = useClassroom();
+  const prog = progress?.find((p) => p.id === group.id);
 
   // 지금 이 모둠 방에 있는 학생과 그 단계 (선생님·대시보드 연결은 빼고, 단계가 있는 연결을 앞세움)
   const where = useMemo(() => {
@@ -240,6 +275,10 @@ function GroupRows({
           presentAt={(stage) => group.members.filter((x) => where.get(x.id) === stage)}
           view={view}
           personal={anyPersonal}
+          meta={meta[mb.id]}
+          noGroup={!group.id}
+          groupRuns={prog?.group.runs ?? 0}
+          myRuns={prog?.members.find((x) => x.id === mb.id)?.runs ?? 0}
         />
       ))}
     </>
@@ -262,6 +301,10 @@ function MemberRow({
   presentAt,
   view,
   personal,
+  meta,
+  noGroup,
+  groupRuns,
+  myRuns,
 }: {
   classroomId: string;
   groupId: string;
@@ -278,6 +321,10 @@ function MemberRow({
   presentAt: (stage: StageKey) => Member[];
   view: (stage?: StageKey) => string;
   personal: boolean;
+  meta: StudentMeta | undefined;
+  noGroup: boolean;
+  groupRuns: number;
+  myRuns: number;
 }) {
   // 개별 단계가 있을 때만 이 학생의 개인 공간을 연다
   const mine = useRoomLive(personal ? personalRoomId(classroomId, groupId, member.id) : "", []);
@@ -289,27 +336,35 @@ function MemberRow({
         <td rowSpan={rows} className="whitespace-nowrap bg-paper-2/60 px-2 py-1 font-semibold">
           <span className="flex items-center gap-1">
             {groupName}
-            <Link href={view()} target="_blank" className="text-ink-3 hover:text-accent" aria-label={`${groupName} 화면 보기`} title={`${groupName} 화면 보기`}>
+            {noGroup ? null : <Link href={view()} target="_blank" className="text-ink-3 hover:text-accent" aria-label={`${groupName} 화면 보기`} title={`${groupName} 화면 보기`}>
               <ExternalLink size={11} />
-            </Link>
+            </Link>}
           </span>
         </td>
       ) : null}
       <td className="px-2 py-1">
         <span className="flex items-center gap-1.5 whitespace-nowrap" title={online ? `${member.name}: ${stageLabel ? `${stageLabel} 중` : "접속 중"}` : `${member.name}: 접속 안 함`}>
           <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: online ? (stageNow ? STAGE_COLORS[stageNow] : "var(--ok)") : "var(--line-strong)" }} aria-hidden />
-          <span className={clsx("truncate font-medium", !online && "text-ink-3")}>{member.name}</span>
+          <button type="button" onClick={meta?.onOpen} className={clsx("truncate font-medium hover:text-accent", !online && "text-ink-3")}>
+            {member.name}
+          </button>
           {online && stageLabel ? <span className="text-[11px] text-ink-3">{stageLabel}</span> : null}
           <span className="sr-only">{online ? (stageLabel ? `${stageLabel} 중` : "접속 중") : "접속 안 함"}</span>
         </span>
       </td>
+      <td className="truncate px-2 py-1" title={meta?.statusTitle}>
+        {meta ? meta.status : <Dim />}
+      </td>
+      <td className="whitespace-nowrap px-2 py-1 tabular-nums">{meta ? meta.time : <Dim />}</td>
+      <td className="overflow-hidden whitespace-nowrap px-2 py-1 tabular-nums">{meta ? meta.inactive : <Dim />}</td>
       {cols.map((col) => {
+        if (noGroup) return <td key={col.key} className="px-2 py-1"><Dim /></td>;
         if (col.scope === "group") {
           if (!first) return null;
           const here = presentAt(col.stage);
           return (
             <Cell key={col.key} rowSpan={rows} href={view(col.stage)} present={here}>
-              {cellFor(col.key, { board: groupBoard, materials, draft: drafts[GROUP_DRAFT_FIELD] ?? "" })}
+              {cellFor(col.key, { board: groupBoard, materials, draft: drafts[GROUP_DRAFT_FIELD] ?? "", runs: groupRuns })}
             </Cell>
           );
         }
@@ -317,10 +372,18 @@ function MemberRow({
         const list = materials ? materials.filter((m) => m.author?.id === member.id) : null;
         return (
           <Cell key={col.key} href={view(col.stage)} active={stageNow === col.stage} color={STAGE_COLORS[col.stage]}>
-            {cellFor(col.key, { board, materials: list, draft: drafts[studentDraftField(member.id)] ?? "" })}
+            {cellFor(col.key, { board, materials: list, draft: drafts[studentDraftField(member.id)] ?? "", runs: myRuns })}
           </Cell>
         );
       })}
+      <td className="max-w-0 px-2 py-1">{meta?.flags ?? null}</td>
+      <td className="px-1 py-0 text-center align-middle">
+        {meta ? (
+          <button type="button" onClick={meta.onOpen} className="pressable inline-flex h-5 w-5 items-center justify-center rounded text-ink-3 hover:bg-paper-2 hover:text-ink" aria-label={`${member.name} 오늘 기록`} title="오늘 기록">
+            <History size={13} />
+          </button>
+        ) : null}
+      </td>
     </tr>
   );
 }
@@ -351,7 +414,7 @@ const Dim = ({ children = "—" }: { children?: React.ReactNode }) => <span clas
 const one = "block truncate";
 
 /** 열마다 칸 내용: 한 줄로, 자세한 것은 마우스를 올리면 */
-function cellFor(key: ColKey, d: { board: Board | null; materials: Material[] | null; draft: string }) {
+function cellFor(key: ColKey, d: { board: Board | null; materials: Material[] | null; draft: string; runs: number }) {
   switch (key) {
     case "plan": {
       const p = d.board?.plan;
@@ -379,10 +442,11 @@ function cellFor(key: ColKey, d: { board: Board | null; materials: Material[] | 
       const cls = d.board?.clusters ?? [];
       const ds = Object.values(d.board?.decisions ?? {});
       const n = (st: string) => ds.filter((x) => x.status === st).length;
-      if (!cls.length) return <Dim />;
+      if (!cls.length) return d.runs ? <span className={one}><b className="font-semibold tabular-nums">{d.runs}회</b><span className="text-ink-3"> · 채택 전</span></span> : <Dim />;
       const names = cls.map((c) => `${c.name.trim() || "이름 없음"}(${c.materialIds.length})`).join(" · ");
       return (
-        <span className={clsx(one, "tabular-nums")} title={`묶음 ${cls.length}: ${names}\n선정 ${n("selected")} · 보류 ${n("hold")} · 제외 ${n("excluded")}`}>
+        <span className={clsx(one, "tabular-nums")} title={`분석 ${d.runs}회 · 묶음 ${cls.length}: ${names}\n선정 ${n("selected")} · 보류 ${n("hold")} · 제외 ${n("excluded")}`}>
+          <span className="text-ink-3">{d.runs}회 · </span>
           <b className="font-semibold text-ok">{n("selected")}</b>
           <span className="text-ink-3">/</span>
           <b className="font-semibold text-warn">{n("hold")}</b>

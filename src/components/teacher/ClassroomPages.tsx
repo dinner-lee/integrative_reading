@@ -443,6 +443,30 @@ export function useIndividualView() {
   return m.plan === "individual" || m.generate === "individual" || m.organize === "individual" || c.writingMode === "individual";
 }
 
+/** 학급 전체 진행 요약을 한 줄로 (학생별 현황 머리 오른쪽) */
+export function ProgressSummary() {
+  const { c, students, progress } = useClassroom();
+  if (!progress) return null;
+  const genInd = c.stageModes.generate === "individual";
+  const adopted = genInd ? progress.reduce((a, g) => a + g.members.filter((m) => m.adoptedRun).length, 0) : progress.filter((g) => g.adoptedRun).length;
+  const sum = (f: (g: NonNullable<typeof progress>[number]) => number) => progress.reduce((a, g) => a + f(g), 0);
+  const items = [
+    ["학생", `${students.length}`],
+    ["자료", `${sum((g) => g.materials)}`],
+    ["분석", `${sum((g) => g.runs)}회 · 채택 ${adopted}${genInd ? "명" : "모둠"}`],
+    ["선정", `${sum((g) => g.decisions.selected)} · 제외 ${sum((g) => g.decisions.excluded)}`],
+  ];
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-ink-3" aria-label="학급 요약">
+      {items.map(([k, v]) => (
+        <span key={k} className="whitespace-nowrap">
+          {k} <b className="font-semibold tabular-nums text-ink">{v}</b>
+        </span>
+      ))}
+    </p>
+  );
+}
+
 export function GroupProgress() {
   const { classroomId, c, students, groups, progress, loadProgress } = useClassroom();
   const individualView = useIndividualView();
