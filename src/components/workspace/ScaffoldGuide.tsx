@@ -14,7 +14,7 @@ export function MissionQuestions() {
           <p className="mt-2 whitespace-pre-line leading-relaxed text-ink-2">{mission.guide.split(" / ").join("\n")}</p>
         </details>
       ))}
-      <p className="text-xs leading-relaxed text-ink-3">{SCAFFOLD_CONTENT.principle}</p>
+      <p className="text-xs leading-relaxed text-ink-3">정답이 아니라 생각할 거리예요. 필요한 미션만 펼쳐 보고, 문장은 내 말로 써요.</p>
     </div>
   );
 }
