@@ -26,6 +26,8 @@ export type SectionData = {
   role: "intro" | "body" | "conclusion";
   /** 이 부분에서 전할 중심 내용 */
   point: string;
+  /** 프로토A: 근거 묶음의 id. 예전 개요에는 없을 수 있다. */
+  evidenceClusterId?: string;
   materialIds: LiveList<string>;
 };
 
