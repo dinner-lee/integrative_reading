@@ -51,8 +51,33 @@ function fromMaterial(m: Material): Form {
   };
 }
 
-export function MaterialForm({ material, onSaved, onCancel }: { material?: Material; onSaved: (m: Material) => void; onCancel: () => void }) {
+/** 같은 자료 판단: 링크가 같거나(주소 끝 / 와 대소문자 무시), 제목과 본문이 같으면 */
+const normUrl = (u: string | null | undefined) => (u ?? "").trim().replace(/\/+$/, "").toLowerCase();
+const normText = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, " ").trim();
+function findDuplicate(f: { url: string; title: string; content: string }, list: Material[], selfId?: string) {
+  const url = normUrl(f.url);
+  const title = normText(f.title);
+  const body = normText(f.content);
+  return list.find(
+    (m) => m.id !== selfId && ((url && normUrl(m.url) === url) || (title && normText(m.title) === title && normText(m.content) === body)),
+  );
+}
+
+export function MaterialForm({
+  material,
+  onSaved,
+  onCancel,
+  existing = [],
+}: {
+  material?: Material;
+  onSaved: (m: Material) => void;
+  onCancel: () => void;
+  /** 이미 등록된 자료. 같은 자료를 또 올리면 한 번 알려 준다(QA 3번) */
+  existing?: Material[];
+}) {
   const [f, setF] = useState<Form>(material ? fromMaterial(material) : empty);
+  // 같은 자료 경고를 보여 준 대상(그대로 한 번 더 누르면 등록)
+  const [dupWarned, setDupWarned] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [extracting, setExtracting] = useState(false);
@@ -98,8 +123,14 @@ export function MaterialForm({ material, onSaved, onCancel }: { material?: Mater
     }
   }
 
+  const dup = findDuplicate(f, existing, material?.id);
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (dup && dupWarned !== dup.id) {
+      setDupWarned(dup.id);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -236,12 +267,17 @@ export function MaterialForm({ material, onSaved, onCancel }: { material?: Mater
       </Field>
 
       {error ? <Notice tone="bad">{error}</Notice> : null}
+      {dup && dupWarned === dup.id ? (
+        <Notice tone="warn">
+          이미 등록된 자료와 같아 보여요: ‘{dup.title}’{dup.author ? ` (${dup.author.name})` : ""}. 그래도 등록하려면 아래 단추를 한 번 더 누르세요.
+        </Notice>
+      ) : null}
       <div className="flex justify-end gap-2 border-t border-line pt-4">
         <Button type="button" variant="ghost" onClick={onCancel}>
           취소
         </Button>
         <Button type="submit" variant="primary" loading={saving}>
-          {material ? "고친 내용 저장" : "자료 등록"}
+          {dup && dupWarned === dup.id ? "그래도 등록" : material ? "고친 내용 저장" : "자료 등록"}
         </Button>
       </div>
     </form>

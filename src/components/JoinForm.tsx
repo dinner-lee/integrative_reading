@@ -21,10 +21,14 @@ export function JoinForm({ initialCode, inline }: { initialCode?: string; inline
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    // 빈 칸이면 브라우저 말풍선(금방 사라지고 일부 기기에서는 안 보임) 대신 화면에 안내 (QA 4번)
+    if (!code.trim()) return setError("초대 코드를 적어 주세요.");
+    if (!name.trim()) return setError("이름을 적어 주세요.");
     setLoading(true);
     try {
       await api("/api/join", { method: "POST", json: { code, name } });
-      router.push("/workspace");
+      // 입장 화면을 방문 기록에서 바꿔 두어, 뒤로 가기로 입장 폼이 다시 나오지 않게 (QA 6번)
+      router.replace("/workspace");
     } catch (err) {
       setError((err as Error).message);
       setLoading(false);
@@ -50,7 +54,7 @@ export function JoinForm({ initialCode, inline }: { initialCode?: string; inline
 
   if (inline) {
     return (
-      <form onSubmit={submit} className="space-y-3">
+      <form onSubmit={submit} className="space-y-3" noValidate>
         <div className="flex flex-wrap gap-2">
           <div className="w-[160px] shrink-0 grow sm:grow-0">{codeInput}</div>
           <div className="min-w-[160px] flex-1">{nameInput}</div>
@@ -64,7 +68,7 @@ export function JoinForm({ initialCode, inline }: { initialCode?: string; inline
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4">
+    <form onSubmit={submit} className="space-y-4" noValidate>
       {initialCode ? null : (
         <FloatField
           label="초대 코드"
