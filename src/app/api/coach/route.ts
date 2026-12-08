@@ -5,7 +5,7 @@ import { logEvent } from "@/lib/log";
 import { callCoach, coachEnabled, COACH_CLASS_PER_DAY, COACH_FAILURE, COACH_STUDENT_PER_MINUTE, redactCoachText } from "@/lib/coach";
 
 const Body = z.object({ kind: z.enum(["question", "evidence"]), text: z.string().trim().min(1).max(3000), context: z.array(z.string().max(1000)).max(40) });
-const failure = () => Response.json({ error: COACH_FAILURE });
+const failure = () => Response.json({ ok: false, resting: true, message: COACH_FAILURE });
 
 export async function POST(req: Request) {
   try {
@@ -36,7 +36,7 @@ export async function POST(req: Request) {
     const text = redactCoachText(body.data.text, identities);
     const context = body.data.context.map((s) => redactCoachText(s, identities));
     const result = await callCoach(kind, text, context);
-    await logEvent({ ...base, type: "coach.response", payload: { kind: result?.kind ?? kind, filtered: !result } });
+    await logEvent({ ...base, type: "coach.response", payload: { kind: result?.kind ?? kind, filtered: !result, ...(result ? { provider: result.provider } : {}) } });
     return result ? Response.json(result) : failure();
   } catch { return failure(); }
 }

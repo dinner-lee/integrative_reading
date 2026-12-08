@@ -14,7 +14,7 @@ export function CoachButton({ kind, getInput, disabled = false }: { kind: CoachK
     try {
       const response = await fetch("/api/coach", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, ...input }) });
       const data = await response.json();
-      if (!response.ok || data.error) setMessage(COACH_FAILURE);
+      if (!response.ok || data.error || data.resting) setMessage(COACH_FAILURE);
       else setResult(data);
     } catch { setMessage(COACH_FAILURE); } finally { setBusy(false); }
   }
