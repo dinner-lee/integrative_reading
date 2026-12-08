@@ -113,3 +113,11 @@
 - 연구 데이터: DB 스키마, 로그 및 내보내기 형식은 변경하지 않았다. 새로 입력하는 학생 이름 문자열에 학번이 포함된다. 기존 이름을 일괄 변경하지 않는다.
 - 명단 등록 여부는 기존 `teacher.students_bulk` 이벤트를 이용한다. 등록 기록이 있는 반에서는 기존 학생 이름과 일치할 때 입장할 수 있다. 기존 로그에는 등록한 학생별 명단이 없어 등록 전에 자유 입장한 학생과 사전 등록 학생을 구분할 수 없고, 로그 기록이 실패하거나 삭제된 반은 등록 여부를 판별할 수 없다. 이 경우 엄격한 명단 제한을 보장하지 못한다.
 - 검증: `npx tsc --noEmit`, `npm run lint`, `node --import tsx scripts/check-join.ts` 통과. 실제 DB 연결 및 브라우저 입장 확인은 하지 않았다.
+
+## 질문↔자료 매칭
+
+- `analysis/main.py`, `analysis/mining.py`, `analysis/test_match.py`: 질문과 자료 문장을 Kiwi와 TF-IDF로 비교하는 `/match` 및 단위 검사 추가. 분석 서버에도 이 버전을 새로 배포해야 한다.
+- `src/app/api/match/route.ts`, `src/components/workspace/analysis/QuestionMatch.tsx`, `src/components/workspace/stages/AnalyzeStage.tsx`, `src/components/workspace/MaterialDetail.tsx`: 자료 범위를 확인하고 질문별 자료의 가까운 문장을 표시하며 원문을 강조한다. `PlanStage.tsx`는 개인 계획에서도 질문을 입력할 수 있게 한다.
+- 연구 데이터: DB 스키마와 기존 내보내기 형식은 변경하지 않는다. `match.view`, `match.open_sentence` 이벤트를 추가하며 기존 원문 열람 이벤트도 유지한다. 매칭 결과는 DB에 저장하지 않는다.
+- 끄기: `src/lib/scaffold-config.ts`의 `questionMatch`를 `false`로 바꾸고 다시 빌드한다.
+- 검증: `npx tsc --noEmit`, `npm run lint`, `npm run test:scaffold`, Python 문법 검사 통과. 분석 서버 의존성(kiwipiepy 등)이 이 작업 환경에 없어 기존·신규 Python 테스트 및 실제 브라우저 연동은 실행하지 못했다. 서버는 시작하거나 종료하지 않았다.

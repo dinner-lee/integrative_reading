@@ -44,7 +44,7 @@ export function PlanStage() {
   );
 
   const mine = memberPlans?.[myKey];
-  const isMember = viewer.role === "student" && canEdit && !personal;
+  const isMember = viewer.role === "student" && canEdit;
 
   return (
     <div className="mx-auto max-w-5xl">
