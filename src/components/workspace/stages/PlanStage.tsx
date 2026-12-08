@@ -8,6 +8,7 @@ import { SCAFFOLD_CONTENT } from "@/lib/scaffold-content";
 import { trackDebounced } from "@/lib/client/logger";
 import { colorFor } from "@/lib/rooms";
 import { Field, Input, Section, SectionTitle, Textarea, clsx } from "../../ui";
+import { QftPanel } from "./QftPanel";
 import { userKey, useRoomCtx } from "../context";
 
 const FORMATS = ["설명문", "안내문", "기사문", "보고서", "카드뉴스", "기타"];
@@ -72,7 +73,7 @@ export function PlanStage() {
       <SectionTitle title="계획하기" desc="무엇에 대해, 누구에게, 왜 쓰는지 정해요." />
 
       <div className="space-y-5">
-        {SCAFFOLD_CONFIG.enabled ? (
+        {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.qftPanel ? <QftPanel /> : SCAFFOLD_CONFIG.enabled ? (
           <Section panel title="전공별 추천 주제" desc={SCAFFOLD_CONTENT.theme}>
             <label className="block text-sm font-semibold">
               관심 전공
@@ -131,7 +132,7 @@ export function PlanStage() {
         </Section>
 
         {isMember ? (
-          <Section panel title="나의 생각" desc="모둠원이 함께 봐요.">
+          <Section panel title="나의 생각" desc={personal ? "내 계획에 질문을 적어요." : "모둠원이 함께 봐요."}>
             <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
               <Field label="내가 생각하는 목적" hint={<LimitHint value={mine?.purpose ?? ""} max={400} />}>
                 <Textarea rows={2} value={mine?.purpose ?? ""} onChange={(e) => setMine("purpose", e.target.value)} maxLength={400} />

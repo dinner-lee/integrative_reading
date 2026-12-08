@@ -31,6 +31,8 @@ export type SectionData = {
   materialIds: LiveList<string>;
 };
 
+export type QftQuestion = { id: string; authorId: string; authorName: string; text: string; mark: "" | "open" | "closed"; parentId?: string };
+
 export type MemberPlan = { purpose: string; audience: string; questions: string };
 
 /** 모둠이 함께 쓰는 분석 조건. 자료는 '뺀 자료'만 적어 두어, 나중에 등록한 자료는 자동으로 들어간다 */
@@ -49,6 +51,7 @@ declare global {
       focus: string | null;
     };
     Storage: {
+      qft?: LiveObject<{ focus: string; focusSource: "recommended" | "custom"; questions: LiveMap<string, LiveObject<QftQuestion>>; selectedIds: string[]; reason: string }>;
       plan: LiveObject<{ topic: string; purpose: string; audience: string; format: string }>;
       memberPlans: LiveMap<string, LiveObject<MemberPlan>>;
       board: LiveObject<{ runId: string | null; method: string | null; adoptedAt: number; adoptedBy: string }>;

@@ -121,3 +121,11 @@
 - 연구 데이터: DB 스키마와 기존 내보내기 형식은 변경하지 않는다. `match.view`, `match.open_sentence` 이벤트를 추가하며 기존 원문 열람 이벤트도 유지한다. 매칭 결과는 DB에 저장하지 않는다.
 - 끄기: `src/lib/scaffold-config.ts`의 `questionMatch`를 `false`로 바꾸고 다시 빌드한다.
 - 검증: `npx tsc --noEmit`, `npm run lint`, `npm run test:scaffold`, Python 문법 검사 통과. 분석 서버 의존성(kiwipiepy 등)이 이 작업 환경에 없어 기존·신규 Python 테스트 및 실제 브라우저 연동은 실행하지 못했다. 서버는 시작하거나 종료하지 않았다.
+
+## 질문 만들기
+
+- `src/lib/qft-content.ts`: `../서술문/서술문.md`의 14개 분야, 42개 상황 서술과 태그를 그대로 수록했다. 모두 가상 상황이며 실제 사건의 기록이 아니다. `scripts/check-qft.ts`로 원본 일치와 물음표 부재를 확인한다.
+- `src/components/workspace/stages/QftPanel.tsx`, `PlanStage.tsx`: 초점, 질문 작성, 분류와 원본을 남기는 변환, 열린 질문 순위와 이유, 학생이 누르는 계획 칸 추가를 제공한다. 개인·모둠 방 모두 작성자별 계획 칸에 추가한다. 기존 드래그와 버튼을 함께 쓴다.
+- `liveblocks.config.ts`: 기존 필드와 DB 스키마를 바꾸지 않고 방 저장소에 optional `qft`를 추가했다. 질문별 LiveMap과 LiveObject에 작성자와 원본 관계를 저장한다. 기존 방은 첫 수정 시 생성된다. 선택 순위와 초점은 방에서 공유된다.
+- `qft.focus_set`, `qft.question_add`, `qft.mark`, `qft.rewrite`, `qft.pick`, `qft.reason_edit`, `qft.apply` 이벤트를 추가한다. 이벤트에는 질문 원문 대신 ID와 길이 등을 기록한다. 기존 대시보드가 새 이벤트를 활동량에 포함할 수 있으므로 연구 분석에서 구분해야 한다. 로그 누락 가능성은 기존과 같다.
+- `src/lib/scaffold-config.ts`의 `qftPanel`을 `false`로 바꾸면 기존 전공별 추천 주제 패널로 돌아간다. QFT 저장 데이터는 유지된다. QFT 자체에서 새 외부 API를 호출하지 않는다. 기존 질문-자료 매칭은 기존 `/api/match` 경로를 사용한다.

@@ -2,6 +2,7 @@
 export const SCAFFOLD_CONFIG = {
   enabled: true,
   questionMatch: true,
+  qftPanel: true,
   // 수업용 실제 영상 주소가 준비되면 교체한다. 준비 전에는 외부 이동하지 않는다.
   demoVideoUrl: "https://example.com/proto-a-demo",
   demoVideoReady: false,
