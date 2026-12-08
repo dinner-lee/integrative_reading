@@ -7,14 +7,16 @@ import { track } from "@/lib/client/logger";
 import { userKey, useRoomCtx } from "../context";
 import { MaterialDetail } from "../MaterialDetail";
 import { useSource } from "../Space";
+import { MatchDisplay, useMatchSettings, type MatchHit, type MatchResult } from "../MatchDisplay";
 import type { Material } from "../types";
 
-type Hit = { materialId: string; sentenceNumber: number; sentence: string; score: number };
-type Result = { top: Hit[]; materials: Record<string, Hit> };
+type Hit = MatchHit;
+type Result = MatchResult;
 const THRESHOLD = 0.1;
 
 export function QuestionMatch({ materials }: { materials: Material[] }) {
   const ctx = useRoomCtx();
+  const { mode, view } = useMatchSettings();
   const source = useSource("plan");
   const decisions = useStorage((root) => root.decisions);
   const questions = useMemo(() => source.parts.flatMap(({ owner, board }) => {
@@ -22,7 +24,7 @@ export function QuestionMatch({ materials }: { materials: Material[] }) {
     return (board.memberPlans?.[userKey("student", id)]?.questions ?? "").split(/\r?\n/).map((q) => q.trim()).filter(Boolean);
   }), [source.parts, ctx.space, ctx.viewer.id]);
   const eligible = materials.filter((m) => decisions?.[m.id]?.status !== "excluded");
-  const request = JSON.stringify({ questions, materialIds: eligible.map((m) => m.id), personal: ctx.space.kind === "personal" });
+  const request = JSON.stringify({ questions, materialIds: eligible.map((m) => m.id), personal: ctx.space.kind === "personal", mode });
   const [state, setState] = useState<{ key: string; results?: Result[]; error?: string }>({ key: "" });
   const [opened, setOpened] = useState<{ material: Material; hit: Hit } | null>(null);
   useEffect(() => {
@@ -46,7 +48,7 @@ export function QuestionMatch({ materials }: { materials: Material[] }) {
       <tbody>{questions.map((q, i) => <tr key={`${i}:${q}`}><th className="border-t p-2">{q}</th>{eligible.map((m) => {
         const hit = state.results?.[i]?.materials[m.id];
         const level = !hit || hit.score < THRESHOLD ? "낮음" : hit.score < 0.35 ? "보통" : "높음";
-        return <td className="border-t p-1" key={m.id}>{hit ? <button type="button" className={`rounded px-3 py-2 ${level === "높음" ? "bg-blue-300" : level === "보통" ? "bg-blue-200" : "bg-blue-50"}`} onClick={() => { setOpened({ material: m, hit }); track("match.open_sentence", { materialId: m.id, questionIndex: i, sentenceNumber: hit.sentenceNumber }, { stage: "analyze" }); }}>{level}</button> : "—"}</td>;
+        return <td className="border-t p-1" key={m.id}>{hit ? <><button type="button" className={`rounded px-3 py-2 ${level === "높음" ? "bg-blue-300" : level === "보통" ? "bg-blue-200" : "bg-blue-50"}`} onClick={() => { setOpened({ material: m, hit }); track("match.open_sentence", { materialId: m.id, questionIndex: i, sentenceNumber: hit.sentenceNumber }, { stage: "analyze" }); }}>{level}</button><MatchDisplay hit={hit} view={view} /></> : "—"}</td>;
       })}<td className="border-t p-2">{(state.results?.[i]?.top[0]?.score ?? 0) < THRESHOLD ? "이 질문에 답이 될 자료가 아직 없어요 → 찾아야 할 자료" : ""}</td></tr>)}</tbody></table></div>
     <MaterialDetail material={opened?.material ?? null} highlight={opened?.hit.sentence} onClose={() => setOpened(null)} stage="analyze" />
   </div>;

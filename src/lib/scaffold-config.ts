@@ -2,6 +2,8 @@
 export const SCAFFOLD_CONFIG = {
   enabled: true,
   questionMatch: true,
+  matchMode: "hybrid" as "tfidf" | "hybrid" | "emb",
+  matchView: "words" as "words" | "plain",
   evidenceScaffold: true,
   writeCheck: true,
   facetMap: true,

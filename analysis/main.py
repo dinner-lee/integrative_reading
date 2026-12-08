@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import os
 import tempfile
+from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
@@ -64,6 +65,7 @@ class AnalyzeIn(BaseModel):
 
 
 class MatchIn(BaseModel):
+    mode: Literal["tfidf", "emb", "hybrid"] = "tfidf"
     questions: list[str] = Field(max_length=100)
     docs: list[DocIn] = Field(max_length=200)
 
@@ -136,7 +138,7 @@ def analyze(body: AnalyzeIn):
 
 @app.post("/match", dependencies=[Depends(check_secret)])
 def match(body: MatchIn):
-    return match_questions(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs])
+    return match_questions(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs], body.mode)
 
 
 @app.post("/evidence", dependencies=[Depends(check_secret)])

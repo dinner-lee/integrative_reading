@@ -361,29 +361,53 @@ METHODS = {
 }
 
 
-def match_questions(questions: list[str], docs: list[Doc]) -> dict:
-    """질문과 원문 문장을 같은 TF-IDF 공간에서 비교한다."""
-    sentences = []
-    for doc in docs:
-        for number, sentence in enumerate(get_kiwi_sentences(doc.text), 1):
-            sentences.append((doc.id, number, sentence))
+_embedding_model = None
+
+
+def get_embedding_model():
+    global _embedding_model
+    if _embedding_model is None:
+        from sentence_transformers import SentenceTransformer
+        _embedding_model = SentenceTransformer("snunlp/KR-SBERT-V40K-klueNLI-augSTS", local_files_only=True)
+    return _embedding_model
+
+
+def match_questions(questions: list[str], docs: list[Doc], mode: str = "tfidf") -> dict:
+    """질문과 문장의 낱말 및 선택한 임베딩 유사도를 비교한다."""
+    sentences = [(doc.id, number, sentence) for doc in docs
+                 for number, sentence in enumerate(get_kiwi_sentences(doc.text), 1)]
     texts = questions + [s[2] for s in sentences]
     tokens = [tokenize(text, PreprocessOptions(pos="content"))["tokens"] for text in texts]
-    scores = np.zeros((len(questions), len(sentences)))
-    if any(tokens) and sentences:
+    tfidf = np.zeros((len(questions), len(sentences)))
+    if any(tokens) and sentences and questions:
         matrix = TfidfVectorizer(analyzer=_identity).fit_transform(tokens)
-        scores = cosine_similarity(matrix[:len(questions)], matrix[len(questions):])
+        tfidf = cosine_similarity(matrix[:len(questions)], matrix[len(questions):])
+    embedding = None
+    fallback = False
+    if mode in ("emb", "hybrid") and questions and sentences:
+        try:
+            vectors = get_embedding_model().encode(texts)
+            embedding = np.clip(cosine_similarity(vectors[:len(questions)], vectors[len(questions):]), 0, 1)
+        except Exception:
+            fallback = True
+    scores = tfidf if embedding is None else embedding if mode == "emb" else (tfidf + embedding) / 2
     results = []
-    for row in scores:
+    for q, row in enumerate(scores):
         ranked = sorted(range(len(sentences)), key=lambda i: -row[i])
-        top = [{"materialId": sentences[i][0], "sentenceNumber": sentences[i][1], "sentence": sentences[i][2], "score": float(row[i])} for i in ranked[:3]]
+        def hit(i):
+            shared = set(tokens[len(questions) + i])
+            words = list(dict.fromkeys(word for word in tokens[q] if word in shared))[:5]
+            return {"materialId": sentences[i][0], "sentenceNumber": sentences[i][1],
+                    "sentence": sentences[i][2], "score": float(row[i]), "sharedWords": words,
+                    "tfidfScore": float(tfidf[q, i]),
+                    "embeddingScore": float(embedding[q, i]) if embedding is not None else None}
+        top = [hit(i) for i in ranked[:3]]
         best = {}
         for i in ranked:
-            doc_id, number, sentence = sentences[i]
-            if doc_id not in best:
-                best[doc_id] = {"materialId": doc_id, "sentenceNumber": number, "sentence": sentence, "score": float(row[i])}
+            if sentences[i][0] not in best:
+                best[sentences[i][0]] = hit(i)
         results.append({"top": top, "materials": best})
-    return {"results": results}
+    return {"results": results, "fallback": fallback}
 
 
 def get_kiwi_sentences(text: str) -> list[str]:
