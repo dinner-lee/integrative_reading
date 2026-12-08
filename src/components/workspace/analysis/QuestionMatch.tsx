@@ -36,7 +36,7 @@ export function QuestionMatch({ materials }: { materials: Material[] }) {
     return () => { clearTimeout(timer); controller.abort(); };
   }, [request, source.ready, ctx.canEdit, questions.length, eligible.length]);
   if (!source.ready) return <p>계획을 불러오는 중…</p>;
-  if (!questions.length) return <p>계획하기에서 궁금한 점을 적으면 여기서 자료와 연결해 줘요.</p>;
+  if (!questions.length) return <p>아직 연결할 질문이 없어요. 위쪽 「계획하기」 단계로 돌아가 「독자가 궁금해할 것, 찾아야 할 자료」 칸에 한 줄에 하나씩 쓰거나, 「질문 만들기」에서 「고른 질문을 내 계획에 추가」를 누르면 여기서 자료와 이어져요.</p>;
   if (!ctx.canEdit) return <p>내 활동 공간에서 질문과 자료를 연결할 수 있어요.</p>;
   if (state.key !== request) return <p>질문과 자료를 연결하는 중…</p>;
   if (state.error) return <p>{state.error}</p>;
