@@ -18,6 +18,7 @@ import { useRoomCtx } from "../context";
 import { FALLBACK_METHODS, FALLBACK_STOPWORDS } from "@/lib/analysis-fallback";
 import { primeRunCache, useAnalysisDefaults, useRun, useRuns } from "../hooks";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
+import { FacetMap } from "../analysis/FacetMap";
 import { QuestionMatch } from "../analysis/QuestionMatch";
 import { MaterialDetail } from "../MaterialDetail";
 import { ClusterBoard } from "./GenerateStage";
@@ -27,10 +28,11 @@ import type { Material, RunFull } from "../types";
 export { describeParams };
 
 /* 작업대의 창(도구) */
-type Tool = "questionMatch" | "table" | "prep" | "stopwords" | "method" | "summary" | "matrix" | "terms" | "similarity" | "kchoice" | "clusters" | "map" | "labels" | "topicDist" | "topicMap" | "history" | "board";
+type Tool = "facetMap" | "questionMatch" | "table" | "prep" | "stopwords" | "method" | "summary" | "matrix" | "terms" | "similarity" | "kchoice" | "clusters" | "map" | "labels" | "topicDist" | "topicMap" | "history" | "board";
 type Preset = "prep" | "method" | "result" | "compare" | "name";
 
 const TOOLS: Record<Tool, { label: string; icon: LucideIcon }> = {
+  facetMap: { label: "근거 지도", icon: Grid3x3 },
   questionMatch: { label: "내 질문", icon: Grid3x3 },
   table: { label: "자료 표", icon: Table2 },
   prep: { label: "형태소·전처리", icon: Type },
@@ -53,7 +55,7 @@ const TOOLS: Record<Tool, { label: string; icon: LucideIcon }> = {
 const GROUPS: { step: number; label: string; tools: Tool[] }[] = [
   { step: 1, label: "준비", tools: ["table", "stopwords", "prep", "questionMatch"] },
   { step: 2, label: "묶기", tools: ["method"] },
-  { step: 3, label: "결과", tools: ["summary", "matrix", "terms", "similarity", "kchoice", "clusters", "map", "labels", "topicDist", "topicMap"] },
+  { step: 3, label: "결과", tools: ["facetMap", "summary", "matrix", "terms", "similarity", "kchoice", "clusters", "map", "labels", "topicDist", "topicMap"] },
   { step: 4, label: "비교", tools: ["history"] },
   { step: 5, label: "선별", tools: ["board"] },
 ];
@@ -113,6 +115,7 @@ function presetFor(name: Preset, W: number, H: number): Layout<Tool> {
     wins.clusters = { x: G * 2 + half, y: sh + G * 2, w: w - G * 3 - half, h: rh };
     wins.matrix = { x: G * 2 + half, y: sh + G * 3 + rh, w: w - G * 3 - half, h: rest - G - rh };
     order = ["matrix", "clusters", "map", "summary"];
+    if (SCAFFOLD_CONFIG.facetMap) { wins.facetMap = { x: G, y: h + G, w: Math.max(400, w - G * 2), h: 360 }; order.push("facetMap"); }
   } else {
     const lw = Math.round((w - G * 3) * 0.5);
     const rw = w - G * 3 - lw;
@@ -441,6 +444,7 @@ function AnalyzeWorkbench({
   const resultBody = (render: (r: RunFull) => React.ReactNode) => (run ? render(run) : <NoRun loading={!!runs.length} canEdit={canEdit} />);
 
   const content: Record<Tool, { node: React.ReactNode; body?: string }> = {
+    facetMap: { node: <FacetMap materials={materials} /> },
     questionMatch: { node: <QuestionMatch materials={materials} /> },
     table: { node: <MaterialTable materials={materials} cond={cond} setCond={setCond} canEdit={canEdit} run={run} onOpen={onOpenMaterial} {...sel} />, body: "p-3" },
     prep: { node: <PreprocessWindow cond={cond} setCond={setCond} materials={materials} canEdit={canEdit} {...sel} /> },
@@ -565,7 +569,7 @@ function AnalyzeWorkbench({
         />
         <div className="flex min-h-0 flex-1">
           <ToolPalette
-            groups={GROUPS.map((g) => ({ ...g, tools: g.tools.filter((k) => (SCAFFOLD_CONFIG.questionMatch || k !== "questionMatch") && (lda || !LDA_ONLY.includes(k))).map((k) => ({ key: k, ...TOOLS[k], label: titleOf(k) })) }))}
+            groups={GROUPS.map((g) => ({ ...g, tools: g.tools.filter((k) => (SCAFFOLD_CONFIG.questionMatch || k !== "questionMatch") && (SCAFFOLD_CONFIG.facetMap || k !== "facetMap") && (lda || !LDA_ONLY.includes(k))).map((k) => ({ key: k, ...TOOLS[k], label: titleOf(k) })) }))}
             openTools={openSet}
             topTool={top}
             onPick={(t) => openTool(t, "palette")}
@@ -578,7 +582,7 @@ function AnalyzeWorkbench({
             {(Object.keys(TOOLS) as Tool[]).map((t) => {
               const win = layout?.wins[t];
               const i = layout ? layout.order.indexOf(t) : -1;
-              if (!layout || !win || i < 0 || (!SCAFFOLD_CONFIG.questionMatch && t === "questionMatch")) return null;
+              if (!layout || !win || i < 0 || (!SCAFFOLD_CONFIG.questionMatch && t === "questionMatch") || (!SCAFFOLD_CONFIG.facetMap && t === "facetMap")) return null;
               const isTop = t === top;
               const maximized = narrow || layout.max === t || (!!layout.max && isTop);
               return (

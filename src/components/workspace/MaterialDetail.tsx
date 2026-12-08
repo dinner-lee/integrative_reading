@@ -18,7 +18,7 @@ export function MaterialMeta({ m }: { m: Material }) {
 }
 
 /** 원문 대조용 자료 보기 (여러 단계에서 공통으로 사용) */
-export function MaterialDetail({ material, onClose, stage, highlight }: { material: Material | null; onClose: () => void; stage: string; highlight?: string }) {
+export function MaterialDetail({ material, onClose, stage, highlight }: { material: Material | null; onClose: () => void; stage: string; highlight?: string | string[] }) {
   useEffect(() => {
     if (material) track("material.view", { materialId: material.id }, { stage });
   }, [material, stage]);
@@ -73,7 +73,7 @@ export function MaterialDetail({ material, onClose, stage, highlight }: { materi
             </div>
           ) : null}
           <div className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap rounded-xl bg-surface-2 p-4 text-[15px] leading-relaxed">
-            {highlight && material.content.includes(highlight) ? (() => { const i = material.content.indexOf(highlight); return <>{material.content.slice(0, i)}<mark>{highlight}</mark>{material.content.slice(i + highlight.length)}</>; })() : material.content}
+            {(() => { const hits = (Array.isArray(highlight) ? highlight : highlight ? [highlight] : []).filter(Boolean); const parts: React.ReactNode[] = []; let cursor = 0; while (cursor < material.content.length) { const next = hits.map((h) => ({ h, i: material.content.indexOf(h, cursor) })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i)[0]; if (!next) break; parts.push(material.content.slice(cursor, next.i), <mark key={next.i}>{next.h}</mark>); cursor = next.i + next.h.length; } parts.push(material.content.slice(cursor)); return parts; })()}
           </div>
           <p className="text-[13px] text-ink-3">출처 표기: {citation(material)}</p>
         </div>

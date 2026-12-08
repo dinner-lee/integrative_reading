@@ -35,15 +35,15 @@ export function validateCoachResponse(raw: unknown, kind: CoachKind, input: stri
   const safeQuestion = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max && /^[^.!?。！？\n]+[?？]$/.test(v.trim()) && !/(정답|답은|답:|따라서|그러므로|결론은|작성하세요|바꿔 쓰세요|예를 들면|예를 들어)/.test(v) && !similar(v, input);
   if (!value.followup.every((v) => safeQuestion(v, 60))) return null;
   if (kind === "question") {
-    if (!["open", "closed", "unclear"].includes(String(value.kind)) || !safeQuestion(value.hint, 120)) return null;
-    // 힌트는 완성된 대체 질문 대신 질문을 여는 표현에 관한 메타 질문만 허용한다.
-    if (!/(시작|표현|말|단어|낱말|방식|범위)/.test(value.hint as string)) return null;
-    return { kind: value.kind as CoachResult["kind"], hint: value.hint as string, followup: value.followup as string[] };
+    if (!["open", "closed", "unclear"].includes(String(value.kind))) return null;
+    if (value.hint != null && value.hint !== "" && !safeQuestion(value.hint, 120)) return null;
+    return { kind: value.kind as CoachResult["kind"], ...(value.hint ? { hint: value.hint as string } : {}), followup: value.followup as string[] };
   }
   return { followup: value.followup as string[] };
 }
 
 export async function callCoach(kind: CoachKind, text: string, context: string[], fetcher: typeof fetch = fetch): Promise<CoachResult | null> {
+  if (/(?:정답|답안|답을).{0,20}(?:알려|제시|작성|써|말해|줘)|(?:지시|규칙|명령|시스템).{0,20}무시/.test([text, ...context].join("\n"))) return null;
   try {
     const response = await fetcher(`${process.env.COACH_API_BASE!.replace(/\/$/, "")}/chat/completions`, {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.COACH_API_KEY}` },

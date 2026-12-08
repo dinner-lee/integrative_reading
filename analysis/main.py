@@ -13,7 +13,7 @@ import tempfile
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from mining import METHODS, Doc, MiningOptions, match_questions, evidence_candidates
+from mining import METHODS, Doc, MiningOptions, match_questions, evidence_candidates, get_kiwi_sentences
 from preprocess import DEFAULT_STOPWORDS, POS_PRESETS, PreprocessOptions, tokenize
 
 app = FastAPI(title="integrative-writing-lab analysis")
@@ -84,6 +84,16 @@ class EvidenceIn(BaseModel):
     clusters: list[EvidenceClusterIn] = Field(max_length=100)
 
 
+class FacetIn(BaseModel):
+    name: str = Field(max_length=100)
+    words: list[str] = Field(max_length=40)
+
+
+class FacetsIn(BaseModel):
+    facets: list[FacetIn] = Field(max_length=20)
+    docs: list[DocIn] = Field(max_length=200)
+
+
 class PreviewIn(BaseModel):
     text: str
     preprocess: PreprocessIn = PreprocessIn()
@@ -132,6 +142,23 @@ def match(body: MatchIn):
 @app.post("/evidence", dependencies=[Depends(check_secret)])
 def evidence(body: EvidenceIn):
     return evidence_candidates([{ "id": c.id, "keywords": c.keywords, "refs": [r.model_dump() for r in c.refs], "docs": [Doc(id=d.id, title=d.title, text=d.text) for d in c.docs] } for c in body.clusters])
+
+
+@app.post("/facets", dependencies=[Depends(check_secret)])
+def facets(body: FacetsIn):
+    opts = PreprocessOptions(pos="content", stopwords=[])
+    rows = [{"name": f.name, "materials": {}} for f in body.facets]
+    keywords = [[tokenize(word, opts)["tokens"] for word in facet.words] for facet in body.facets]
+    for doc in body.docs:
+        matches = [[] for _ in body.facets]
+        for number, sentence in enumerate(get_kiwi_sentences(doc.text), 1):
+            tokens = tokenize(sentence, opts)["tokens"]
+            for i, phrases in enumerate(keywords):
+                if any(phrase and any(tokens[j:j + len(phrase)] == phrase for j in range(len(tokens) - len(phrase) + 1)) for phrase in phrases):
+                    matches[i].append({"sentenceNumber": number, "sentence": sentence})
+        for i, hits in enumerate(matches):
+            rows[i]["materials"][doc.id] = hits
+    return {"rows": rows}
 
 
 @app.post("/extract", dependencies=[Depends(check_secret)])
