@@ -13,3 +13,78 @@ for (const [i, item] of QFT_CONTENT.entries()) {
   assert.ok(!/[?？]/.test([...item.tags, item.text].join(" ")));
 }
 console.log("QFT: 14개 분야, 42개 서술문과 태그가 원본과 일치하며 물음표가 없습니다.");
+
+// Exercise the panel's real button and drop handlers with an in-memory storage snapshot.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import * as ts from "typescript";
+import { runInNewContext } from "node:vm";
+import { createRequire } from "node:module";
+import { isValidElement, type ReactElement } from "react";
+
+class TestObject {
+  constructor(private values: Record<string, any>) {}
+  get(key: string) { return this.values[key]; }
+  set(key: string, value: any) { this.values[key] = value; }
+}
+class TestMap extends Map<string, TestObject> {}
+const root = new TestObject({ memberPlans: new TestMap() });
+const snapshot = () => {
+  const qft = root.get("qft") as TestObject | undefined;
+  return { qft: qft && {
+    focus: qft.get("focus"), reason: qft.get("reason"), selectedIds: qft.get("selectedIds"),
+    questions: Object.fromEntries([...qft.get("questions")].map(([id, q]: [string, TestObject]) => [id, {
+      id: q.get("id"), text: q.get("text"), mark: q.get("mark"), authorName: q.get("authorName"), parentId: q.get("parentId"),
+    }])),
+  }, memberPlans: {} };
+};
+let nextId = 0;
+const mocks: Record<string, any> = {
+  "@liveblocks/client": { LiveObject: TestObject, LiveMap: TestMap },
+  "@liveblocks/react/suspense": { useStorage: (selector: (root: ReturnType<typeof snapshot>) => unknown) => selector(snapshot()), useMutation: (fn: (...args: any[]) => void) => (...args: any[]) => fn({ storage: root }, ...args) },
+  nanoid: { nanoid: () => `q${++nextId}` },
+  react: { ...createRequire(import.meta.url)("react"), useState: (initial: unknown) => [initial, () => {}] },
+  "@/lib/scaffold-config": { SCAFFOLD_CONFIG: {} },
+  "../CoachButton": { CoachButton: () => null },
+  "@/lib/qft-content": { QFT_CONTENT: [] },
+  "@/lib/client/logger": { track: () => {}, trackDebounced: () => {} },
+  "../../ui": { Input: "input", Section: "section", Textarea: "textarea" },
+  "../context": { userKey: () => "student", useRoomCtx: () => ({ viewer: { role: "student", id: "1", name: "학생" }, canEdit: true }) },
+  "../dnd": { DraggableItem: "li", useDragToDrop: (move: (id: string, target: string) => void) => ({ dragging: null, over: null, handlers: (id: string) => ({ onDragEnd: (target: string) => move(id, target) }) }) },
+};
+const componentSource = readFileSync("src/components/workspace/stages/QftPanel.tsx", "utf8");
+const compiled = ts.transpileModule(componentSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
+const exports: Record<string, any> = {};
+const requireModule = createRequire(import.meta.url);
+runInNewContext(compiled, { exports, require: (name: string) => mocks[name] ?? requireModule(name) });
+const panel = () => exports.QftPanel() as ReactElement<any>;
+function nodes(node: unknown): ReactElement<any>[] {
+  if (Array.isArray(node)) return node.flatMap(nodes);
+  if (!isValidElement(node)) return [];
+  const element = node as ReactElement<any>;
+  return [element, ...nodes(element.props.children)];
+}
+const all = () => nodes(panel());
+const zone = (name: string) => all().find((element) => element.props["data-drop"] === name)!;
+const cards = (name: string) => nodes(zone(name)).filter((element) => element.type === "li" && element.props.id);
+const button = (element: ReactElement<any>, label: string) => nodes(element).find((item) => item.type === "button" && [item.props.children].flat().join("") === label)!;
+// Seed student-authored questions, then use the rendered controls.
+const qft = new TestObject({ focus: "", focusSource: "custom", questions: new TestMap(), selectedIds: [], reason: "" });
+root.set("qft", qft);
+for (const [id, text] of [["a", "학생이 쓴 열린 질문"], ["b", "학생이 쓴 닫힌 질문"]]) {
+  qft.get("questions").set(id, new TestObject({ id, text, mark: "", authorName: "학생" }));
+}
+button(cards("pool")[0], "열린 칸").props.onClick();
+button(cards("pool")[0], "닫힌 칸").props.onClick();
+assert.equal(cards("open")[0].props.id, "a");
+assert.equal(cards("closed")[0].props.id, "b");
+button(cards("open")[0], "1위").props.onClick();
+assert.equal(cards("open").length, 0);
+assert.equal(cards("rank0")[0].props.id, "a");
+button(zone("rank0"), "순위에서 빼기").props.onClick();
+assert.equal(cards("open")[0].props.id, "a");
+cards("open")[0].props.handlers.onDragEnd("rank0");
+assert.equal(cards("open").length, 0);
+assert.equal(cards("rank0")[0].props.id, "a");
+assert.equal(cards("closed")[0].props.id, "b");
+assert.equal(qft.get("questions").get("a").get("text"), "학생이 쓴 열린 질문");
+console.log("QFT: 분류 후 버튼과 드래그로 순위 이동 및 순위 해제 검사 통과.");

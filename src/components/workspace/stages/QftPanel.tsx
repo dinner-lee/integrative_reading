@@ -84,7 +84,7 @@ export function QftPanel() {
   const dragged = questions.find((q) => q.id === drag.dragging);
   const hint = (valid: boolean) => SCAFFOLD_CONFIG.dropPulse && dragged ? (valid ? <p className="text-xs font-semibold text-accent">여기에 놓아요</p> : null) : null;
   const zoneClass = (valid: boolean, target: string) => SCAFFOLD_CONFIG.dropPulse && dragged ? valid ? `drop-pulse ${drag.over === target ? "drop-over" : ""}` : "drop-muted" : "";
-  const zone = (mark: "" | "closed" | "open", title: string) => <div data-drop={mark || "pool"} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(mark !== dragged?.mark, mark || "pool")}`}><h4 className="font-semibold">{title}</h4>{hint(mark !== dragged?.mark)}<ul>{questions.filter((q) => q.mark === mark).map(card)}</ul></div>;
+  const zone = (mark: "" | "closed" | "open", title: string) => <div data-drop={mark || "pool"} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(mark !== dragged?.mark, mark || "pool")}`}><h4 className="font-semibold">{title}</h4>{hint(mark !== dragged?.mark)}<ul>{questions.filter((q) => q.mark === mark && !selected.includes(q.id)).map(card)}</ul></div>;
   return <Section panel title="질문 만들기" desc="상황을 읽고 떠오른 질문을 직접 만들어 자료 찾기로 이어 가요.">
     <div className="space-y-5 text-sm">
       <label className="block font-semibold">관심 전공<select value={major} onChange={(e) => setMajor(e.target.value)} className="mt-2 block w-full rounded-xl border border-line bg-surface p-3"><option value="">전공을 골라요</option>{[...new Set(QFT_CONTENT.map((x) => x.major))].map((m) => <option key={m}>{m}</option>)}</select></label>
