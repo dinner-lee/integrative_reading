@@ -12,6 +12,7 @@ import { ThemeToggle } from "../ThemeToggle";
 import { Button, Card, Notice, Spinner } from "../ui";
 import { PresenceBar } from "./Presence";
 import { GroupRoom, LiveProviders } from "./LiveProviders";
+import { ExampleGuide } from "./ExampleGuide";
 import { StageShell } from "./StageShell";
 import type { Me } from "./types";
 
@@ -84,6 +85,7 @@ export function StudentWorkspace() {
           isOwnGroup: true,
         }}
       >
+        <ExampleGuide />
         <StageShell
           openStages={me.classroom.openStages}
           title={me.classroom.name}

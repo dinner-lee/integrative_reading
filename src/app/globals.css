@@ -727,3 +727,6 @@ h3 {
 .drop-over { transform: scale(1.02); box-shadow: 0 0 0 4px var(--accent); animation: none; }
 .drop-muted { opacity: .5; }
 @media (prefers-reduced-motion: reduce) { .drop-pulse { animation: none; outline-width: 3px; } }
+
+.example-spotlight { animation: drop-pulse 2s ease-in-out infinite; outline: 2px solid var(--accent); }
+@media (prefers-reduced-motion: reduce) { .example-spotlight { animation: none; outline-width: 3px; } }

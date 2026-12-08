@@ -156,3 +156,11 @@
 - 근거 지도: `facet-content.ts`의 교사용 미션 1·2 사전과 `FacetMap.tsx`, `/api/facets`, 분석 서버 `/facets`를 추가했다. Kiwi 형태소로 낱말을 비교하고 자료별 해당 문장 수와 강조 원문을 제공한다. 의미를 이해하거나 근거의 타당성을 보장하지 않는다.
 - 연구 데이터: 기존 DB와 내보내기 형식은 유지하고 `facet.view` 이벤트만 추가한다. 끄기는 `scaffold-config.ts`의 `facetMap`을 false로 바꾼다.
 - 배포: 웹과 분석 서버를 함께 배포해야 한다. 분석 서버가 꺼져 있거나 구버전이면 안내만 표시하며 학생의 다른 작업을 막지 않는다. 서버 재시작 및 실제 브라우저 연동은 이번에 수행하지 않았다.
+
+## UX (12/8)
+
+- 드래그 안내: `QftPanel.tsx`, `OrganizeStage.tsx`, `globals.css`에서 놓을 수 있는 칸에 안내와 테두리·배경 강조를 추가했다. 움직임 줄이기 설정에서는 고정 강조를 사용한다. 기존 이동과 버튼 경로는 유지하며 `scaffold-config.ts`의 `dropPulse`로 끌 수 있다.
+- 예시: `scaffold-examples.ts`, `ExampleGuide.tsx`, `StudentWorkspace.tsx`에 가상 자료로 만든 3개 주제의 8단계 읽기 전용 화면과 따라 해 보기 안내를 추가했다. 예시 자체는 API나 Liveblocks에 쓰지 않는다. `exampleGuide`를 false로 바꾸면 숨긴다. `scripts/check-examples.tsx`가 24개 화면의 제목과 가상 표시를 검사한다.
+- 연구 데이터: DB 스키마와 기존 내보내기 형식은 유지한다. 예시 열기와 단계 이동에 `example.open`, `example.step` 로그를 추가하므로 기존 활동량 집계에는 영향을 줄 수 있다.
+- Next 16 내장 문서상 개발 표시를 끄는 옵션은 `devIndicators: false`다. 실행 중 `next.config.ts`를 바꾸면 Next가 서버를 자동 재시작하므로 서버 재시작 금지 조건에 따라 이번에는 적용하지 않았다. 개발 배지가 남아 있을 수 있다.
+- 검증: TypeScript, lint 및 예시 서버 렌더 검사. 실행 중 브라우저의 실제 드래그와 모달은 별도 확인이 필요하다.
