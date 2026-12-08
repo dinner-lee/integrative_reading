@@ -176,6 +176,7 @@ export function OrganizeStage() {
                 clusters={clusters}
                 selectedIds={materials.filter((m) => status(m.id) === "selected").map((m) => m.id)}
                 canEdit={canEdit}
+                dragging={dnd.dragging}
                 over={dnd.over === s.id && !!dnd.dragging && !s.materialIds.includes(dnd.dragging)}
                 candidates={materials.filter((m) => visible(m.id) && !s.materialIds.includes(m.id))}
                 onPlace={(mid) => place(s.id, mid)}
@@ -202,6 +203,7 @@ function SectionCard({
   selectedIds,
   canEdit,
   over,
+  dragging,
   candidates,
   onPlace,
   onOpen,
@@ -215,6 +217,7 @@ function SectionCard({
   selectedIds: string[];
   canEdit: boolean;
   over: boolean;
+  dragging: string | null;
   candidates: Material[];
   onPlace: (materialId: string) => void;
   onOpen: (m: Material) => void;
@@ -352,7 +355,8 @@ function SectionCard({
         </PopMenu>
       </div>
 
-      <div className="px-5 pb-4 pt-3">
+      <div className={clsx("px-5 pb-4 pt-3 rounded-xl", SCAFFOLD_CONFIG.dropPulse && dragging && (s.materialIds.includes(dragging) ? "drop-muted" : `drop-pulse ${over ? "drop-over" : ""}`))}>
+        {SCAFFOLD_CONFIG.dropPulse && dragging && !s.materialIds.includes(dragging) ? <p className="mb-2 text-xs font-semibold text-accent">여기에 놓아요</p> : null}
         {SCAFFOLD_CONFIG.enabled ? (
           <label className="mb-3 block text-sm font-semibold">
             이 문단의 근거 묶음

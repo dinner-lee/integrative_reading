@@ -721,3 +721,9 @@ h3 {
     color: #f4f1e8;
   }
 }
+
+@keyframes drop-pulse { 50% { background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent); } }
+.drop-pulse { outline: 2px solid var(--accent); background: var(--accent-soft); animation: drop-pulse 2s ease-in-out infinite; }
+.drop-over { transform: scale(1.02); box-shadow: 0 0 0 4px var(--accent); animation: none; }
+.drop-muted { opacity: .5; }
+@media (prefers-reduced-motion: reduce) { .drop-pulse { animation: none; outline-width: 3px; } }
