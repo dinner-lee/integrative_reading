@@ -359,3 +359,33 @@ METHODS = {
     "tfidf_kmeans": run_tfidf_kmeans,
     "lda": run_lda,
 }
+
+
+def match_questions(questions: list[str], docs: list[Doc]) -> dict:
+    """질문과 원문 문장을 같은 TF-IDF 공간에서 비교한다."""
+    sentences = []
+    for doc in docs:
+        for number, sentence in enumerate(get_kiwi_sentences(doc.text), 1):
+            sentences.append((doc.id, number, sentence))
+    texts = questions + [s[2] for s in sentences]
+    tokens = [tokenize(text, PreprocessOptions(pos="content"))["tokens"] for text in texts]
+    scores = np.zeros((len(questions), len(sentences)))
+    if any(tokens) and sentences:
+        matrix = TfidfVectorizer(analyzer=_identity).fit_transform(tokens)
+        scores = cosine_similarity(matrix[:len(questions)], matrix[len(questions):])
+    results = []
+    for row in scores:
+        ranked = sorted(range(len(sentences)), key=lambda i: -row[i])
+        top = [{"materialId": sentences[i][0], "sentenceNumber": sentences[i][1], "sentence": sentences[i][2], "score": float(row[i])} for i in ranked[:3]]
+        best = {}
+        for i in ranked:
+            doc_id, number, sentence = sentences[i]
+            if doc_id not in best:
+                best[doc_id] = {"materialId": doc_id, "sentenceNumber": number, "sentence": sentence, "score": float(row[i])}
+        results.append({"top": top, "materials": best})
+    return {"results": results}
+
+
+def get_kiwi_sentences(text: str) -> list[str]:
+    from preprocess import get_kiwi
+    return [s.text for s in get_kiwi().split_into_sents(text) if s.text.strip()]

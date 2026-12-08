@@ -3,6 +3,8 @@
 import type { Editor } from "@tiptap/react";
 import { BookOpen, ChevronDown, ChevronRight, ListPlus, ListTree, PanelLeftClose, Quote, Target, TextQuote } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
+import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
+import { MissionQuestions } from "../ScaffoldGuide";
 import { track } from "@/lib/client/logger";
 import { citation, mediaLabel } from "@/lib/media";
 import { useToast } from "../../toast";
@@ -11,7 +13,7 @@ import { PlanSummary } from "../PlanSummary";
 import { mergeDecisions, mergeOutline, useSource } from "../Space";
 import type { Material } from "../types";
 
-type Tab = "outline" | "materials" | "plan";
+type Tab = "outline" | "materials" | "plan" | "guide";
 const ROLE = { intro: "처음", body: "가운데", conclusion: "끝" } as const;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -57,6 +59,7 @@ export function RefSidebar({
     { key: "outline", label: "개요", icon: ListTree, count: outline?.length ?? 0 },
     { key: "materials", label: "자료", icon: BookOpen, count: materials.length },
     { key: "plan", label: "계획", icon: Target },
+    ...(SCAFFOLD_CONFIG.enabled ? [{ key: "guide" as const, label: "가이드", icon: Target }] : []),
   ];
 
   const insertOutline = () =>
@@ -139,6 +142,8 @@ export function RefSidebar({
           </div>
         ) : null}
 
+        {tab === "guide" && SCAFFOLD_CONFIG.enabled ? <div className="px-2"><MissionQuestions /></div> : null}
+
         {tab === "plan" ? (
           <div className="px-2">
             <PlanSummary compact owner={owner} />
@@ -192,7 +197,7 @@ function MaterialItem({
 
   function quoteSelection() {
     const sel = window.getSelection();
-    const text = sel && bodyRef.current?.contains(sel.anchorNode) ? sel.toString().trim() : "";
+    const text = sel && bodyRef.current?.contains(sel.anchorNode) && bodyRef.current?.contains(sel.focusNode) ? sel.toString().trim() : "";
     if (!text) {
       toast({ message: "자료 내용에서 넣고 싶은 부분을 먼저 드래그해서 골라 주세요.", tone: "bad" });
       return;
@@ -210,12 +215,21 @@ function MaterialItem({
           {m.title}
         </button>
         {st ? <span className={clsx("shrink-0 text-[11px] font-medium", st.cls)}>{st.label}</span> : null}
-        {onInsert ? (
+        {onInsert && !SCAFFOLD_CONFIG.enabled ? (
           <button onClick={() => onInsert(`${esc(cite)} `, "citation", { materialId: m.id })} className="pressable shrink-0 rounded-full bg-paper-2 px-2.5 py-0.5 text-xs font-medium text-ink-2 opacity-0 hover:bg-paper-3 focus:opacity-100 group-hover:opacity-100" title="출처 표시를 글에 넣기">
             넣기
           </button>
         ) : null}
       </div>
+      {SCAFFOLD_CONFIG.enabled ? (
+        <div className="flex flex-wrap gap-1.5 px-3 pb-2">
+          <Button size="sm" variant="ghost" onClick={() => setOpen((v) => !v)} aria-expanded={open}>{open ? "원문 접기" : "원문 보기"}</Button>
+          {onInsert ? <>
+            <Button size="sm" onMouseDown={(e) => e.preventDefault()} onClick={() => { if (!open) setOpen(true); quoteSelection(); }}>고른 부분 인용</Button>
+            <Button size="sm" variant="ghost" onClick={() => onInsert(`${esc(cite)} `, "citation", { materialId: m.id })}>출처 넣기</Button>
+          </> : null}
+        </div>
+      ) : null}
       {open ? (
         <div className="space-y-2 px-3 pb-3">
           <p className="text-xs text-ink-3">
@@ -226,7 +240,7 @@ function MaterialItem({
           <div ref={bodyRef} className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl bg-paper-2/60 p-2.5 text-[13px] leading-relaxed text-ink-2">
             {m.content}
           </div>
-          {onInsert ? (
+          {onInsert && !SCAFFOLD_CONFIG.enabled ? (
             <div className="flex flex-wrap gap-1.5">
               <Button size="sm" onClick={quoteSelection} title="위 내용에서 고른 부분을 인용으로 넣어요">
                 <Quote size={13} /> 고른 부분 인용

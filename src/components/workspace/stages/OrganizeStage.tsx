@@ -6,6 +6,8 @@ import { ArrowDown, ArrowUp, Check, Ellipsis, GripVertical, MessageCircle, Plus,
 import { AnimatePresence, Reorder, motion } from "motion/react";
 import { nanoid } from "nanoid";
 import { useCallback, useMemo, useState } from "react";
+import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
+import { SCAFFOLD_CONTENT } from "@/lib/scaffold-content";
 import { track, trackDebounced } from "@/lib/client/logger";
 import { useDialog } from "../../dialogs";
 import { springs } from "../../motion";
@@ -14,7 +16,7 @@ import { Button, Collapse, Empty, SectionTitle, Segmented, Spinner, Textarea, cl
 import { useRoomCtx } from "../context";
 import { Discussion } from "../Discussion";
 import { DraggableItem, dropClass, useDragToDrop } from "../dnd";
-import { mergeClusters, mergeDecisions, useScopedMaterials, useSource } from "../Space";
+import { mergeClusters, mergeDecisions, useScopedMaterials, useSource, type ClusterImm } from "../Space";
 import { MaterialDetail } from "../MaterialDetail";
 import { PlanSummary } from "../PlanSummary";
 import { FocusDots } from "../Presence";
@@ -118,6 +120,11 @@ export function OrganizeStage() {
                       <span className="h-2.5 w-2.5 rounded-full" style={{ background: clusterColor(i) }} />
                       {c.name || `이름 없는 묶음 ${i + 1}`}
                     </p>
+                    {SCAFFOLD_CONFIG.enabled && c.keywords?.length ? (
+                      <div className="mb-2 flex flex-wrap gap-1" aria-label="저장된 대표 낱말">
+                        {c.keywords.map((word, j) => <span key={`${word}-${j}`} className="rounded-full bg-paper-2 px-2 py-1 text-xs text-ink-2">{word}</span>)}
+                      </div>
+                    ) : null}
                     <ul className="space-y-1">
                       {ids.map((id) => {
                         const m = byId.get(id);
@@ -165,6 +172,7 @@ export function OrganizeStage() {
                 index={i}
                 total={outline.length}
                 byId={byId}
+                clusters={clusters}
                 canEdit={canEdit}
                 over={dnd.over === s.id && !!dnd.dragging && !s.materialIds.includes(dnd.dragging)}
                 candidates={materials.filter((m) => visible(m.id) && !s.materialIds.includes(m.id))}
@@ -181,13 +189,14 @@ export function OrganizeStage() {
   );
 }
 
-type SectionView = { id: string; title: string; role: Role; point: string; materialIds: readonly string[] };
+type SectionView = { id: string; title: string; role: Role; point: string; evidenceClusterId?: string; materialIds: readonly string[] };
 
 function SectionCard({
   section: s,
   index,
   total,
   byId,
+  clusters,
   canEdit,
   over,
   candidates,
@@ -199,6 +208,7 @@ function SectionCard({
   index: number;
   total: number;
   byId: Map<string, Material>;
+  clusters: ClusterImm[];
   canEdit: boolean;
   over: boolean;
   candidates: Material[];
@@ -213,6 +223,14 @@ function SectionCard({
     storage.get("outline").find((x) => x.get("id") === s.id)?.set(field, value as never);
     trackDebounced(`outline.${field}.${s.id}`, "outline.edit", { sectionId: s.id, field, value }, { stage: "organize" });
   }, [s.id]);
+
+  const selectEvidence = useMutation(({ storage }, clusterId: string) => {
+    if (!canEdit || (clusterId && !clusters.some((c) => c.id === clusterId))) return;
+    const section = storage.get("outline").find((x) => x.get("id") === s.id);
+    if (!section) return;
+    section.set("evidenceClusterId", clusterId);
+    track("outline.evidence_cluster", { sectionId: s.id, clusterId: clusterId || null }, { stage: "organize" });
+  }, [s.id, canEdit, clusters]);
 
   const unplace = useMutation(({ storage }, materialId: string) => {
     const ids = storage.get("outline").find((x) => x.get("id") === s.id)?.get("materialIds");
@@ -285,13 +303,15 @@ function SectionCard({
             />
             <FocusDots stage="organize" focus={s.id} />
           </div>
+          {SCAFFOLD_CONFIG.enabled ? <label htmlFor={`point-${s.id}`} className="mt-2 block text-xs font-semibold text-ink-3">{SCAFFOLD_CONTENT.pointLabel}</label> : null}
           <Textarea
+            id={`point-${s.id}`}
             rows={1}
             value={s.point}
             onChange={(e) => update("point", e.target.value)}
             disabled={!canEdit}
             maxLength={800}
-            placeholder={s.role === "intro" ? "화제를 어떻게 소개하고 독자의 관심을 끌까요?" : s.role === "conclusion" ? "무엇을 정리하고 강조할까요?" : "이 부분에서 전할 중심 내용"}
+            placeholder={SCAFFOLD_CONFIG.enabled ? SCAFFOLD_CONTENT.pointExamples[s.role] : s.role === "intro" ? "화제를 어떻게 소개하고 독자의 관심을 끌까요?" : s.role === "conclusion" ? "무엇을 정리하고 강조할까요?" : "이 부분에서 전할 중심 내용"}
             className="mt-1 !bg-transparent !px-0 py-1 text-sm text-ink-2 !shadow-none focus:!shadow-none"
           />
         </div>
@@ -329,6 +349,17 @@ function SectionCard({
       </div>
 
       <div className="px-5 pb-4 pt-3">
+        {SCAFFOLD_CONFIG.enabled ? (
+          <label className="mb-3 block text-sm font-semibold">
+            이 문단의 근거 묶음
+            <select value={s.evidenceClusterId ?? ""} disabled={!canEdit} onChange={(e) => selectEvidence(e.target.value)} className="mt-1 block w-full rounded-xl border border-line bg-surface p-2 text-sm font-normal text-ink">
+              <option value="">선택하지 않음</option>
+              {s.evidenceClusterId && !clusters.some((c) => c.id === s.evidenceClusterId) ? <option value={s.evidenceClusterId} disabled>이전 묶음 (현재 목록에 없음)</option> : null}
+              {clusters.map((c, i) => <option key={c.id} value={c.id}>{c.name || `이름 없는 묶음 ${i + 1}`}</option>)}
+            </select>
+            <span className="mt-1 block text-xs font-normal text-ink-3">묶음만 연결해요. 문장이나 자료를 자동으로 넣지 않아요.</span>
+          </label>
+        ) : null}
         <AnimatePresence initial={false}>
           {order.length ? (
             <Reorder.Group as="ol" axis="y" values={order} onReorder={setLocalOrder} className="space-y-1.5">

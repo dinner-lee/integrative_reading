@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ApiError, handle, requireOwnClassroom } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { normalizeJoinName, STUDENT_ID_MESSAGE } from "@/lib/join-name";
+import { requireStudentId } from "@/lib/scaffold-config";
 import { logEvent } from "@/lib/log";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -36,8 +38,10 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
   const parsed = Body.safeParse(await req.json());
   if (!parsed.success) throw new ApiError(400, parsed.error.issues[0]?.message ?? "학생 목록을 확인해 주세요.");
 
+  const normalized = parsed.data.rows.map((r) => ({ ...r, name: normalizeJoinName(r.name, requireStudentId) }));
+  if (normalized.some((r) => !r.name)) throw new ApiError(400, requireStudentId ? STUDENT_ID_MESSAGE : "이름을 1~20자로 적어 주세요.");
   // 같은 이름이 여러 번 있으면 마지막 줄을 따른다
-  const rows = [...new Map(parsed.data.rows.map((r) => [r.name, r])).values()];
+  const rows = [...new Map(normalized.map((r) => [r.name!, { ...r, name: r.name! }])).values()];
 
   const result = await db.$transaction(async (tx) => {
     const groups = await tx.group.findMany({ where: { classroomId: id }, orderBy: { order: "asc" } });

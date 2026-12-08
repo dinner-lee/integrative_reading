@@ -1,0 +1,123 @@
+# 프로토타입 A 변경기록
+
+작업 브랜치: `proto/scaffold-a`. `repo/` 안에서만 구현했다. main 수정, push, 배포, 원격 데이터 조회·변경은 하지 않았다. 기존 node_modules를 사용했으며 패키지를 설치하거나 의존성을 추가하지 않았다.
+
+## 구현한 항목
+
+1. 조직하기: 기존 `point` 입력에 「이 문단에서 전할 핵심」 라벨과 처음/가운데/끝 역할별 placeholder를 추가했다. 기존 입력값과 개요 초기값은 유지했다.
+2. 표현하기: 참고 사이드바의 개요·자료·계획 옆에 가이드 탭을 추가했다. 미션별 질문은 기본 접힘이며 필요할 때 펼친다. 문장 자동 생성이나 빈칸 채우기는 없다.
+3. 단계 상단: 모든 단계에 세 미션 안내 한 줄, 단계별 안내와 접을 수 있는 자세히 보기를 추가했다. 시범 영상은 설정에 placeholder URL만 두고 화면에는 준비 중으로 표시한다.
+4. 표현하기 자료: 접힌 자료에도 원문 보기·고른 부분 인용·출처 넣기 버튼을 표시한다. 편집 권한이 없는 문서에는 삽입 버튼이 없다. 원문을 펼쳐 선택한 범위의 양 끝이 해당 자료 안에 있을 때만 인용하며, 선택하지 않으면 기존 토스트 안내를 쓴다. 기존 HTML escaping 및 삽입 로그를 유지한다.
+5. 계획하기: 14개 전공별 질문 3개씩, 총 42개 추천을 원문 그대로 제공한다. 버튼을 누르면 기존 화제 입력 경로에 채우며 학생이 다시 고칠 수 있다. 전공 선택은 화면 상태로만 유지하며 화제를 자동 변경하지 않는다. 적용 버튼 위에 현재 화제가 바뀐다고 안내한다.
+6. 표현하기: 현재 문서의 본문을 구독해 공백 포함 전체 글자 수와 권장 600~800자/최소 450자, 진행 막대와 분량 상태를 표시한다. 800자를 넘으면 막대는 100%에 두고 초과 상태·실제 수치는 유지한다. 문단 사이 줄바꿈은 한 글자로 포함하고 별도 문서 제목·댓글·UI는 제외한다. 본문 안에 넣은 소제목·출처는 본문이므로 포함한다. 로컬·원격 Tiptap update를 구독하며 문서 전환 시 구독을 해제/재설정한다.
+   - 완성 글 예시는 학교 내 스마트폰 사용 제한을 소재로 직접 작성했다. 3문단, 14문장, 공백과 문단 사이 줄바꿈 포함 667자이다.
+   - 각 문장에 역할 색을 적용하고 근거 문장에는 가상 출처와 근거 표시를 붙였다. 실제 출처가 아닌 학습용 창작임을 명시했다. 기존 모달에서 읽기만 가능하며 학생 글로 넣는 버튼은 없다.
+7. 분석→조직하기: 기존 `useSource('generate')`/`mergeClusters`를 재사용하여 저장된 대표 낱말 칩을 보여 준다. 개요의 새 선택 필드 `evidenceClusterId?: string` 하나로 근거 묶음을 연결한다. 개인 분석→모둠 조직의 묶음 ID는 기존 병합 함수의 학생 ID 접두사를 그대로 사용한다. 필드가 없는 예전 개요는 미선택으로 표시한다. 묶음이 삭제되거나 재분석·활동 방식 변경으로 ID가 사라지면 「이전 묶음」 표시를 남기고 자동 삭제하거나 다른 묶음으로 연결하지 않는다. 읽기 전용에서는 선택을 바꾸지 못한다. 자료 배치나 문장은 자동으로 만들지 않는다.
+
+## 바뀐 파일
+
+| 파일 | 변경 내용 |
+| --- | --- |
+| `src/lib/scaffold-config.ts` | 전체 기능 플래그와 시범 영상 placeholder 설정 |
+| `src/lib/scaffold-content.ts` | 고정 원문, 역할별 예시·단계 안내, 문장별 예시 글, 분량 계산 |
+| `src/components/workspace/ScaffoldGuide.tsx` | 공통 단계 안내와 접히는 미션 질문 |
+| `src/components/workspace/StageShell.tsx` | 공통 안내 배치 |
+| `src/components/workspace/stages/PlanStage.tsx` | 전공·질문 열람과 기존 화제 입력 연결 |
+| `src/components/workspace/stages/OrganizeStage.tsx` | 핵심 라벨·예시, 대표 낱말 칩, 근거 묶음 선택 |
+| `src/components/workspace/Space.tsx` | 읽기 전용 개요 타입에 optional 필드 반영 |
+| `liveblocks.config.ts` | 개요 타입에 optional `evidenceClusterId` 추가 |
+| `src/components/workspace/stages/WriteStage.tsx` | 분량 안내/예시 모달 연결 |
+| `src/components/workspace/write/ScaffoldProgress.tsx` | 현재 편집기 구독, 전체 분량 UI와 읽기 전용 예시 모달 |
+| `src/components/workspace/write/RefSidebar.tsx` | 가이드 탭, 항상 보이는 원문·인용·출처 버튼 |
+| `.env.local.example.proto` | 실제 비밀값 없는 로컬 실행 예시 |
+| `.gitignore` | 위 예시 파일만 Git에 포함하도록 예외 추가 |
+| `scripts/check-scaffold.tsx` | 고정 원문/예시/분량 경계/안내 SSR 자체 검사 |
+| `package.json` | `test:scaffold` 스크립트 추가 (의존성 변경 없음) |
+| `프로토A_변경기록.md` | 본 문서 |
+
+## 연구 데이터 영향
+
+- 기존 DB 스키마, `log.ts`, 클라이언트 logger, 기존 이벤트 payload, CSV 열과 JSON 내보내기 코드는 변경하지 않았다. 기존 `draft.snapshot.chars`는 계속 **공백 제외**이다. 새 화면의 공백 포함 수치와 직접 비교하지 않는다.
+- 추천 적용은 기존 `plan.edit {field:'topic',value}`를 그대로 사용한다. 기존 point 수정은 기존 `outline.edit`이다. 추천 전공을 실제 학생 전공 프로필로 저장하지 않는다.
+- **추가 이벤트:** `outline.evidence_cluster`, stage=`organize`, payload=`{sectionId,clusterId}`. 해제 시 로그 clusterId는 null이며 Storage에는 빈 문자열을 저장한다. 개인 공간의 `space/spaceOwner`는 기존 logger가 붙인다. 기존 `outline.edit`/`outline.place`의 뜻을 바꾸지 않았다.
+- 기존 `write.sidebar_tab`에 `tab:'guide'` 값이 추가된다. 외부 스크립트가 탭 값을 열거한다면 이 값을 허용해야 한다. 그 외 가이드 펼침·예시 열람·글자 수 갱신에는 새 로그를 달지 않았다.
+- 새 근거 선택 이벤트와 가이드 탭 클릭도 기존 활동 집계에서 action으로 집계될 수 있다. 이전 수업과 활동 건수를 비교할 때 기능 도입 여부를 구분해야 한다. 집계 로직 자체는 유지했다.
+- Storage에는 `outline[].evidenceClusterId`만 선택적으로 추가된다. 기존 필드는 바꾸지 않았고 예전 방의 마이그레이션은 필요 없다. 보드 JSON은 기존 raw Storage 내보내기 특성상 선택한 칸의 새 키를 포함할 수 있다. 최상위 내보내기 구조와 기존 키는 동일하다.
+- 안내 버전은 이 로컬 커밋의 `scaffold-content.ts`로 보존한다. 새 수업별 설정·내용 버전 로그는 만들지 않았다. 연구용으로 내보낸 자료와 함께 사용한 코드 커밋을 보관해야 한다.
+
+## 켜고 끄는 법
+
+`src/lib/scaffold-config.ts`의 `SCAFFOLD_CONFIG.enabled`를 `false`로 바꾸면 새 안내·가이드 탭·추천·라벨/예시·칩·묶음 선택·버튼 노출 변경·분량/예시 UI 전체가 기존 화면으로 돌아간다. 이미 저장된 개요·화제·본문·새 선택 필드는 지우지 않는다. 정적 설정이므로 실행 중인 Next가 다시 컴파일되거나 재시작되어야 반영된다.
+
+영상이 준비되면 같은 설정의 `demoVideoUrl`을 실제 주소로 바꾸고 `demoVideoReady`를 `true`로 바꾼다. 그 전에는 placeholder 주소로 이동하지 않는다. 질문과 추천·예시 원고는 `src/lib/scaffold-content.ts` 한 곳에서 관리한다.
+
+## 로컬 실행 순서
+
+아래 명령은 모두 `repo/`에서 실행한다. 이 환경에서는 실행 서버 연결까지 검증하지 못했다. 원격 DB나 운영 Liveblocks 키를 사용하지 않는다.
+
+1. 예시를 확인하고 `.env.local`이 없을 때만 복사한다. 기존 파일이 있다면 덮어쓰지 말고 필요한 로컬 항목만 병합한다.
+
+   ```sh
+   test -e .env.local || cp .env.local.example.proto .env.local
+   ```
+
+2. Docker가 설치·실행된 컴퓨터에서 PostgreSQL을 켠다. 이미 만든 컨테이너가 있으면 새로 만들지 말고 `docker start ir-proto-a-postgres`로 켠다. 로컬 전용 포트와 볼륨을 사용한다.
+
+   ```sh
+   docker run --name ir-proto-a-postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=ir -p 127.0.0.1:5432:5432 -v ir-proto-a-pgdata:/var/lib/postgresql/data -d postgres:16
+   docker exec ir-proto-a-postgres pg_isready -U postgres -d ir
+   ```
+
+3. 위 DB가 준비된 뒤 Prisma를 생성하고 스키마를 반영한다. 이 저장소에는 기존 migration 이력이 없으므로 기존 프로젝트의 `db:push`를 사용한다. Prisma CLI는 `.env.local`을 자동으로 읽지 않으므로 이 명령에는 더미 로컬 연결값을 명시한다. 이번 변경에는 DB 스키마 변경이 없다.
+
+   ```sh
+   npx --no-install prisma generate
+   DATABASE_URL=postgresql://postgres:postgres@localhost:5432/ir DIRECT_URL=postgresql://postgres:postgres@localhost:5432/ir npm run db:push
+   ```
+
+   별도 마이그레이션 이력이 필요한 로컬 연구 환경에서는 위 `db:push` 대신 같은 로컬 URL을 지정해 `npx --no-install prisma migrate dev --name init`을 실행한다. 이 경우 생성되는 초기 migration은 본 프로토타입 커밋에는 포함되지 않은 별도 로컬 파일이다.
+
+4. 별도 터미널에서 Liveblocks 개발 서버를 켠다. 설치된 CLI 문서상 Bun이 필요하다. 서버·브라우저 양쪽 base URL과 `sk_localdev`는 예시 파일에 이미 있다.
+
+   ```sh
+   npm run dev:liveblocks
+   ```
+
+5. 다른 터미널에서 Next를 시작한다.
+
+   ```sh
+   npm run dev -- --hostname 127.0.0.1
+   ```
+
+   `http://127.0.0.1:3000/teacher/login`에서 로컬 교사 계정을 만들고 수업·모둠·학생 및 단계를 설정한다. 가입 코드는 예시의 `proto-a-local-demo`이다. 학생은 해당 로컬 수업의 초대 링크로 접속한다.
+
+6. 실제 자료 분석까지 하려면 기존 README의 `analysis/` Python 환경을 별도 준비하고 `ANALYSIS_SECRET`을 예시와 일치시켜 분석 서버를 8000번에서 실행한다. Python 의존성 설치나 분석 서버 변경은 이번에 하지 않았다. 분석 서버가 없으면 신규 분석·전처리를 검증할 수 없다.
+
+## 검증 결과와 확인하지 못한 것
+
+- `npx --no-install tsc --noEmit`: 통과.
+- `npm run lint`: 통과.
+- `npm run test:scaffold`: 통과. 전공 14×3개·원문 문자열 일치(부모 폴더의 원고가 있을 때), 미션 원문 일치, 3문단·667자·14문장과 가상 근거 메타데이터, 분량 경계 449/450/599/600/800/801자, 공백·줄바꿈 포함, 막대 상한, 여섯 단계 안내 SSR·기본 접힘·영상 placeholder 비활성·플래그 OFF를 검사한다. 별도 checkout에서도 원고 파일이 없으면 해당 원문 대조만 생략하고 나머지는 검사한다.
+- 기존 로그·CSV/JSON 내보내기·편집기 스냅숏 소스가 바뀌지 않은 것을 Git diff로 확인했다. 실제 연구 로그와 다운로드 결과의 서버 검증은 하지 못했다.
+- Next 로컬 시작 시도: `listen EPERM 127.0.0.1:3100`으로 실패. 현재 실행 환경에서 포트 열기를 허용하지 않는다. `tsx` CLI도 IPC 소켓을 열다가 같은 제한으로 실패하여 검사 스크립트는 소켓이 필요 없는 `node --import tsx`로 실행한다.
+- 현재 환경에는 Docker, psql이 없어 PostgreSQL·Prisma DB 반영을 실행하지 못했다. Liveblocks와 분석 서버도 실행하지 않았다. node_modules는 이미 있어 네트워크 설치는 하지 않았다.
+- 실제 브라우저 렌더, 모바일·키보드·모달 초점, 인용 선택 조작, 개인/모둠/둘 다 문서 전환, 동시 편집의 원격 글자 수 반영, 구버전 방 연결·묶음 선택 영속화는 연결 가능한 로컬 환경에서 추가 확인이 필요하다. SSR 자체 검사는 이 검증을 대신하지 않는다.
+- main 수정·push·배포는 하지 않았다.
+
+## 입장 방식 변경
+
+- `src/lib/join-name.ts`, `src/app/api/join/route.ts`, `src/components/JoinForm.tsx`: 학번 5자리와 한글/영문 이름 2~10자를 검사하고 공백을 제거한다. 서버에서도 검사한다.
+- `src/app/api/teacher/classrooms/[id]/students/route.ts`, `src/components/teacher/BulkImport.tsx`: 학생 명단의 형식을 안내하고 등록할 때 같은 규칙으로 검사·정규화한다.
+- `src/lib/scaffold-config.ts`: `requireStudentId`를 `false`로 바꾸면 기존 이름 입장 및 명단 등록 방식으로 돌아간다. 정적 설정이므로 다시 빌드하거나 재시작해야 반영된다.
+- `scripts/check-join.ts`: 서버가 사용하는 이름 검증 함수의 정상·오류·기존 방식 확인.
+- 연구 데이터: DB 스키마, 로그 및 내보내기 형식은 변경하지 않았다. 새로 입력하는 학생 이름 문자열에 학번이 포함된다. 기존 이름을 일괄 변경하지 않는다.
+- 명단 등록 여부는 기존 `teacher.students_bulk` 이벤트를 이용한다. 등록 기록이 있는 반에서는 기존 학생 이름과 일치할 때 입장할 수 있다. 기존 로그에는 등록한 학생별 명단이 없어 등록 전에 자유 입장한 학생과 사전 등록 학생을 구분할 수 없고, 로그 기록이 실패하거나 삭제된 반은 등록 여부를 판별할 수 없다. 이 경우 엄격한 명단 제한을 보장하지 못한다.
+- 검증: `npx tsc --noEmit`, `npm run lint`, `node --import tsx scripts/check-join.ts` 통과. 실제 DB 연결 및 브라우저 입장 확인은 하지 않았다.
+
+## 질문↔자료 매칭
+
+- `analysis/main.py`, `analysis/mining.py`, `analysis/test_match.py`: 질문과 자료 문장을 Kiwi와 TF-IDF로 비교하는 `/match` 및 단위 검사 추가. 분석 서버에도 이 버전을 새로 배포해야 한다.
+- `src/app/api/match/route.ts`, `src/components/workspace/analysis/QuestionMatch.tsx`, `src/components/workspace/stages/AnalyzeStage.tsx`, `src/components/workspace/MaterialDetail.tsx`: 자료 범위를 확인하고 질문별 자료의 가까운 문장을 표시하며 원문을 강조한다. `PlanStage.tsx`는 개인 계획에서도 질문을 입력할 수 있게 한다.
+- 연구 데이터: DB 스키마와 기존 내보내기 형식은 변경하지 않는다. `match.view`, `match.open_sentence` 이벤트를 추가하며 기존 원문 열람 이벤트도 유지한다. 매칭 결과는 DB에 저장하지 않는다.
+- 끄기: `src/lib/scaffold-config.ts`의 `questionMatch`를 `false`로 바꾸고 다시 빌드한다.
+- 검증: `npx tsc --noEmit`, `npm run lint`, `npm run test:scaffold`, Python 문법 검사 통과. 분석 서버 의존성(kiwipiepy 등)이 이 작업 환경에 없어 기존·신규 Python 테스트 및 실제 브라우저 연동은 실행하지 못했다. 서버는 시작하거나 종료하지 않았다.

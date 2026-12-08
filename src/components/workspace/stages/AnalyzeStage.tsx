@@ -17,6 +17,8 @@ import { Canvas, LAYOUT_GAP as G, NARROW, ToolPalette, WindowFrame, extentOf, us
 import { useRoomCtx } from "../context";
 import { FALLBACK_METHODS, FALLBACK_STOPWORDS } from "@/lib/analysis-fallback";
 import { primeRunCache, useAnalysisDefaults, useRun, useRuns } from "../hooks";
+import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
+import { QuestionMatch } from "../analysis/QuestionMatch";
 import { MaterialDetail } from "../MaterialDetail";
 import { ClusterBoard } from "./GenerateStage";
 import { useScopedMaterials } from "../Space";
@@ -25,10 +27,11 @@ import type { Material, RunFull } from "../types";
 export { describeParams };
 
 /* 작업대의 창(도구) */
-type Tool = "table" | "prep" | "stopwords" | "method" | "summary" | "matrix" | "terms" | "similarity" | "kchoice" | "clusters" | "map" | "labels" | "topicDist" | "topicMap" | "history" | "board";
+type Tool = "questionMatch" | "table" | "prep" | "stopwords" | "method" | "summary" | "matrix" | "terms" | "similarity" | "kchoice" | "clusters" | "map" | "labels" | "topicDist" | "topicMap" | "history" | "board";
 type Preset = "prep" | "method" | "result" | "compare" | "name";
 
 const TOOLS: Record<Tool, { label: string; icon: LucideIcon }> = {
+  questionMatch: { label: "내 질문", icon: Grid3x3 },
   table: { label: "자료 표", icon: Table2 },
   prep: { label: "형태소·전처리", icon: Type },
   stopwords: { label: "불용어", icon: Ban },
@@ -48,7 +51,7 @@ const TOOLS: Record<Tool, { label: string; icon: LucideIcon }> = {
 };
 
 const GROUPS: { step: number; label: string; tools: Tool[] }[] = [
-  { step: 1, label: "준비", tools: ["table", "stopwords", "prep"] },
+  { step: 1, label: "준비", tools: ["table", "stopwords", "prep", "questionMatch"] },
   { step: 2, label: "묶기", tools: ["method"] },
   { step: 3, label: "결과", tools: ["summary", "matrix", "terms", "similarity", "kchoice", "clusters", "map", "labels", "topicDist", "topicMap"] },
   { step: 4, label: "비교", tools: ["history"] },
@@ -83,6 +86,7 @@ function presetFor(name: Preset, W: number, H: number): Layout<Tool> {
     wins.prep = { x: G * 2 + c1, y: G, w: c2, h: h - G * 2 };
     wins.stopwords = { x: G * 3 + c1 + c2, y: G, w: c3, h: h - G * 2 };
     order = ["stopwords", "prep", "table"];
+    if (SCAFFOLD_CONFIG.questionMatch) { wins.questionMatch = { x: G, y: h + G, w: Math.max(400, w - G * 2), h: 300 }; order.push("questionMatch"); }
   } else if (name === "method") {
     const lw = Math.round((w - G * 3) * 0.42);
     const rw = w - G * 3 - lw;
@@ -198,6 +202,7 @@ export function AnalyzeStage() {
     return (
       <div className="mx-auto max-w-3xl">
         <SectionTitle title="자료 분석하기" />
+        {SCAFFOLD_CONFIG.questionMatch ? <div className="mb-6 rounded-xl border border-line p-4"><h3 className="mb-3 font-semibold">내 질문</h3><QuestionMatch materials={materials} /></div> : null}
         <Empty title="자료가 2개 이상 있어야 분석할 수 있어요">
           {scopedTo ? "개별 활동이라 각자 모은 자료로 분석해요. " : ""}자료 모으기 단계에서 자료를 더 등록해 주세요. 4개 이상이면 결과가 더 안정적이에요.
         </Empty>
@@ -436,6 +441,7 @@ function AnalyzeWorkbench({
   const resultBody = (render: (r: RunFull) => React.ReactNode) => (run ? render(run) : <NoRun loading={!!runs.length} canEdit={canEdit} />);
 
   const content: Record<Tool, { node: React.ReactNode; body?: string }> = {
+    questionMatch: { node: <QuestionMatch materials={materials} /> },
     table: { node: <MaterialTable materials={materials} cond={cond} setCond={setCond} canEdit={canEdit} run={run} onOpen={onOpenMaterial} {...sel} />, body: "p-3" },
     prep: { node: <PreprocessWindow cond={cond} setCond={setCond} materials={materials} canEdit={canEdit} {...sel} /> },
     stopwords: {
@@ -559,7 +565,7 @@ function AnalyzeWorkbench({
         />
         <div className="flex min-h-0 flex-1">
           <ToolPalette
-            groups={GROUPS.map((g) => ({ ...g, tools: g.tools.filter((k) => lda || !LDA_ONLY.includes(k)).map((k) => ({ key: k, ...TOOLS[k], label: titleOf(k) })) }))}
+            groups={GROUPS.map((g) => ({ ...g, tools: g.tools.filter((k) => (SCAFFOLD_CONFIG.questionMatch || k !== "questionMatch") && (lda || !LDA_ONLY.includes(k))).map((k) => ({ key: k, ...TOOLS[k], label: titleOf(k) })) }))}
             openTools={openSet}
             topTool={top}
             onPick={(t) => openTool(t, "palette")}
@@ -572,7 +578,7 @@ function AnalyzeWorkbench({
             {(Object.keys(TOOLS) as Tool[]).map((t) => {
               const win = layout?.wins[t];
               const i = layout ? layout.order.indexOf(t) : -1;
-              if (!layout || !win || i < 0) return null;
+              if (!layout || !win || i < 0 || (!SCAFFOLD_CONFIG.questionMatch && t === "questionMatch")) return null;
               const isTop = t === top;
               const maximized = narrow || layout.max === t || (!!layout.max && isTop);
               return (

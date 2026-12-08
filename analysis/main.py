@@ -13,7 +13,7 @@ import tempfile
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from mining import METHODS, Doc, MiningOptions
+from mining import METHODS, Doc, MiningOptions, match_questions
 from preprocess import DEFAULT_STOPWORDS, POS_PRESETS, PreprocessOptions, tokenize
 
 app = FastAPI(title="integrative-writing-lab analysis")
@@ -63,6 +63,11 @@ class AnalyzeIn(BaseModel):
     mining: MiningIn = MiningIn()
 
 
+class MatchIn(BaseModel):
+    questions: list[str] = Field(max_length=100)
+    docs: list[DocIn] = Field(max_length=200)
+
+
 class PreviewIn(BaseModel):
     text: str
     preprocess: PreprocessIn = PreprocessIn()
@@ -101,6 +106,11 @@ def analyze(body: AnalyzeIn):
         return fn(docs, body.preprocess.to_options(), opts)
     except (ValueError, RuntimeError) as e:
         raise HTTPException(422, str(e))
+
+
+@app.post("/match", dependencies=[Depends(check_secret)])
+def match(body: MatchIn):
+    return match_questions(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs])
 
 
 @app.post("/extract", dependencies=[Depends(check_secret)])

@@ -2,6 +2,9 @@
 
 import { LiveObject } from "@liveblocks/client";
 import { useMutation, useStorage } from "@liveblocks/react/suspense";
+import { useState } from "react";
+import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
+import { SCAFFOLD_CONTENT } from "@/lib/scaffold-content";
 import { trackDebounced } from "@/lib/client/logger";
 import { colorFor } from "@/lib/rooms";
 import { Field, Input, Section, SectionTitle, Textarea, clsx } from "../../ui";
@@ -35,6 +38,7 @@ function LimitHint({ value, max, children }: { value: string; max: number; child
  * 모둠: 모둠 계획 한 장 + 모둠원 각자의 생각. 개별: 개인 공간에서 내 글의 계획 한 장(모둠원의 계획은 위 막대에서 골라 봄).
  */
 export function PlanStage() {
+  const [major, setMajor] = useState("");
   const { canEdit, viewer, members, space } = useRoomCtx();
   const personal = space.kind === "personal" ? space.owner : null;
   const plan = useStorage((root) => root.plan);
@@ -61,13 +65,30 @@ export function PlanStage() {
   );
 
   const mine = memberPlans?.[myKey];
-  const isMember = viewer.role === "student" && canEdit && !personal;
+  const isMember = viewer.role === "student" && canEdit;
 
   return (
     <div className="mx-auto max-w-5xl">
       <SectionTitle title="계획하기" desc="무엇에 대해, 누구에게, 왜 쓰는지 정해요." />
 
       <div className="space-y-5">
+        {SCAFFOLD_CONFIG.enabled ? (
+          <Section panel title="전공별 추천 주제" desc={SCAFFOLD_CONTENT.theme}>
+            <label className="block text-sm font-semibold">
+              관심 전공
+              <select value={major} onChange={(e) => setMajor(e.target.value)} className="mt-2 block w-full rounded-xl border border-line bg-surface p-3 text-ink">
+                <option value="">전공을 골라 질문 3개 보기</option>
+                {SCAFFOLD_CONTENT.topics.map((t) => <option key={t.major} value={t.major}>{t.major}</option>)}
+              </select>
+            </label>
+            <p className="mt-2 text-xs text-ink-3">질문을 누르면 현재 화제가 바뀌어요. 화제 칸에서 자유롭게 고치거나 직접 입력해도 돼요.</p>
+            <ul className="mt-3 space-y-2">
+              {SCAFFOLD_CONTENT.topics.find((t) => t.major === major)?.questions.map((q) => (
+                <li key={q}><button type="button" disabled={!canEdit} onClick={() => setPlan("topic", q)} className="pressable w-full rounded-xl bg-paper-2 p-3 text-left text-sm hover:bg-paper-3 disabled:cursor-not-allowed">{q}</button></li>
+              ))}
+            </ul>
+          </Section>
+        ) : null}
         <Section
           panel
           title={personal ? (personal.id === viewer.id ? "나의 글" : `${personal.name}의 글`) : "우리 모둠의 글"}
