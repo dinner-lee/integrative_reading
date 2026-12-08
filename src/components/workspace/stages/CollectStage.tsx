@@ -140,6 +140,7 @@ export function CollectStage() {
         {editing !== null ? (
           <MaterialForm
             material={editing === "new" ? undefined : editing}
+            existing={materials ?? []}
             onCancel={() => setEditing(null)}
             onSaved={() => {
               setEditing(null);
