@@ -3,6 +3,8 @@
 import { ArrowUpRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { normalizeJoinName, STUDENT_ID_MESSAGE } from "@/lib/join-name";
+import { requireStudentId } from "@/lib/scaffold-config";
 import { api } from "@/lib/client/api";
 import { Button, FloatField, Input, Notice } from "./ui";
 
@@ -21,6 +23,10 @@ export function JoinForm({ initialCode, inline }: { initialCode?: string; inline
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (!normalizeJoinName(name, requireStudentId)) {
+      setError(requireStudentId ? STUDENT_ID_MESSAGE : "이름을 1~20자로 적어 주세요.");
+      return;
+    }
     setLoading(true);
     try {
       await api("/api/join", { method: "POST", json: { code, name } });
@@ -45,7 +51,7 @@ export function JoinForm({ initialCode, inline }: { initialCode?: string; inline
     />
   );
   const nameInput = (
-    <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={inline ? "이름" : "예: 김하늘"} aria-label="이름" autoComplete="name" maxLength={20} required />
+    <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={requireStudentId ? "학번+이름 (예: 20610홍길동)" : inline ? "이름" : "예: 김하늘"} aria-label={requireStudentId ? "학번+이름" : "이름"} autoComplete="name" required />
   );
 
   if (inline) {
@@ -78,7 +84,7 @@ export function JoinForm({ initialCode, inline }: { initialCode?: string; inline
           required
         />
       )}
-      <FloatField label="이름" hint="처음 들어올 때 쓴 이름을 똑같이 쓰면 이어서 할 수 있어요." inputClassName="login-field" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={20} required />
+      <FloatField label={requireStudentId ? "학번+이름 (예: 20610홍길동)" : "이름"} hint="처음 들어올 때 쓴 이름을 똑같이 쓰면 이어서 할 수 있어요." inputClassName="login-field" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required />
       {error ? <Notice tone="bad">{error}</Notice> : null}
       <Button type="submit" variant="primary" className="w-full" loading={loading}>
         들어가기

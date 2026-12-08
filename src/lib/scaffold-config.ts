@@ -5,3 +5,6 @@ export const SCAFFOLD_CONFIG = {
   demoVideoUrl: "https://example.com/proto-a-demo",
   demoVideoReady: false,
 } as const;
+
+/** 학생 입장에 학번을 요구한다. */
+export const requireStudentId: boolean = true;

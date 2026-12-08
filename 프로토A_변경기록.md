@@ -103,3 +103,13 @@
 - 현재 환경에는 Docker, psql이 없어 PostgreSQL·Prisma DB 반영을 실행하지 못했다. Liveblocks와 분석 서버도 실행하지 않았다. node_modules는 이미 있어 네트워크 설치는 하지 않았다.
 - 실제 브라우저 렌더, 모바일·키보드·모달 초점, 인용 선택 조작, 개인/모둠/둘 다 문서 전환, 동시 편집의 원격 글자 수 반영, 구버전 방 연결·묶음 선택 영속화는 연결 가능한 로컬 환경에서 추가 확인이 필요하다. SSR 자체 검사는 이 검증을 대신하지 않는다.
 - main 수정·push·배포는 하지 않았다.
+
+## 입장 방식 변경
+
+- `src/lib/join-name.ts`, `src/app/api/join/route.ts`, `src/components/JoinForm.tsx`: 학번 5자리와 한글/영문 이름 2~10자를 검사하고 공백을 제거한다. 서버에서도 검사한다.
+- `src/app/api/teacher/classrooms/[id]/students/route.ts`, `src/components/teacher/BulkImport.tsx`: 학생 명단의 형식을 안내하고 등록할 때 같은 규칙으로 검사·정규화한다.
+- `src/lib/scaffold-config.ts`: `requireStudentId`를 `false`로 바꾸면 기존 이름 입장 및 명단 등록 방식으로 돌아간다. 정적 설정이므로 다시 빌드하거나 재시작해야 반영된다.
+- `scripts/check-join.ts`: 서버가 사용하는 이름 검증 함수의 정상·오류·기존 방식 확인.
+- 연구 데이터: DB 스키마, 로그 및 내보내기 형식은 변경하지 않았다. 새로 입력하는 학생 이름 문자열에 학번이 포함된다. 기존 이름을 일괄 변경하지 않는다.
+- 명단 등록 여부는 기존 `teacher.students_bulk` 이벤트를 이용한다. 등록 기록이 있는 반에서는 기존 학생 이름과 일치할 때 입장할 수 있다. 기존 로그에는 등록한 학생별 명단이 없어 등록 전에 자유 입장한 학생과 사전 등록 학생을 구분할 수 없고, 로그 기록이 실패하거나 삭제된 반은 등록 여부를 판별할 수 없다. 이 경우 엄격한 명단 제한을 보장하지 못한다.
+- 검증: `npx tsc --noEmit`, `npm run lint`, `node --import tsx scripts/check-join.ts` 통과. 실제 DB 연결 및 브라우저 입장 확인은 하지 않았다.

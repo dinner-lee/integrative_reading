@@ -2,6 +2,8 @@
 
 import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { useRef, useState } from "react";
+import { normalizeJoinName } from "@/lib/join-name";
+import { requireStudentId } from "@/lib/scaffold-config";
 import { api } from "@/lib/client/api";
 import { downloadTemplate, mapColumns, readTable, tableFromText, type Table } from "@/lib/client/sheet";
 import { Badge, Button, Notice, Textarea, clsx } from "../ui";
@@ -210,7 +212,7 @@ export function MaterialsImport({ classroomId, groups, onDone }: { classroomId: 
 
 /* ───────────── 학생 명단 ───────────── */
 
-const STU_ALIASES = { name: ["이름", "name", "학생", "학생 이름", "성명"], group: ["모둠", "group", "조", "모둠 이름"] };
+const STU_ALIASES = { name: ["이름", "name", "학생", "학생 이름", "성명", "학번+이름"], group: ["모둠", "group", "조", "모둠 이름"] };
 type StuKey = keyof typeof STU_ALIASES;
 
 export function StudentsImport({ classroomId, groups, students, onDone }: { classroomId: string; groups: Group[]; students: Student[]; onDone: () => void }) {
@@ -224,8 +226,8 @@ export function StudentsImport({ classroomId, groups, students, onDone }: { clas
   const source = table ?? (text.trim() ? tableFromText(text) : null);
   const mapped = source ? mapColumns<StuKey>(source, STU_ALIASES, ["name", "group"], ["name"]) : null;
   const recs = (mapped?.records ?? []).filter((r) => r.name);
-  const tooLong = recs.filter((r) => r.name.length > 20);
-  const valid = recs.filter((r) => r.name.length <= 20);
+  const invalid = recs.filter((r) => !normalizeJoinName(r.name, requireStudentId));
+  const valid = recs.filter((r) => normalizeJoinName(r.name, requireStudentId)).map((r) => ({ ...r, name: normalizeJoinName(r.name, requireStudentId)! }));
   const existing = new Set(students.map((s) => s.name));
   const known = new Set(groups.map((g) => g.name.trim()));
   const newGroups = [...new Set(valid.map((r) => r.group).filter((g) => g && !known.has(g)))];
@@ -275,10 +277,10 @@ export function StudentsImport({ classroomId, groups, students, onDone }: { clas
           size="sm"
           variant="ghost"
           onClick={() =>
-            downloadTemplate("학생_명단_서식.xlsx", ["이름", "모둠"], [
-              ["김하늘", groups[0]?.name ?? "1모둠"],
-              ["이바다", groups[0]?.name ?? "1모둠"],
-              ["박산", groups[1]?.name ?? "2모둠"],
+            downloadTemplate("학생_명단_서식.xlsx", [requireStudentId ? "학번+이름" : "이름", "모둠"], [
+              [requireStudentId ? "20610김하늘" : "김하늘", groups[0]?.name ?? "1모둠"],
+              [requireStudentId ? "20611이바다" : "이바다", groups[0]?.name ?? "1모둠"],
+              [requireStudentId ? "20612박산" : "박산", groups[1]?.name ?? "2모둠"],
             ])
           }
         >
@@ -286,7 +288,8 @@ export function StudentsImport({ classroomId, groups, students, onDone }: { clas
         </Button>
         <FilePick onFile={pick} label="학생 명단 파일" />
       </div>
-      <Columns items={[{ label: "이름", required: true, found: mapped ? mapped.found.includes("name") || !mapped.hasHeader : undefined }, { label: "모둠", found: mapped ? mapped.found.includes("group") || (!mapped.hasHeader && recs.some((r) => r.group)) : undefined }]} />
+      <p className="text-[13px] text-ink-2">{requireStudentId ? "학생의 학번 5자리와 이름을 붙여 입력해 주세요. 예: 20610홍길동" : "학생 이름을 입력해 주세요."}</p>
+      <Columns items={[{ label: requireStudentId ? "학번+이름" : "이름", required: true, found: mapped ? mapped.found.includes("name") || !mapped.hasHeader : undefined }, { label: "모둠", found: mapped ? mapped.found.includes("group") || (!mapped.hasHeader && recs.some((r) => r.group)) : undefined }]} />
       {table ? (
         <p className="text-[13px] text-ink-2">
           <b>{file}</b>{" "}
@@ -295,16 +298,17 @@ export function StudentsImport({ classroomId, groups, students, onDone }: { clas
           </button>
         </p>
       ) : (
-        <Textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder={"김하늘\t1모둠\n이바다\t1모둠\n박산\t2모둠"} aria-label="학생 명단 붙여 넣기" className="font-mono text-[13px]" />
+        <Textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder={requireStudentId ? "20610김하늘\t1모둠\n20611이바다\t1모둠\n20612박산\t2모둠" : "김하늘\t1모둠\n이바다\t1모둠\n박산\t2모둠"} aria-label="학생 명단 붙여 넣기" className="font-mono text-[13px]" />
       )}
+      {invalid.length ? <Notice tone="bad">{requireStudentId ? "형식이 맞지 않는 이름은 등록되지 않아요. 학번 5자리와 이름을 확인해 주세요." : "이름은 1~20자로 입력해 주세요."}</Notice> : null}
       {valid.length ? (
         <>
-          <Preview head={["이름", "모둠"]} rows={valid.slice(0, 8).map((r) => [r.name, r.group])} bad={new Set()} total={valid.length} />
+          <Preview head={[requireStudentId ? "학번+이름" : "이름", "모둠"]} rows={valid.slice(0, 8).map((r) => [r.name, r.group])} bad={new Set()} total={valid.length} />
           <div className="flex flex-wrap gap-1.5 text-[12.5px]">
             <Badge>{valid.length}명</Badge>
             {already ? <Badge tone="warn">이미 있는 이름 {already}</Badge> : null}
             {newGroups.length ? <Badge tone="accent">새 모둠 {newGroups.join(", ")}</Badge> : null}
-            {tooLong.length ? <Badge tone="bad">20자 넘는 이름 {tooLong.length}</Badge> : null}
+            {invalid.length ? <Badge tone="bad">형식이 맞지 않는 이름 {invalid.length}</Badge> : null}
           </div>
           <Button variant="primary" size="sm" onClick={submit} loading={busy}>
             <Upload size={14} /> 학생 {valid.length}명 등록
