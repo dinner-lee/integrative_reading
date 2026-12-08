@@ -5,6 +5,8 @@ import { useMutation, useStorage } from "@liveblocks/react/suspense";
 import { nanoid } from "nanoid";
 import { useState } from "react";
 import type { QftQuestion } from "../../../../liveblocks.config";
+import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
+import { CoachButton } from "../CoachButton";
 import { QFT_CONTENT } from "@/lib/qft-content";
 import { track, trackDebounced } from "@/lib/client/logger";
 import { Input, Section, Textarea } from "../../ui";
@@ -76,6 +78,7 @@ export function QftPanel() {
   const drag = useDragToDrop(move);
   const card = (q: (typeof questions)[number]) => <DraggableItem key={q.id} id={q.id} enabled={editable} handlers={drag.handlers(q.id)} className="my-2 rounded-xl border border-line bg-surface p-3">
     <p>{q.text}</p><p className="text-xs text-ink-3">{q.authorName}{q.parentId ? ` · 원본에서 바꾼 질문: ${questions.find((item) => item.id === q.parentId)?.text ?? ""}` : ""}</p>
+    {editable && SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.coachApi && <CoachButton kind="question" getInput={() => ({ text: q.text, context: [qft?.focus ?? ""] })} />}
     {editable && <div className="mt-2 flex flex-wrap gap-2 text-xs">{([ ["", "질문 모음"], ["closed", "닫힌 칸"], ["open", "열린 칸"] ] as const).map(([id, label]) => <button type="button" key={id} className="rounded border border-line px-2 py-1" onClick={() => move(q.id, id)}>{label}</button>)}{q.mark === "open" && [0, 1, 2].map((i) => <button type="button" key={i} className="rounded border border-line px-2 py-1" onClick={() => move(q.id, `rank${i}`)}>{i + 1}위</button>)}</div>}
   </DraggableItem>;
   const zone = (mark: "" | "closed" | "open", title: string) => <div data-drop={mark || "pool"} className="min-h-24 rounded-xl border border-dashed border-line p-3"><h4 className="font-semibold">{title}</h4><ul>{questions.filter((q) => q.mark === mark).map(card)}</ul></div>;

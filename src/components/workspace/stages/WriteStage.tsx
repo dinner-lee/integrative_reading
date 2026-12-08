@@ -5,6 +5,7 @@ import { PanelLeftOpen } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, type PanInfo } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
+import { EvidenceCoach } from "../write/EvidenceCoach";
 import { ScaffoldProgress } from "../write/ScaffoldProgress";
 import { GROUP_DRAFT_FIELD, studentDraftField } from "@/lib/rooms";
 import { track } from "@/lib/client/logger";
@@ -168,6 +169,7 @@ export function WriteStage() {
               ) : null}
             </div>
           </div>
+          {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.coachApi && tab?.editable && viewer.role === "student" ? <EvidenceCoach editor={editor} materials={sideMaterials} owner={tabOwner} /> : null}
           {SCAFFOLD_CONFIG.enabled && tab ? <ScaffoldProgress key={tab.field} editor={editor} /> : null}
           <div className="px-6 pb-16 pt-6 sm:px-10">
             {tab ? (
