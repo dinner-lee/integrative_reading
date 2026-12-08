@@ -389,3 +389,36 @@ def match_questions(questions: list[str], docs: list[Doc]) -> dict:
 def get_kiwi_sentences(text: str) -> list[str]:
     from preprocess import get_kiwi
     return [s.text for s in get_kiwi().split_into_sents(text) if s.text.strip()]
+
+
+def evidence_candidates(clusters: list[dict]) -> dict:
+    """대표 낱말의 문장별 TF-IDF 합으로 후보를 정렬한다."""
+    results = []
+    for cluster in clusters:
+        sentences = [(doc.id, number, sentence) for doc in cluster["docs"]
+                     for number, sentence in enumerate(get_kiwi_sentences(doc.text), 1)]
+        words = set(cluster["keywords"])
+        tokens = [tokenize(s[2], PreprocessOptions(pos="content"))["tokens"] for s in sentences]
+        scores = np.zeros(len(sentences))
+        if words and any(tokens):
+            vectorizer = TfidfVectorizer(analyzer=_identity)
+            matrix = vectorizer.fit_transform(tokens)
+            columns = [i for i, term in enumerate(vectorizer.get_feature_names_out()) if term in words]
+            if columns:
+                scores = np.asarray(matrix[:, columns].sum(axis=1)).ravel()
+        ranked = sorted(range(len(sentences)), key=lambda i: (-scores[i], i))
+        counts, seen, hits = {}, set(), []
+        for i in ranked:
+            doc_id, number, sentence = sentences[i]
+            normalized = " ".join(sentence.split())
+            if scores[i] <= 0 or normalized in seen or counts.get(doc_id, 0) >= 2:
+                continue
+            seen.add(normalized)
+            counts[doc_id] = counts.get(doc_id, 0) + 1
+            hits.append({"materialId": doc_id, "sentenceNo": number, "sentence": sentence, "score": float(scores[i])})
+            if len(hits) == 5:
+                break
+        refs = {(r["materialId"], r["sentenceNo"]) for r in cluster.get("refs", [])}
+        resolved = [{"materialId": doc_id, "sentenceNo": number, "sentence": sentence} for doc_id, number, sentence in sentences if (doc_id, number) in refs]
+        results.append({"id": cluster["id"], "sentences": hits, "resolved": resolved})
+    return {"clusters": results}

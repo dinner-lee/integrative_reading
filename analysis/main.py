@@ -13,7 +13,7 @@ import tempfile
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from mining import METHODS, Doc, MiningOptions, match_questions
+from mining import METHODS, Doc, MiningOptions, match_questions, evidence_candidates
 from preprocess import DEFAULT_STOPWORDS, POS_PRESETS, PreprocessOptions, tokenize
 
 app = FastAPI(title="integrative-writing-lab analysis")
@@ -68,6 +68,22 @@ class MatchIn(BaseModel):
     docs: list[DocIn] = Field(max_length=200)
 
 
+class EvidenceRefIn(BaseModel):
+    materialId: str
+    sentenceNo: int = Field(ge=1)
+
+
+class EvidenceClusterIn(BaseModel):
+    id: str
+    keywords: list[str] = Field(max_length=40)
+    refs: list[EvidenceRefIn] = Field(default=[], max_length=500)
+    docs: list[DocIn] = Field(max_length=200)
+
+
+class EvidenceIn(BaseModel):
+    clusters: list[EvidenceClusterIn] = Field(max_length=100)
+
+
 class PreviewIn(BaseModel):
     text: str
     preprocess: PreprocessIn = PreprocessIn()
@@ -111,6 +127,11 @@ def analyze(body: AnalyzeIn):
 @app.post("/match", dependencies=[Depends(check_secret)])
 def match(body: MatchIn):
     return match_questions(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs])
+
+
+@app.post("/evidence", dependencies=[Depends(check_secret)])
+def evidence(body: EvidenceIn):
+    return evidence_candidates([{ "id": c.id, "keywords": c.keywords, "refs": [r.model_dump() for r in c.refs], "docs": [Doc(id=d.id, title=d.title, text=d.text) for d in c.docs] } for c in body.clusters])
 
 
 @app.post("/extract", dependencies=[Depends(check_secret)])

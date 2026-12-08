@@ -29,6 +29,7 @@ export type SectionData = {
   /** 프로토A: 근거 묶음의 id. 예전 개요에는 없을 수 있다. */
   evidenceClusterId?: string;
   materialIds: LiveList<string>;
+  evidence?: { materialId: string; sentenceNo: number }[];
 };
 
 export type QftQuestion = { id: string; authorId: string; authorName: string; text: string; mark: "" | "open" | "closed"; parentId?: string };

@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp, Check, Ellipsis, GripVertical, MessageCircle, Plus,
 import { AnimatePresence, Reorder, motion } from "motion/react";
 import { nanoid } from "nanoid";
 import { useCallback, useMemo, useState } from "react";
+import { EvidenceCandidates } from "../analysis/EvidenceCandidates";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { SCAFFOLD_CONTENT } from "@/lib/scaffold-content";
 import { track, trackDebounced } from "@/lib/client/logger";
@@ -173,6 +174,7 @@ export function OrganizeStage() {
                 total={outline.length}
                 byId={byId}
                 clusters={clusters}
+                selectedIds={materials.filter((m) => status(m.id) === "selected").map((m) => m.id)}
                 canEdit={canEdit}
                 over={dnd.over === s.id && !!dnd.dragging && !s.materialIds.includes(dnd.dragging)}
                 candidates={materials.filter((m) => visible(m.id) && !s.materialIds.includes(m.id))}
@@ -189,7 +191,7 @@ export function OrganizeStage() {
   );
 }
 
-type SectionView = { id: string; title: string; role: Role; point: string; evidenceClusterId?: string; materialIds: readonly string[] };
+type SectionView = { id: string; title: string; role: Role; point: string; evidenceClusterId?: string; materialIds: readonly string[]; evidence?: readonly { materialId: string; sentenceNo: number }[] };
 
 function SectionCard({
   section: s,
@@ -197,6 +199,7 @@ function SectionCard({
   total,
   byId,
   clusters,
+  selectedIds,
   canEdit,
   over,
   candidates,
@@ -209,6 +212,7 @@ function SectionCard({
   total: number;
   byId: Map<string, Material>;
   clusters: ClusterImm[];
+  selectedIds: string[];
   canEdit: boolean;
   over: boolean;
   candidates: Material[];
@@ -360,6 +364,7 @@ function SectionCard({
             <span className="mt-1 block text-xs font-normal text-ink-3">묶음만 연결해요. 문장이나 자료를 자동으로 넣지 않아요.</span>
           </label>
         ) : null}
+        {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.evidenceScaffold && s.evidenceClusterId && clusters.find((c) => c.id === s.evidenceClusterId) ? <EvidenceCandidates cluster={clusters.find((c) => c.id === s.evidenceClusterId)!} sectionId={s.id} materials={byId} selectedIds={selectedIds} evidence={s.evidence ?? []} canEdit={canEdit} /> : null}
         <AnimatePresence initial={false}>
           {order.length ? (
             <Reorder.Group as="ol" axis="y" values={order} onReorder={setLocalOrder} className="space-y-1.5">

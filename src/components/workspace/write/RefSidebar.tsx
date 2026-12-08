@@ -4,6 +4,7 @@ import type { Editor } from "@tiptap/react";
 import { BookOpen, ChevronDown, ChevronRight, ListPlus, ListTree, PanelLeftClose, Quote, Target, TextQuote } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
+import { OutlineEvidence } from "./OutlineEvidence";
 import { MissionQuestions } from "../ScaffoldGuide";
 import { track } from "@/lib/client/logger";
 import { citation, mediaLabel } from "@/lib/media";
@@ -120,6 +121,7 @@ export function RefSidebar({
                   action={canInsert ? { label: "제목 넣기", onClick: () => insert(`<h2>${esc(s.title)}</h2><p></p>`, "outline_heading", { sectionId: s.id }) } : undefined}
                 />
                 {s.point ? <p className="px-3 pb-1 text-[13px] leading-snug text-ink-3">{s.point}</p> : null}
+                {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.evidenceScaffold ? <OutlineEvidence refs={s.evidence ?? []} materials={materials} onInsert={canInsert ? insert : undefined} /> : null}
                 {s.materialIds.map((id) => {
                   const m = byId.get(id);
                   return m ? <MaterialItem key={id} m={m} onInsert={canInsert ? insert : undefined} indent /> : null;
