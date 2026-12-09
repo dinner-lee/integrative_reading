@@ -204,6 +204,62 @@ def relations(texts: list[str], keys: list[str], top: int = 12, stopwords: list[
     return out, {k: v for k, v in forms.items() if k in used}
 
 
+def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwords: list[str] | None = None) -> dict:
+    """낱말 지도: 점 = 자료에 자주 나온 구(1~3어절 명사구)·서술어, 선 = 같은 문장에 함께 나온 짝.
+    점마다 문장 수(count)와 그 말이 든 실제 문장(최대 kwic개), 선마다 함께 나온 문장 수와 PMI.
+    inQuestion = 내 질문에 든 낱말과 겹치는 점."""
+    from mining import get_kiwi_sentences
+
+    stop = set(stopwords if stopwords is not None else DEFAULT_STOPWORDS) | EXTRA_STOP
+    sents: list[tuple[str, int, str, set[str]]] = []
+    df: Counter = Counter()
+    forms: dict[str, list[str]] = {}
+    kind: dict[str, str] = {}
+    for d in docs:
+        for no, s in enumerate(get_kiwi_sentences(d.text), 1):
+            items = set(candidates(s, stop))
+            for p in items:
+                kind.setdefault(p, "phrase")
+            for lemma, surface in predicates(s, stop):
+                items.add(lemma)
+                kind[lemma] = "predicate"
+                f = forms.setdefault(lemma, [])
+                if surface not in f and len(f) < 6:
+                    f.append(surface)
+            df.update(items)
+            sents.append((d.id, no, s, items))
+    # 더 긴 구 안에서만 나오는 짧은 구(「구조」⊂「구조 계산」)는 뺀다. 여러 어절 구를 조금 앞세운다.
+    terms = [t for t, c in df.items() if c >= 2 and not any(len(o) > len(t) and f" {t} " in f" {o} " and df[o] >= c for o in df)]
+    terms.sort(key=lambda t: (-df[t] * (0.75, 1.1, 1.2)[min(t.count(" "), 2)], t))
+    chosen = terms[:top]
+    keep = set(chosen)
+    pair: Counter = Counter()
+    hits: dict[str, list[dict]] = {t: [] for t in chosen}
+    for mid, no, s, items in sents:
+        here = sorted(items & keep)
+        for t in here:
+            if len(hits[t]) < kwic:
+                hits[t].append({"materialId": mid, "sentenceNumber": no, "sentence": s})
+        for i, a in enumerate(here):
+            for b in here[i + 1 :]:
+                if a not in b and b not in a:
+                    pair[(a, b)] += 1
+    n = max(len(sents), 1)
+    floor = 2 if sum(1 for c in pair.values() if c >= 2) >= 10 else 1
+    links = [{"source": a, "target": b, "count": c, "pmi": round(math.log2(c * n / (df[a] * df[b])), 3)} for (a, b), c in pair.items() if c >= floor]
+    links.sort(key=lambda r: (-r["count"], -r["pmi"], r["source"], r["target"]))
+    links = links[: top * 2]
+    most = max((r["count"] for r in links), default=1)
+    for r in links:
+        r["w"] = round(r["count"] / most, 3)
+        r["words"] = []
+    qwords = {w for q in questions for w in candidates(q, stop)} | {lemma for q in questions for lemma, _ in predicates(q, stop)}
+    qwords = {w for w in qwords if len(w) >= 2}
+    nodes = [{"id": t, "type": "s", "kind": kind[t], "text": t, "count": df[t], "cluster": 1 if kind[t] == "predicate" else 0,
+              "inQuestion": any(w in t or t in w for w in qwords), "forms": forms.get(t, [t]), "hits": hits[t]} for t in chosen]
+    return {"nodes": nodes, "links": links, "sentences": len(sents)}
+
+
 def default_encoder():
     """뜻 임베딩 함수. 모델을 못 불러오면 None (c-TF-IDF만 사용)."""
     try:

@@ -153,6 +153,18 @@ def map_thoughts(body: ThoughtMapIn):
     return thought_map(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs], body.k)
 
 
+class PhraseMapIn(BaseModel):
+    questions: list[str] = Field(max_length=100)
+    docs: list[DocIn] = Field(max_length=200)
+
+
+@app.post("/phrase-map", dependencies=[Depends(check_secret)])
+def map_phrases(body: PhraseMapIn):
+    from phrases import phrase_map
+
+    return phrase_map(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs])
+
+
 @app.post("/evidence", dependencies=[Depends(check_secret)])
 def evidence(body: EvidenceIn):
     return evidence_candidates([{ "id": c.id, "keywords": c.keywords, "refs": [r.model_dump() for r in c.refs], "docs": [Doc(id=d.id, title=d.title, text=d.text) for d in c.docs] } for c in body.clusters])

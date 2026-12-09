@@ -11,21 +11,23 @@ import { clsx } from "../../ui";
 import type { Material } from "../types";
 import { showKwic } from "./Relations";
 
-type Node = { id: string; type: "q" | "s"; text: string; title?: string; cluster?: number };
-type Link = { source: string; target: string; w: number; words: string[] };
+/** size = 점 크기 기준(없으면 연결 수), ring = 강조 테두리(낱말 지도: 내 질문에 든 말), kind = 읽어 주는 이름 */
+export type Node = { id: string; type: "q" | "s"; text: string; title?: string; cluster?: number; size?: number; ring?: boolean; kind?: string };
+/** width = 선 굵기 0~1(없으면 같은 굵기) */
+export type Link = { source: string; target: string; w: number; words: string[]; width?: number };
 type MapData = { nodes: Node[]; links: Link[]; clusters: { id: number; name: string }[]; fallback: boolean };
-const colors = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc949", "#af7aa1", "#ff9da7", "#9c755f", "#bab0ac"];
+export const colors = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc949", "#af7aa1", "#ff9da7", "#9c755f", "#bab0ac"];
 
 type Point = Node & SimulationNodeDatum & { x: number; y: number; degree: number };
 type SimLink = { source: string | Point; target: string | Point };
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 /** 화면 픽셀 기준 점 반지름(16~38): 창이 작아도 점이 잘 보이고 누르기 쉽게. 확대하면 조금 더 커진다(최대 1.6배). */
-const radiusPx = (p: { degree: number }) => clamp(Math.sqrt(p.degree + 1) * 5, 16, 38);
+const radiusPx = (p: { degree: number; size?: number }) => clamp(Math.sqrt((p.size ?? p.degree) + 1) * 5, 16, 38);
 const zoomBoost = (scale: number) => clamp(Math.pow(scale, 0.3), 1, 1.6);
 const LABEL_PX = 15; // 라벨 글자 크기(화면 픽셀)
 const LABEL_W = 260; // 라벨 줄 폭(화면 픽셀)
 
-function Graph({ data, selected, select }: { data: MapData; selected: string | null; select: (node: Node) => void }) {
+export function Graph({ data, selected, select, label = "생각 지도" }: { data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string }) {
   const svg = useRef<SVGSVGElement>(null);
   const sim = useRef<Simulation<Point, SimLink> | null>(null);
   const model = useRef<{ points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null>(null);
@@ -164,12 +166,12 @@ function Graph({ data, selected, select }: { data: MapData; selected: string | n
   const fitAll = () => { autoFit.current = true; };
   const zoomBtn = "flex h-10 min-w-10 cursor-pointer items-center justify-center rounded-full bg-[#343440] px-2 font-semibold text-white shadow-lg hover:bg-[#454552] focus-visible:outline-2 focus-visible:outline-orange-300";
   return <>
-  <div className="absolute bottom-3 right-3 z-10 flex flex-col gap-1.5" role="group" aria-label="생각 지도 확대·축소">
+  <div className="absolute bottom-3 right-3 z-10 flex flex-col gap-1.5" role="group" aria-label={`${label} 확대·축소`}>
     <button type="button" className={clsx(zoomBtn, "text-[20px]")} onClick={() => zoomBy(1.4)} aria-label="확대" title="확대">+</button>
     <button type="button" className={clsx(zoomBtn, "text-[20px]")} onClick={() => zoomBy(1 / 1.4)} aria-label="축소" title="축소">−</button>
     <button type="button" className={clsx(zoomBtn, "text-[12px]")} onClick={fitAll} aria-label="전체 맞춤" title="전체가 보이게 맞추기">맞춤</button>
   </div>
-  <svg ref={svg} className="h-full min-h-[300px] w-full touch-none" aria-label="생각 지도" onPointerDown={(e) => { if (e.target !== e.currentTarget) return; gesture.current = { id: null, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={(e) => {
+  <svg ref={svg} className="h-full min-h-[300px] w-full touch-none" aria-label={label} onPointerDown={(e) => { if (e.target !== e.currentTarget) return; gesture.current = { id: null, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={(e) => {
     const g = gesture.current; if (!g) return;
     if (Math.hypot(e.clientX - g.x, e.clientY - g.y) >= 5) g.moved = true;
     if (g.id && g.moved) { const p = model.current?.byId.get(g.id), point = pos(e); if (p) { p.fx = point.x; p.fy = point.y; if (!reduced.current) sim.current?.alphaTarget(0.3).alpha(Math.max(sim.current.alpha(), 0.3)); else { p.x = point.x; p.y = point.y; } } }
@@ -177,10 +179,10 @@ function Graph({ data, selected, select }: { data: MapData; selected: string | n
     g.lastX = e.clientX; g.lastY = e.clientY;
   }} onPointerUp={(e) => { const g = gesture.current; if (!g) return; const p = g.id ? model.current?.byId.get(g.id) : undefined; if (p) { p.fx = null; p.fy = null; sim.current?.alphaTarget(0); if (!g.moved) select(p); } gesture.current = null; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }} onPointerCancel={() => { const p = gesture.current?.id ? model.current?.byId.get(gesture.current.id) : undefined; if (p) { p.fx = null; p.fy = null; } sim.current?.alphaTarget(0); gesture.current = null; }}>
     <g transform={`translate(${size.width / 2 + v.x} ${size.height / 2 + v.y}) scale(${v.scale})`}>
-      {data.links.map((l, i) => { const a = m?.byId.get(l.source), b = m?.byId.get(l.target); if (!a || !b || (!visible(a, 300) && !visible(b, 300))) return null; const highlighted = (hover ?? selected) && (l.source === (hover ?? selected) || l.target === (hover ?? selected)); return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={highlighted ? "#D97757" : "rgba(170,170,180,.5)"} style={{ transition: "stroke 160ms" }} pointerEvents="none" strokeWidth={(highlighted ? 2.5 : 1.2) / v.scale} opacity={m?.links[i] ?? 1} />; })}
-      {m?.points.map((p) => { if (!visible(p, 300)) return null; const radius = radiusPx(p), emphasis = (hover ?? selected) === p.id; return <g key={p.id} role="button" tabIndex={0} aria-label={`${p.type === "q" ? "질문" : "자료 문장"}: ${p.text}`} className="cursor-pointer outline-none" onPointerEnter={() => setHover(p.id)} onPointerLeave={() => { if (gesture.current?.id !== p.id) setHover(null); }} onFocus={() => setHover(p.id)} onBlur={() => setHover(null)} onPointerDown={(e) => { e.stopPropagation(); gesture.current = { id: p.id, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; svg.current?.setPointerCapture(e.pointerId); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(p); } }}>
+      {data.links.map((l, i) => { const a = m?.byId.get(l.source), b = m?.byId.get(l.target); if (!a || !b || (!visible(a, 300) && !visible(b, 300))) return null; const highlighted = (hover ?? selected) && (l.source === (hover ?? selected) || l.target === (hover ?? selected)); return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={highlighted ? "#D97757" : "rgba(170,170,180,.5)"} style={{ transition: "stroke 160ms" }} pointerEvents="none" strokeWidth={((highlighted ? 2.5 : 1.2) + (l.width ?? 0) * 5) / v.scale} opacity={m?.links[i] ?? 1} />; })}
+      {m?.points.map((p) => { if (!visible(p, 300)) return null; const radius = radiusPx(p), emphasis = (hover ?? selected) === p.id; return <g key={p.id} role="button" tabIndex={0} aria-label={`${p.kind ?? (p.type === "q" ? "질문" : "자료 문장")}: ${p.text}`} className="cursor-pointer outline-none" onPointerEnter={() => setHover(p.id)} onPointerLeave={() => { if (gesture.current?.id !== p.id) setHover(null); }} onFocus={() => setHover(p.id)} onBlur={() => setHover(null)} onPointerDown={(e) => { e.stopPropagation(); gesture.current = { id: p.id, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; svg.current?.setPointerCapture(e.pointerId); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(p); } }}>
         <circle cx={p.x} cy={p.y} r={(radius + 12) * nodeScale} fill="transparent" />
-        <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={p.degree === 0 ? "#9a9aa5" : p.type === "q" ? "#D97757" : colors[(((p.cluster ?? 0) % colors.length) + colors.length) % colors.length]} style={p.type === "s" && p.degree ? { filter: "saturate(0.65)" } : undefined} fillOpacity={p.degree === 0 ? 0.5 : 1} opacity={m.opacity.get(p.id)} stroke={emphasis ? "#ffffff" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : 1.5) / v.scale} />
+        <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={p.degree === 0 ? "#9a9aa5" : p.type === "q" ? "#D97757" : colors[(((p.cluster ?? 0) % colors.length) + colors.length) % colors.length]} style={p.type === "s" && p.degree ? { filter: "saturate(0.65)" } : undefined} fillOpacity={p.degree === 0 ? 0.5 : 1} opacity={m.opacity.get(p.id)} stroke={emphasis ? "#ffffff" : p.ring ? "#ffd166" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : p.ring ? 4 : 1.5) / v.scale} />
         {shownLabels.has(p.id) && !emphasis ? <text data-label={p.id} x={p.x} y={p.y + (radius + 5) * nodeScale} textAnchor="middle" dominantBaseline="hanging" fontSize={labelFont(p) * nodeScale} fill="#dcddde" opacity={m.opacity.get(p.id) ?? 1} pointerEvents="none">{shortLabel(p)}</text> : null}
       </g>; })}
       {/* 마우스를 올리거나 누른 점: 전체 문장 말풍선(맨 위에 그린다) */}

@@ -75,6 +75,24 @@ export function exampleMatch(q: string, mats: Material[], top = 8) {
   return hits.sort((a, b) => b.score - a.score).slice(0, top);
 }
 
+/** 예시 창의 낱말 지도: 어절 끝 조사를 대충 떼고 두 문장 넘게 나온 말을 점으로, 같은 문장에 함께 나온 짝을 선으로 */
+export function examplePhraseMap(q: string, mats: Material[]) {
+  const strip = (w: string) => w.replace(/[.,!?「」"']/g, "").replace(/(으로|에서|에게|까지|부터|은|는|이|가|을|를|에|의|도|와|과|로|만)$/, "");
+  const sents = mats.flatMap((m) => sentencesOf(m).map((sentence, i) => ({ materialId: m.id, sentenceNumber: i + 1, sentence, ws: new Set(sentence.split(/\s+/).map(strip).filter((w) => w.length >= 2)) })));
+  const df = new Map<string, number>();
+  for (const s of sents) for (const w of s.ws) df.set(w, (df.get(w) ?? 0) + 1);
+  const terms = [...df].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 20).map(([t]) => t);
+  const qw = q.split(/\s+/).map(strip);
+  const pair = new Map<string, number>();
+  for (const s of sents) { const here = terms.filter((t) => s.ws.has(t)); here.forEach((a, i) => here.slice(i + 1).forEach((b) => pair.set(`${a}\t${b}`, (pair.get(`${a}\t${b}`) ?? 0) + 1))); }
+  const most = Math.max(1, ...pair.values());
+  return {
+    nodes: terms.map((t) => ({ id: t, kind: "phrase", text: t, count: df.get(t)!, cluster: 0, inQuestion: qw.includes(t), forms: [t], hits: sents.filter((s) => s.ws.has(t)).slice(0, 20).map(({ materialId, sentenceNumber, sentence }) => ({ materialId, sentenceNumber, sentence })) })),
+    links: [...pair].map(([k, c]) => { const [source, target] = k.split("\t"); return { source, target, count: c, pmi: 0, w: c / most, words: [] }; }),
+    sentences: sents.length,
+  };
+}
+
 export function exampleReflection(e: Example, mats: Material[], b: ReturnType<typeof exampleBoard>) {
   const ev = b.outline[1].materialIds[0];
   const m = mats.find((x) => x.id === ev)!;

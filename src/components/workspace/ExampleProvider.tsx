@@ -8,7 +8,7 @@
  */
 import { useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { EXAMPLES } from "@/lib/scaffold-examples";
-import { EXAMPLE_ME, EXAMPLE_MEMBERS, exampleBoard, exampleMatch, exampleMaterials, exampleReflection, sentencesOf } from "@/lib/example-data";
+import { EXAMPLE_ME, EXAMPLE_MEMBERS, exampleBoard, exampleMatch, exampleMaterials, examplePhraseMap, exampleReflection, sentencesOf } from "@/lib/example-data";
 import { DEFAULT_STAGE_MODES } from "@/lib/stages";
 import { useToast } from "../toast";
 import { RoomCtxProvider, userKey, type RoomCtx } from "./context";
@@ -39,6 +39,10 @@ function installGuard(data: () => Data, blocked: () => void) {
       const body = JSON.parse(String(init?.body ?? "{}")) as { questions?: string[]; materialIds?: string[]; top?: number };
       const list = mats.filter((m) => !body.materialIds || body.materialIds.includes(m.id));
       return json({ results: (body.questions ?? []).map((q) => { const top = exampleMatch(q, list, body.top ?? 8); return { top, materials: Object.fromEntries(top.map((h) => [h.materialId, h])) }; }) });
+    }
+    if (path === "/api/phrase-map" && method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { questions?: string[]; materialIds?: string[] };
+      return json(examplePhraseMap(body.questions?.[0] ?? "", mats.filter((m) => !body.materialIds || body.materialIds.includes(m.id))));
     }
     if (path === "/api/evidence" && method === "POST") {
       const body = JSON.parse(String(init?.body ?? "{}")) as { clusters?: { id: string; materialIds: string[] }[] };

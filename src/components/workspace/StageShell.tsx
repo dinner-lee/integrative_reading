@@ -1,10 +1,11 @@
 "use client";
 
 import { useUpdateMyPresence } from "./live";
-import { ArrowLeft, Lock } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Lock } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { setLogStage, track } from "@/lib/client/logger";
 import { STAGES, type StageKey } from "@/lib/stages";
 import { Logo } from "../Logo";
@@ -70,6 +71,8 @@ export function StageShell({
   const enteredAt = useRef(0);
   const stage = (openStages.includes(chosen) ? chosen : firstOpen) as StageKey;
   const scrolled = useScrolled();
+  const [version] = useAnalyzeVersion();
+  const v2on = version === "2.0";
 
   useEffect(() => {
     updatePresence({ stage, focus: null });
@@ -135,12 +138,12 @@ export function StageShell({
               {current?.label}. {current?.desc}
             </p>
             {/* 2.0은 자기 미션 줄(쓸 근거 문장 수)을 쓴다 */}
-            {stage === "analyze" && SCAFFOLD_CONFIG.analyzeV2 ? null : <ScaffoldGuide stage={stage} />}
+            {stage === "analyze" && v2on ? null : <ScaffoldGuide stage={stage} />}
             {/* 개별 단계는 개인 공간(개인 방)에서 연다 */}
             <div data-guide={stage === "plan" ? undefined : stage}><StageSpace stage={stage}>
               {stage === "plan" && <PlanStage />}
               {stage === "collect" && <CollectStage />}
-              {stage === "analyze" && (SCAFFOLD_CONFIG.analyzeV2 ? <Analyze2Stage /> : <AnalyzeStage />)}
+              {stage === "analyze" && (v2on ? <Analyze2Stage /> : <AnalyzeStage />)}
               {stage === "organize" && <OrganizeStage />}
               {stage === "write" && <WriteStage />}
               {stage === "reflect" && <ReflectStage />}
@@ -156,7 +159,10 @@ export { Badge as HeaderBadge };
 
 /** 상단 둥근 막대의 단계 탭. 학생 화면과 「예시 보기」 창이 같은 것을 쓴다. */
 export function StageTabs({ stages, openStages, stage, onGo, groupKey }: { stages: readonly (typeof STAGES)[number][]; openStages: readonly string[]; stage: StageKey; onGo: (k: StageKey) => void; groupKey: string }) {
-  return (
+  const [version, setVersion] = useAnalyzeVersion();
+  const [menu, setMenu] = useState<DOMRect | null>(null);
+  const v = (k: StageKey) => (k === "analyze" ? ` ${version}` : "");
+  return (<>
     <LayoutGroup id={`stages-${groupKey}`}>
       <ol className="pill-bar mx-auto flex h-11 w-fit max-w-full items-center gap-0.5 overflow-x-auto p-1">
         {stages.map((s, i) => {
@@ -165,7 +171,13 @@ export function StageTabs({ stages, openStages, stage, onGo, groupKey }: { stage
           return (
             <li key={s.key} className="shrink-0">
               <button
-                onClick={() => onGo(s.key)}
+                onClick={(e) => {
+                  // 3번 탭: 이미 보고 있을 때 다시 누르면(또는 ▾) 1.0/2.0 고르는 작은 메뉴
+                  if (s.key === "analyze" && (active || (e.target as HTMLElement).closest("[data-ver]"))) setMenu(menu ? null : e.currentTarget.getBoundingClientRect());
+                  onGo(s.key);
+                }}
+                aria-haspopup={s.key === "analyze" ? "menu" : undefined}
+                aria-expanded={s.key === "analyze" ? !!menu : undefined}
                 disabled={!open}
                 aria-current={active ? "step" : undefined}
                 aria-label={`${s.label}${open ? "" : " (잠김)"}`}
@@ -180,8 +192,9 @@ export function StageTabs({ stages, openStages, stage, onGo, groupKey }: { stage
                 <span aria-hidden className={clsx("relative", !active && (open ? "opacity-60" : "opacity-30 grayscale"))}>
                   <StepNum n={i + 1} stage={s.key} />
                 </span>
-                <span className="relative hidden lg:inline">{s.label}{v2(s.key)}</span>
-                <span className="relative lg:hidden">{s.short}{v2(s.key)}</span>
+                <span className="relative hidden lg:inline">{s.label}{v(s.key)}</span>
+                <span className="relative lg:hidden">{s.short}{v(s.key)}</span>
+                {s.key === "analyze" && open ? <span data-ver className="relative -mr-2 flex h-6 w-5 items-center justify-center rounded-full hover:bg-paper-3" title="1.0 / 2.0 고르기"><ChevronDown size={14} className={clsx("transition-transform duration-200", menu && "rotate-180")} /></span> : null}
                 {!open ? <Lock size={13} className="relative" /> : null}
               </button>
             </li>
@@ -189,12 +202,51 @@ export function StageTabs({ stages, openStages, stage, onGo, groupKey }: { stage
         })}
       </ol>
     </LayoutGroup>
-  );
+    {menu ? createPortal(<VersionMenu at={menu} value={version} onClose={() => setMenu(null)} onPick={(next) => { setMenu(null); if (next !== version) { setVersion(next); track("analyze.version", { version: next }, { stage: "analyze" }); } }} />, document.body) : null}
+  </>);
 }
 
+/*
+ * 자료 분석하기 1.0/2.0: 학생이 고른 판을 이 브라우저에 학생별로 기억한다. 고른 적 없으면 scaffold-config의 analyzeV2가 기본값.
+ */
+type Version = "1.0" | "2.0";
+const versionSubs = new Set<() => void>();
+export function useAnalyzeVersion(): [Version, (v: Version) => void] {
+  const { viewer } = useRoomCtx();
+  const key = `analyzeVersion:${viewer.id}`;
+  const saved = useSyncExternalStore((f) => (versionSubs.add(f), () => versionSubs.delete(f)), () => localStorageGet(key), () => null);
+  const version: Version = saved === "1.0" || saved === "2.0" ? saved : SCAFFOLD_CONFIG.analyzeV2 ? "2.0" : "1.0";
+  return [version, (v) => { localStorageSet(key, v); versionSubs.forEach((f) => f()); }];
+}
 
-/** 분석 2.0을 켠 동안 3번 탭 이름 뒤에 「2.0」 */
-const v2 = (k: StageKey) => (k === "analyze" && SCAFFOLD_CONFIG.analyzeV2 ? " 2.0" : "");
+function VersionMenu({ at, value, onPick, onClose }: { at: DOMRect; value: Version; onPick: (v: Version) => void; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const down = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && !(e.target as HTMLElement).closest?.("[aria-haspopup=menu]") && onClose();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("pointerdown", down);
+    window.addEventListener("keydown", key);
+    ref.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus();
+    return () => { window.removeEventListener("pointerdown", down); window.removeEventListener("keydown", key); };
+  }, [onClose]);
+  const items: { v: Version; label: string; desc: string }[] = [
+    { v: "2.0", label: "2.0 (새 방식)", desc: "내 질문 → 문장 카드 → 바구니" },
+    { v: "1.0", label: "1.0 (예전 방식)", desc: "자료 묶기 → 이름 붙이기 → 선별" },
+  ];
+  return (
+    <motion.div ref={ref} role="menu" aria-label="자료 분석하기 판 고르기" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.16 }} className="fixed z-50 w-60 rounded-2xl border border-line bg-surface p-1.5 shadow-lg" style={{ top: at.bottom + 6, left: Math.max(8, at.left + at.width / 2 - 120) }}>
+      {items.map((it) => (
+        <button key={it.v} type="button" role="menuitemradio" aria-checked={it.v === value} onClick={() => onPick(it.v)} className={clsx("pressable flex w-full cursor-pointer items-start gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-paper-2", it.v === value && "bg-accent/10")}>
+          <span className="mt-0.5 w-4 shrink-0 text-accent">{it.v === value ? <Check size={15} /> : null}</span>
+          <span>
+            <span className="block text-[14px] font-semibold">{it.label}</span>
+            <span className="block text-[12px] text-ink-3">{it.desc}</span>
+          </span>
+        </button>
+      ))}
+    </motion.div>
+  );
+}
 
 /** 내용이 크롬 아래로 들어갔을 때만 재질을 켠다 */
 function useScrolled() {
