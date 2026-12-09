@@ -1,7 +1,7 @@
 "use client";
 
 import { shallow } from "@liveblocks/client";
-import { useOthers, useSelf } from "@liveblocks/react/suspense";
+import { useOthers, useSelf } from "./live";
 import { STAGES } from "@/lib/stages";
 import { clsx } from "../ui";
 

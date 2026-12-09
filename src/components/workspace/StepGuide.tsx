@@ -18,9 +18,10 @@ export function StepGuide() {
   const [closedBy, setClosedBy] = useState<Record<string, boolean>>({});
   const [key, setKey] = useState("focus");
   const [room, setRoom] = useState(false); // 본문 왼쪽 바깥 여백에 말풍선이 들어갈 자리가 있는가
+  const [narrow, setNarrow] = useState(false); // 900px 미만: 본문을 밀 수 없으니 접힌 단추로 시작
   const [failedImage, setFailedImage] = useState("");
   const content = STEP_GUIDE_CONTENT[key];
-  const closed = !!closedBy[content.stage];
+  const closed = closedBy[content.stage] ?? narrow;
   const big = useRef<HTMLDialogElement>(null);
   const bubble = useRef<HTMLElement>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
@@ -37,7 +38,9 @@ export function StepGuide() {
       // 지금 안내 중인 구역의 왼쪽 여백에 말풍선이 들어가면 옆에, 아니면 왼쪽 아래에 띄운다.
       const left = active?.getBoundingClientRect().left ?? 0;
       setRoom(window.innerWidth >= 900 && left >= WIDTH + 24);
+      setNarrow(window.innerWidth < 900);
     };
+    measure();
     const observer = new IntersectionObserver((entries) => {
       const visible = entries.filter((entry) => entry.isIntersecting && entry.target instanceof HTMLElement);
       if (!visible.length) return;
@@ -57,6 +60,18 @@ export function StepGuide() {
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); changes.disconnect(); window.removeEventListener("resize", measure); };
   }, []);
+
+  // 말풍선이 펼쳐져 있으면 본문(main)을 오른쪽으로 밀어 말풍선 자리(왼쪽 WIDTH+24px)를 비운다 → 본문과 겹치지 않음
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const apply = () => {
+      const base = (window.innerWidth - Math.min(window.innerWidth, 1400)) / 2; // main(max-w 1400, 가운데)의 왼쪽 끝
+      root.style.setProperty("--guide-inset", !closed && window.innerWidth >= 900 ? `${Math.max(0, WIDTH + 24 - base)}px` : "0px");
+    };
+    apply();
+    window.addEventListener("resize", apply);
+    return () => { window.removeEventListener("resize", apply); root.style.removeProperty("--guide-inset"); };
+  }, [closed]);
 
   useLayoutEffect(() => {
     const f = flight.current;
@@ -117,7 +132,7 @@ export function StepGuide() {
     onClick={() => expand(() => toggle(false))} className={`${pill} flex items-center gap-1.5`}>
     <StepBadge step={content.step} stage={content.stage} />안내 다시 보기
   </button>;
-  return <aside ref={bubble} aria-label="단계 안내" className={`fixed z-30 rounded-xl border border-line bg-surface p-3 text-sm shadow-lg ${room ? "left-2 top-1/2 -translate-y-1/2" : "bottom-[4.5rem] left-2 right-2 min-[900px]:right-auto"}`} style={{ width: room ? WIDTH : undefined, maxWidth: room ? undefined : WIDTH + 40, transformOrigin: "top left" }}>
+  return <aside ref={bubble} aria-label="단계 안내" className={`fixed z-30 rounded-xl border border-line bg-surface p-3 text-sm shadow-lg ${room ? "left-2 top-1/2 -translate-y-1/2" : "bottom-[4.5rem] left-2 right-2 min-[900px]:right-auto"}`} style={{ width: room ? WIDTH : undefined, maxWidth: room ? undefined : WIDTH, transformOrigin: "top left" }}>
     <div className="flex items-start justify-between gap-2"><span className="flex items-center gap-2"><StepBadge step={content.step} stage={content.stage} /><strong>{content.title}</strong></span><span className="flex shrink-0 gap-2"><button type="button" onClick={() => collapse(() => toggle(true))} className="underline cursor-pointer">접기</button><button type="button" aria-label="단계 안내 닫기" onClick={() => collapse(() => toggle(true))} className="cursor-pointer">✕</button></span></div>
     <p className="mt-1">{content.how}</p>
     {/* GIF는 준비된 파일을 원본 그대로 재생한다. */}

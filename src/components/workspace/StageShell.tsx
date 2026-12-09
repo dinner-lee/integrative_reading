@@ -1,6 +1,6 @@
 "use client";
 
-import { useUpdateMyPresence } from "@liveblocks/react/suspense";
+import { useUpdateMyPresence } from "./live";
 import { ArrowLeft, Lock } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import Link from "next/link";
@@ -36,6 +36,8 @@ export function StageShell({
   back,
   settings,
   hideStages = [],
+  right,
+  top,
 }: {
   openStages: string[];
   initialStage?: string | null;
@@ -48,6 +50,10 @@ export function StageShell({
   /** 설정 패널 내용 */
   settings: ReactNode;
   hideStages?: StageKey[];
+  /** 오른쪽 위를 설정 버튼 대신 이것으로 (예시 창의 닫기) */
+  right?: ReactNode;
+  /** 본문 맨 위에 덧붙일 줄 (예시 창의 예시 고르기) */
+  top?: ReactNode;
 }) {
   const { groupId, isOwnGroup, canEdit } = useRoomCtx();
   // 단계마다 쓰는 데이터를 들어오자마자 받아 두어, 단계를 옮길 때 기다리지 않게 한다
@@ -105,7 +111,7 @@ export function StageShell({
 
           {/* 오른쪽: 설정 */}
           <div className="flex items-center justify-end lg:order-last">
-            <SettingsMenu>{settings}</SettingsMenu>
+            {right ?? <SettingsMenu>{settings}</SettingsMenu>}
           </div>
 
           {/* 가운데: 둥근 막대 stepper */}
@@ -114,7 +120,9 @@ export function StageShell({
           </nav>
         </div>
       </header>
-      <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6">
+      {/* --guide-inset: 단계 안내 말풍선(StepGuide)이 펼쳐진 동안 그 자리만큼 본문을 오른쪽으로 민다 */}
+      <main className="mx-auto max-w-[1400px] px-4 py-6 transition-[padding] duration-200 sm:px-6 pl-[max(1rem,var(--guide-inset,0px))] sm:pl-[max(1.5rem,var(--guide-inset,0px))]">
+        {top}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={stage}

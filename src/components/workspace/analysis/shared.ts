@@ -1,7 +1,7 @@
 "use client";
 
 import { LiveObject } from "@liveblocks/client";
-import { useMutation, useStorage } from "@liveblocks/react/suspense";
+import { useMutation, useStorage } from "../live";
 import { useCallback, useMemo } from "react";
 import { trackDebounced } from "@/lib/client/logger";
 import type { SharedConditions } from "../../../../liveblocks.config";

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { useMutation } from "@liveblocks/react/suspense";
+import { useMutation } from "../live";
 import { api } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { useRoomCtx } from "../context";

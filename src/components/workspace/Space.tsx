@@ -1,7 +1,8 @@
 "use client";
 
 import { ClientSideSuspense } from "@liveblocks/react";
-import { RoomProvider, useClient } from "@liveblocks/react/suspense";
+import { RoomProvider } from "@liveblocks/react/suspense";
+import { useClient } from "./live";
 import { User, Users } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { setLogSpace } from "@/lib/client/logger";

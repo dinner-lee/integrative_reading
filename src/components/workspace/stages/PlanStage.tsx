@@ -1,7 +1,7 @@
 "use client";
 
 import { LiveObject } from "@liveblocks/client";
-import { useMutation, useStorage } from "@liveblocks/react/suspense";
+import { useMutation, useStorage } from "../live";
 import { useState } from "react";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { SCAFFOLD_CONTENT } from "@/lib/scaffold-content";

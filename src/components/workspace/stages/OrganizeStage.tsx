@@ -1,7 +1,7 @@
 "use client";
 
 import { LiveList, LiveObject } from "@liveblocks/client";
-import { useMutation, useStorage, useUpdateMyPresence } from "@liveblocks/react/suspense";
+import { useMutation, useStorage, useUpdateMyPresence } from "../live";
 import { ArrowDown, ArrowUp, Check, Ellipsis, GripVertical, MessageCircle, Plus, Trash2, X } from "lucide-react";
 import { AnimatePresence, Reorder, motion } from "motion/react";
 import { nanoid } from "nanoid";

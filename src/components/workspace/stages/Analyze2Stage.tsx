@@ -1,7 +1,7 @@
 "use client";
 
 import { LiveObject } from "@liveblocks/client";
-import { useMutation } from "@liveblocks/react/suspense";
+import { useExampleLive, useMutation } from "../live";
 import { ChevronDown, Search, Undo2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -89,6 +89,7 @@ function useBaskets(enabled: boolean) {
   const [items, setItems] = useState<Record<string, Item> | null>(null);
   const [status, setStatus] = useState<"" | "saving" | "saved" | "error">("");
   const undo = useRef<{ key: string; prev: Item | null }[]>([]);
+  const example = useExampleLive();
   useEffect(() => {
     if (!enabled) return;
     api<{ answers: Record<string, string> }>("/api/reflection")
@@ -99,6 +100,8 @@ function useBaskets(enabled: boolean) {
       });
   }, [enabled]);
   const write = useCallback(async (key: string, next: Item | null, record = true) => {
+    // 「예시 보기」: 바구니를 바꾸지 않고 알리기만
+    if (example) return example.blocked();
     setItems((cur) => {
       if (!cur) return cur;
       if (record) undo.current.push({ key, prev: cur[key] ?? null });
@@ -115,7 +118,7 @@ function useBaskets(enabled: boolean) {
     } catch {
       setStatus("error");
     }
-  }, []);
+  }, [example]);
   const back = useCallback(() => {
     const last = undo.current.pop();
     if (!last) return false;

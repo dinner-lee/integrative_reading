@@ -1,7 +1,7 @@
 "use client";
 
 import { LiveMap } from "@liveblocks/client";
-import { useMutation, useStorage } from "@liveblocks/react/suspense";
+import { useMutation, useStorage } from "../live";
 import { trackDebounced } from "@/lib/client/logger";
 
 /**

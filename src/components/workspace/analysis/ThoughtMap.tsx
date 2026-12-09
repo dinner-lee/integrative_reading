@@ -1,6 +1,6 @@
 "use client";
 
-import { useStorage } from "@liveblocks/react/suspense";
+import { useStorage } from "../live";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationNodeDatum } from "d3-force";
 import { api, ClientApiError } from "@/lib/client/api";

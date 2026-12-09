@@ -1,6 +1,6 @@
 "use client";
 
-import { useStorage } from "@liveblocks/react/suspense";
+import { useStorage } from "../live";
 import { useEffect, useMemo, useState } from "react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";

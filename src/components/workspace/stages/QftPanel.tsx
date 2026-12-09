@@ -1,7 +1,7 @@
 "use client";
 
 import { LiveMap, LiveObject } from "@liveblocks/client";
-import { useMutation, useStorage } from "@liveblocks/react/suspense";
+import { useMutation, useStorage } from "../live";
 import { nanoid } from "nanoid";
 import { useEffect, useRef, useState } from "react";
 import type { QftQuestion } from "../../../../liveblocks.config";
@@ -135,7 +135,7 @@ export function QftPanel() {
     {block("questions", <>
       <div><p className="font-semibold">지금 {questions.length}개 · 10개 이상을 권장해요. 10개 미만이어도 괜찮아요.</p><div className="mt-2 h-2 rounded bg-paper-3"><div className="h-2 rounded bg-primary" style={{ width: `${Math.min(questions.length * 10, 100)}%` }} /></div></div>
       <ul className="grid gap-2 sm:grid-cols-2"><li><StepNum n={1} className="mr-1.5" />최대한 많이 만들기</li><li><StepNum n={2} className="mr-1.5" />토론·판단·정답 말하기 금지</li><li><StepNum n={3} className="mr-1.5" />말한 그대로 적기</li><li><StepNum n={4} className="mr-1.5" />진술문은 질문으로 바꾸기</li></ul>
-      <div className="flex gap-2"><Input aria-label="새 질문" value={draft} disabled={!editable} onChange={(e) => setDraft(e.target.value)} /><button type="button" disabled={!editable || !draft.trim()} onClick={() => { mutate("add", draft); setDraft(""); }} className="rounded-xl border border-line px-3">질문 추가</button></div>
+      <div className="flex gap-2"><Input aria-label="새 질문" value={draft} disabled={!editable} onChange={(e) => setDraft(e.target.value)} /><button type="button" disabled={!editable || !draft.trim()} onClick={() => { mutate("add", draft); setDraft(""); }} className="shrink-0 whitespace-nowrap rounded-xl border border-line px-3">질문 추가</button></div>
     </>)}
     {block("classify", <>
       <p>질문 카드를 끌거나 버튼을 눌러 분류해요.</p>{zone("", "질문 모음")}<div className="grid gap-3 sm:grid-cols-2">{zone("closed", "닫힌 질문")}{zone("open", "열린 질문")}</div>

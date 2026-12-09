@@ -1,6 +1,6 @@
 "use client";
 
-import { useThreads } from "@liveblocks/react/suspense";
+import { useThreads } from "./live";
 import { Composer, Thread } from "@liveblocks/react-ui";
 import { MessageCircle } from "lucide-react";
 import { track } from "@/lib/client/logger";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useStorage } from "@liveblocks/react/suspense";
+import { useStorage } from "../live";
 import { ArrowRight, FileText, GitCompare } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client/api";

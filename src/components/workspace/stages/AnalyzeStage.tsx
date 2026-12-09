@@ -1,7 +1,7 @@
 "use client";
 
 import { LiveList, LiveObject } from "@liveblocks/client";
-import { useMutation, useStorage, useUpdateMyPresence } from "@liveblocks/react/suspense";
+import { useMutation, useStorage, useUpdateMyPresence } from "../live";
 import { ArrowLeft, ArrowRight, Ban, Check, ChartBarBig, ChartBarStacked, ChartColumn, ChartLine, ChartScatter, Gauge, GitCompare, Grid3x3, ListOrdered, Orbit, Sheet, Maximize2, Minimize2, Play, Settings2, Table2, Tags, Type, FileSearch, Share2, type LucideIcon } from "lucide-react";
 import { nanoid } from "nanoid";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

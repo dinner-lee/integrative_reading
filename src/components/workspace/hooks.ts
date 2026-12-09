@@ -1,6 +1,6 @@
 "use client";
 
-import { useBroadcastEvent, useEventListener } from "@liveblocks/react/suspense";
+import { useBroadcastEvent, useEventListener } from "./live";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client/api";
 import type { Material, RunFull, RunSummary } from "./types";
