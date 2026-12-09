@@ -1,6 +1,6 @@
 "use client";
 
-import { FileText, Pencil, Plus, Trash2 } from "lucide-react";
+import { FileText, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
@@ -10,6 +10,7 @@ import { Button, Card, Empty, Modal, Notice, Segmented, SectionTitle, Spinner } 
 import { useRoomCtx } from "../context";
 import { MaterialDetail, MaterialMeta } from "../MaterialDetail";
 import { MaterialForm } from "../MaterialForm";
+import { KeywordImport } from "../KeywordImport";
 import { useScopedMaterials } from "../Space";
 import type { Material } from "../types";
 
@@ -21,6 +22,7 @@ export function CollectStage() {
   const [editing, setEditing] = useState<Material | "new" | null>(null);
   const [viewing, setViewing] = useState<Material | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
   const toast = useToast();
 
   const list = useMemo(
@@ -61,9 +63,14 @@ export function CollectStage() {
         desc="화제와 관련된 자료를 찾아 등록해요."
         actions={
           canEdit ? (
-            <Button variant="primary" onClick={() => setEditing("new")}>
-              <Plus size={16} /> 자료 등록
-            </Button>
+            <span className="flex flex-wrap gap-2">
+              <Button onClick={() => setImporting(true)}>
+                <Search size={16} /> 🔎 키워드로 한꺼번에 불러오기
+              </Button>
+              <Button variant="primary" onClick={() => setEditing("new")}>
+                <Plus size={16} /> 자료 등록
+              </Button>
+            </span>
           ) : null
         }
       />
@@ -145,6 +152,18 @@ export function CollectStage() {
             onSaved={() => {
               setEditing(null);
               notify();
+            }}
+          />
+        ) : null}
+      </Modal>
+      <Modal open={importing} onClose={() => setImporting(false)} title="🔎 키워드로 한꺼번에 불러오기" wide>
+        {importing ? (
+          <KeywordImport
+            existing={materials ?? []}
+            onDone={(created, skipped) => {
+              setImporting(false);
+              notify();
+              toast({ message: `자료 ${created}개를 추가했어요.${skipped ? ` 이미 있던 ${skipped}개는 건너뛰었어요.` : ""}` });
             }}
           />
         ) : null}

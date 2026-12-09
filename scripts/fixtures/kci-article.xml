@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaData>
+  <inputData><key>x</key><apiCode>articleSearch</apiCode><title><![CDATA[스마트폰]]></title></inputData>
+  <outputData>
+    <result><total>2</total></result>
+    <record>
+      <journalInfo><journal-name><![CDATA[교육연구]]></journal-name><publisher-name>가상학회</publisher-name><pub-year>2025</pub-year><pub-mon>3</pub-mon></journalInfo>
+      <articleInfo article-id="ART000001">
+        <title-group><article-title lang="original"><![CDATA[청소년 스마트폰 과의존 연구]]></article-title><article-title lang="english"><![CDATA[A Study]]></article-title></title-group>
+        <author-group><author>가나다</author><author>라마바</author></author-group>
+        <abstract-group><abstract lang="original"><![CDATA[이 연구는 &lt;과의존&gt;을 살핀다.]]></abstract><abstract lang="english">This study…</abstract></abstract-group>
+        <url>https://www.kci.go.kr/kciportal/ci/sereArticleSearch/ciSereArtiView.kci?sereArticleSearchBean.artiId=ART000001</url>
+      </articleInfo>
+    </record>
+    <record>
+      <journalInfo><journal-name>사회와교육</journal-name><pub-year>2024</pub-year></journalInfo>
+      <articleInfo article-id="ART000002">
+        <title-group><article-title lang="original">휴대폰 규제의 효과</article-title></title-group>
+        <author-group><author>사아자</author></author-group>
+      </articleInfo>
+    </record>
+  </outputData>
+</MetaData>
