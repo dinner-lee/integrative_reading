@@ -4,8 +4,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { StepNum } from "../ui";
 import { STEP_GUIDE_CONTENT } from "@/lib/step-guide-content";
 
-/** 단계(탭)마다 접힘을 따로 기억한다: { plan: true, ... }. 처음 가는 단계는 펼친다. */
-const storageKey = "step-guide-closed-by-stage";
+/** 단계(탭)마다 접힘을 따로 기억한다: { plan: true, ... }. 처음 가는 단계는 펼친다.
+ *  v2: 옛 키(step-guide-closed-by-stage)에 남은 접힘은 버리고 한 번 다 펼친다(12/9).
+ *  예시 창은 같은 주소라 저장소를 같이 쓰므로 키를 따로 둔다 → 예시에서 접어도 학생 화면은 그대로. */
+const STORAGE_KEY = "step-guide-closed-v2";
+const storageKey = () => (location.pathname.startsWith("/workspace/example") ? `${STORAGE_KEY}:example` : STORAGE_KEY);
 const WIDTH = 360;
 const EASE = "cubic-bezier(.4,0,.2,1)";
 
@@ -18,7 +21,7 @@ export function StepGuide() {
   const [closedBy, setClosedBy] = useState<Record<string, boolean>>({});
   const [key, setKey] = useState("focus");
   const [room, setRoom] = useState(false); // 본문 왼쪽 바깥 여백에 말풍선이 들어갈 자리가 있는가
-  const [narrow, setNarrow] = useState(false); // 900px 미만: 본문을 밀 수 없으니 접힌 단추로 시작
+  const [narrow, setNarrow] = useState(false); // 900px 미만: 본문을 밀 수 없어 말풍선이 본문을 덮으니 접힌 단추로 시작
   const [failedImage, setFailedImage] = useState("");
   const content = STEP_GUIDE_CONTENT[key];
   const closed = closedBy[content.stage] ?? narrow;
@@ -31,7 +34,7 @@ export function StepGuide() {
   useEffect(() => {
     // 저장된 접힘 상태를 외부 저장소에서 복원한다.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    try { setClosedBy(JSON.parse(localStorage.getItem(storageKey) ?? "{}") ?? {}); } catch { /* 저장소 없이도 안내를 사용할 수 있어요. */ }
+    try { setClosedBy(JSON.parse(localStorage.getItem(storageKey()) ?? "{}") ?? {}); } catch { /* 저장소 없이도 안내를 사용할 수 있어요. */ }
     let active: HTMLElement | null = null;
     let lastKey = "";
     const measure = () => {
@@ -122,8 +125,16 @@ export function StepGuide() {
   const toggle = (value: boolean) => {
     const next = { ...closedBy, [content.stage]: value };
     setClosedBy(next);
-    try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* 저장소가 막혀도 현재 화면에서는 동작해요. */ }
+    try { localStorage.setItem(storageKey(), JSON.stringify(next)); } catch { /* 저장소가 막혀도 현재 화면에서는 동작해요. */ }
   };
+  // 좁은 화면이라 저절로 접힌 채 시작한 단계는 단추를 한 번 통통 튀게 해 안내가 있다는 걸 알린다(단계마다 한 번).
+  const autoClosed = closed && closedBy[content.stage] === undefined;
+  const bounced = useRef(new Set<string>());
+  useEffect(() => {
+    if (!autoClosed || bounced.current.has(content.stage) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    bounced.current.add(content.stage);
+    pillRef.current?.animate([{ transform: "translateY(0)" }, { transform: "translateY(-10px)" }, { transform: "translateY(0)" }, { transform: "translateY(-5px)" }, { transform: "translateY(0)" }], { duration: 700, delay: 300, easing: "ease-out" });
+  }, [autoClosed, content.stage]);
   const src = `/guide/${key}.gif`;
   const hasImage = failedImage !== key;
   // 「예시 보기」 단추(왼쪽 아래 bottom-4) 위로 띄워 겹치지 않게 한다.
