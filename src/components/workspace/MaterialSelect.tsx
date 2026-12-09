@@ -2,6 +2,7 @@
 
 import { CheckSquare, Eye, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { api } from "@/lib/client/api";
 import { useToast } from "../toast";
 import { Button, clsx } from "../ui";
@@ -15,7 +16,7 @@ export const MARQUEE_MIN_OVERLAP = 0.4;
 /**
  * 자료 목록 여러 개 고르기·지우기 (자료 모으기 카드 · 2.0 자료 목록이 함께 쓴다).
  * 체크 ⇧클릭 = 범위, ⌘클릭 = 하나 켜고 끄기. 오른쪽 클릭 = 열기·고치기·고르기·지우기.
- * 빈 곳에서 끌면 네모가 카드 넓이의 40% 이상 덮은 것만 선택(⌘ 누르고 끌면 기존 선택에 더하기·빼기), 가장자리에서 자동 스크롤.
+ * 이 단계 화면의 빈 곳(본문 좌우 여백 포함)에서 끌면 네모가 카드 넓이의 40% 이상 덮은 것만 선택(⌘ 누르고 끌면 기존 선택에 더하기·빼기), 가장자리에서 자동 스크롤.
  * 지우기는 서버의 되살릴 수 있는 지우기(deletedAt) + 몇 초 동안 「되돌리기」.
  */
 export function useMaterialSelect({
@@ -92,36 +93,38 @@ export function useMaterialSelect({
     };
   }, [menu]);
 
-  // ── 끌어서 고르기(바탕화면처럼). 좌표는 영역(areaRef) 안쪽 내용 기준이라 창·영역이 굴러도 맞는다.
+  // ── 끌어서 고르기(바탕화면처럼). 이 단계 화면 어디든 빈 곳(본문 좌우 여백 포함)에서 시작한다.
+  // 네모는 화면(viewport) 좌표로 그리고, 카드 판정도 화면 좌표로 한다(40% 기준 그대로).
   const areaRef = useRef<HTMLDivElement | null>(null);
   const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
-  function onAreaPointerDown(e: React.PointerEvent) {
+  function onPagePointerDown(e: PointerEvent) {
     const el = areaRef.current;
-    if (!el || e.button !== 0 || !ids.length || (e.target as HTMLElement).closest("[data-mat-id], button, a, input, label")) return;
+    const t = e.target as HTMLElement | null;
+    if (!el || !t || e.button !== 0 || !ids.length || !el.getBoundingClientRect().height) return;
+    // 빈 곳만: 눌리는 것·카드·끌기 항목·안내 말풍선·창 위, 글자 바로 위는 제외
+    if (t.closest("[data-mat-id], [data-item], button, a, input, textarea, select, label, [contenteditable=true], [role=menu], [role=dialog], aside, header, nav")) return;
+    if ([...t.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim())) return;
     e.preventDefault();
-    const toLocal = (cx: number, cy: number) => {
-      const r = el.getBoundingClientRect();
-      return { x: cx - r.left + el.scrollLeft, y: cy - r.top + el.scrollTop };
-    };
-    const start = toLocal(e.clientX, e.clientY);
+    const inner = el.contains(t);
+    const st0 = el.scrollTop;
+    const start = { x: e.clientX + window.scrollX, y: e.clientY + window.scrollY };
     const base = new Set(sel);
     const add = e.metaKey || e.ctrlKey;
     let pt = { x: e.clientX, y: e.clientY };
     let raf = 0;
     const update = () => {
-      const cur = toLocal(pt.x, pt.y);
-      const b = { x: Math.min(start.x, cur.x), y: Math.min(start.y, cur.y), w: Math.abs(cur.x - start.x), h: Math.abs(cur.y - start.y) };
+      // 시작점은 문서에 붙어 있다(창이 구르면 같이 움직임). 목록 안에서 시작했으면 목록 스크롤도 따라간다.
+      const sx = start.x - window.scrollX;
+      const sy = start.y - window.scrollY - (inner ? el.scrollTop - st0 : 0);
+      const b = { x: Math.min(sx, pt.x), y: Math.min(sy, pt.y), w: Math.abs(pt.x - sx), h: Math.abs(pt.y - sy) };
       setBox(b);
-      const r = el.getBoundingClientRect();
       const hit = new Set<string>();
       el.querySelectorAll<HTMLElement>("[data-mat-id]").forEach((n) => {
         const id = n.dataset.matId!;
         if (!ids.includes(id)) return;
         const q = n.getBoundingClientRect();
-        const x = q.left - r.left + el.scrollLeft;
-        const y = q.top - r.top + el.scrollTop;
-        const ow = Math.min(x + q.width, b.x + b.w) - Math.max(x, b.x);
-        const oh = Math.min(y + q.height, b.y + b.h) - Math.max(y, b.y);
+        const ow = Math.min(q.right, b.x + b.w) - Math.max(q.left, b.x);
+        const oh = Math.min(q.bottom, b.y + b.h) - Math.max(q.top, b.y);
         if (ow > 0 && oh > 0 && ow * oh >= MARQUEE_MIN_OVERLAP * q.width * q.height) hit.add(id);
       });
       const next = add ? new Set(base) : new Set<string>();
@@ -133,10 +136,11 @@ export function useMaterialSelect({
       const edge = 40;
       const dy = pt.y < edge ? -14 : pt.y > window.innerHeight - edge ? 14 : 0;
       const r = el.getBoundingClientRect();
-      const inner = el.scrollHeight > el.clientHeight ? (pt.y < r.top + edge ? -10 : pt.y > r.bottom - edge ? 10 : 0) : 0;
-      if (inner) el.scrollTop += inner;
+      const inList = pt.x >= r.left && pt.x <= r.right && el.scrollHeight > el.clientHeight;
+      const di = inList ? (pt.y < r.top + edge && pt.y > r.top - edge ? -10 : pt.y > r.bottom - edge && pt.y < r.bottom + edge ? 10 : 0) : 0;
+      if (di) el.scrollTop += di;
       else if (dy) window.scrollBy(0, dy);
-      if (inner || dy) update();
+      if (di || dy) update();
       raf = requestAnimationFrame(tick);
     };
     const move = (ev: PointerEvent) => {
@@ -153,10 +157,22 @@ export function useMaterialSelect({
     window.addEventListener("pointerup", up);
     raf = requestAnimationFrame(tick);
   }
-  const areaProps = { ref: areaRef, onPointerDown: onAreaPointerDown, "data-testid": "material-area" };
-  const areaBox: ReactNode = box ? (
-    <div aria-hidden data-testid="marquee" className="pointer-events-none absolute z-20 rounded-sm border border-accent bg-accent/15" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />
-  ) : null;
+  const downRef = useRef(onPagePointerDown);
+  useEffect(() => {
+    downRef.current = onPagePointerDown;
+  });
+  useEffect(() => {
+    const h = (e: PointerEvent) => downRef.current(e);
+    window.addEventListener("pointerdown", h);
+    return () => window.removeEventListener("pointerdown", h);
+  }, []);
+  const areaProps = { ref: areaRef, "data-testid": "material-area" };
+  const areaBox: ReactNode = box
+    ? createPortal(
+        <div aria-hidden data-testid="marquee" className="pointer-events-none fixed z-[70] rounded-sm border border-accent bg-accent/15" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />,
+        document.body,
+      )
+    : null;
 
   /** 카드·줄에 붙이는 것: 오른쪽 클릭 메뉴, ⌘/⇧ 클릭으로 고르기 */
   const itemProps = (m: Material) => ({
