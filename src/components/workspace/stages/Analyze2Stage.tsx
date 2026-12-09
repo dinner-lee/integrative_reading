@@ -21,7 +21,7 @@ import { useMatchSettings, type MatchHit } from "../MatchDisplay";
 import { useScopedMaterials, useSource } from "../Space";
 import type { Material } from "../types";
 import { AnalyzeStage } from "./AnalyzeStage";
-import { WordMap } from "../analysis/WordMap";
+import { FloatingWordMap } from "../analysis/WordMap";
 
 /*
  * 3단계 자료 분석하기 2.0 — 내 질문에서 시작해 실제 문장을 고르고 바구니 3개에 나눠 담는다.
@@ -163,7 +163,6 @@ export function Analyze2Stage() {
   const [importing, setImporting] = useState(false);
   const [importFrom, setImportFrom] = useState<"news" | "keyword">(SCAFFOLD_CONFIG.newsSearch ? "news" : "keyword");
   const [deep, setDeep] = useState(false);
-  const [view, setView] = useState<"cards" | "map">("cards");
   const [showList, setShowList] = useState(false);
   const [viewing, setViewing] = useState<Material | null>(null);
   const [listError, setListError] = useState<string | null>(null);
@@ -310,30 +309,15 @@ export function Analyze2Stage() {
       {pick.menuEl}
       <MaterialDetail material={viewing} onClose={() => setViewing(null)} stage="analyze" />
 
-      {/* 낱말 지도는 넓게 쓰고 바구니는 아래로 */}
-      <div className={clsx("grid gap-5", view === "cards" && "lg:grid-cols-[minmax(0,1fr)_340px]")}>
+      {/* 낱말 지도는 오른쪽 아래 떠 있는 창(PIP)으로 — ③은 문장 카드만 */}
+      {editable ? <FloatingWordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} /> : null}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         {/* 3. 질문별 문장 카드 */}
         <section aria-labelledby="a2-c">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="a2-c" className="text-[17px] font-bold"><StepNum n={3} stage="analyze" className="mr-1.5" />{view === "map" ? "자료에서 함께 나온 말" : "내 질문과 뜻이 가까운 문장"}</h2>
-            <Segmented
-              size="sm"
-              value={view}
-              onChange={(v) => {
-                setView(v);
-                track("analyze2.view", { view: v }, { stage: "analyze" });
-              }}
-              options={[
-                { value: "cards", label: "문장 카드" },
-                { value: "map", label: "🕸 낱말 지도" },
-              ]}
-            />
-          </div>
-          <p className="mt-0.5 text-[13px] text-ink-3">{view === "map" ? "자주 함께 쓰인 말을 따라가며 문장을 찾아요. 정말 근거가 되는지는 내가 읽고 판단해요." : "정말 답이 되는지는 내가 읽고 판단해요. 카드를 오른쪽 바구니로 끌거나 아래 단추를 눌러 담아요."}</p>
+          <h2 id="a2-c" className="text-[17px] font-bold"><StepNum n={3} stage="analyze" className="mr-1.5" />내 질문과 뜻이 가까운 문장</h2>
+          <p className="mt-0.5 text-[13px] text-ink-3">정말 답이 되는지는 내가 읽고 판단해요. 카드를 오른쪽 바구니로 끌거나 아래 단추를 눌러 담아요.</p>
           {!editable ? (
             <Notice className="mt-3">내 활동 공간에서 문장을 찾고 바구니에 담을 수 있어요.</Notice>
-          ) : view === "map" ? (
-            <WordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} />
           ) : !question ? null : !list.length ? (
             <Notice className="mt-3">자료가 아직 없어요. 「자료 불러오기」로 뉴스를 찾아 넣어 주세요.</Notice>
           ) : found.loading ? (
@@ -351,7 +335,7 @@ export function Analyze2Stage() {
         </section>
 
         {/* 4. 바구니 3개 */}
-        <aside aria-label="바구니" className={clsx(view === "cards" ? "space-y-3 lg:sticky lg:top-24 lg:self-start" : "grid gap-3 md:grid-cols-[auto_1fr_1fr_1fr] md:items-start")}>
+        <aside aria-label="바구니" className="space-y-3 lg:sticky lg:top-24 lg:self-start">
           <div className="flex items-center justify-between">
             <h2 className="text-[17px] font-bold"><StepNum n={4} stage="analyze" className="mr-1.5" />바구니</h2>
             <span className="flex items-center gap-2 text-[12px] text-ink-3" role="status">
