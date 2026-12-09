@@ -1,20 +1,9 @@
 "use client";
 
-import { FileSpreadsheet, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
-import { readTable } from "@/lib/client/sheet";
-import {
-  BIGKINDS_COLUMNS,
-  MAX_IMPORT,
-  PROVIDERS,
-  bigkindsItems,
-  guessBigkindsColumns,
-  markDuplicates,
-  type BigkindsKey,
-  type ImportItem,
-  type Provider,
-} from "@/lib/keyword-import";
+import { MAX_IMPORT, PROVIDERS, markDuplicates, type ImportItem, type Provider } from "@/lib/keyword-import";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { Badge, Button, Field, Input, Notice, Spinner, clsx } from "../ui";
 import type { Material } from "./types";
@@ -22,11 +11,9 @@ import type { Material } from "./types";
 /** scaffold-config 에서 켠 출처만 칩으로 보인다 */
 const SOURCES = (Object.keys(PROVIDERS) as Provider[]).filter((p) => SCAFFOLD_CONFIG.importSources.includes(p));
 
-const COL_LABEL: Record<BigkindsKey, string> = { title: "제목", content: "본문", date: "일자", press: "언론사", writer: "기고자", url: "URL" };
-
-/** 자료 모으기 › 키워드로 한꺼번에 불러오기 (네이버 뉴스 · KCI · RISS · 빅카인즈 엑셀) */
+/** 자료 모으기 › 키워드로 한꺼번에 불러오기 (네이버 뉴스 · KCI · RISS — 키가 필요해서 지금은 숨김) */
 export function KeywordImport({ existing, onDone }: { existing: Material[]; onDone: (created: number, skipped: number) => void }) {
-  const [provider, setProvider] = useState<Provider>(SOURCES[0] ?? "bigkinds");
+  const [provider, setProvider] = useState<Provider>(SOURCES[0] ?? "naver");
   const [available, setAvailable] = useState<Record<string, boolean> | null>(null);
   const [q, setQ] = useState("");
   const [n, setN] = useState(50);
@@ -36,8 +23,6 @@ export function KeywordImport({ existing, onDone }: { existing: Material[]; onDo
   const [error, setError] = useState<string | null>(null);
   const [items, setItems] = useState<(ImportItem & { dup: boolean })[] | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
-  const [table, setTable] = useState<string[][] | null>(null);
-  const [cols, setCols] = useState<Record<BigkindsKey, number> | null>(null);
 
   useEffect(() => {
     api<{ available: Record<string, boolean> }>("/api/materials/search")
@@ -45,7 +30,7 @@ export function KeywordImport({ existing, onDone }: { existing: Material[]; onDo
       .catch((e) => setError((e as Error).message));
   }, []);
 
-  const locked = provider !== "bigkinds" && available !== null && !available[provider];
+  const locked = available !== null && !available[provider];
 
   function show(list: ImportItem[]) {
     const marked = markDuplicates(list, existing);
@@ -53,17 +38,9 @@ export function KeywordImport({ existing, onDone }: { existing: Material[]; onDo
     setPicked(new Set(marked.flatMap((it, i) => (it.dup ? [] : [i]))));
   }
 
-  // 빅카인즈: 표나 열을 바꿀 때마다 미리보기를 다시 만든다
-  function setColumns(t: string[][], c: Record<BigkindsKey, number>) {
-    setTable(t);
-    setCols(c);
-    show(bigkindsItems(t, c).slice(0, MAX_IMPORT));
-  }
-
   function choose(p: Provider) {
     setProvider(p);
     setItems(null);
-    setTable(null);
     setError(null);
   }
 
@@ -85,27 +62,13 @@ export function KeywordImport({ existing, onDone }: { existing: Material[]; onDo
     }
   }
 
-  async function readFile(file: File) {
-    setBusy("엑셀을 읽는 중…");
-    setError(null);
-    try {
-      const t = await readTable(file);
-      if (t.length < 2) throw new Error("머리글 아래에 자료 줄이 없어요.");
-      setColumns(t, guessBigkindsColumns(t[0]));
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(null);
-    }
-  }
-
   async function add() {
     if (!items) return;
     const list = items.filter((_, i) => picked.has(i)).map((it) => ({ title: it.title, content: it.content, url: it.url, source: it.source, publishedAt: it.publishedAt, mediaType: it.mediaType }));
     setBusy(`${list.length}개 자료를 추가하는 중…`);
     setError(null);
     try {
-      const r = await api<{ created: number; skipped: number }>("/api/materials/bulk", { method: "POST", json: { provider, keyword: provider === "bigkinds" ? "" : q.trim(), items: list } });
+      const r = await api<{ created: number; skipped: number }>("/api/materials/bulk", { method: "POST", json: { provider, keyword: q.trim(), items: list } });
       onDone(r.created, r.skipped);
     } catch (e) {
       setError((e as Error).message);
@@ -120,7 +83,7 @@ export function KeywordImport({ existing, onDone }: { existing: Material[]; onDo
     <div className="relative space-y-4" data-testid="keyword-import">
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="출처">
         {SOURCES.map((p) => {
-          const off = p !== "bigkinds" && available !== null && !available[p];
+          const off = available !== null && !available[p];
           return (
             <button
               key={p}
@@ -135,7 +98,7 @@ export function KeywordImport({ existing, onDone }: { existing: Material[]; onDo
                 off && "opacity-45",
               )}
             >
-              {p === "bigkinds" ? <FileSpreadsheet size={14} /> : <Search size={14} />}
+              <Search size={14} />
               {PROVIDERS[p].label}
               {off ? <span className="text-[11px]">· 키 없음</span> : null}
             </button>
@@ -151,62 +114,32 @@ export function KeywordImport({ existing, onDone }: { existing: Material[]; onDo
         </Notice>
       ) : null}
 
-      {provider === "bigkinds" ? (
-        <div className="space-y-3">
-          <Notice>
-            빅카인즈(bigkinds.or.kr)에서 뉴스를 검색한 뒤 「검색결과 다운로드」로 받은 엑셀(.xlsx)을 올려요. 열 이름은 자동으로 맞추고, 틀리면 아래에서 고를 수 있어요.
-          </Notice>
-          <input type="file" accept=".xlsx,.csv,.tsv" aria-label="빅카인즈 엑셀 파일" onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0])} className="block text-sm" />
-          {table && cols ? (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {(Object.keys(BIGKINDS_COLUMNS) as BigkindsKey[]).map((k) => (
-                <label key={k} className="text-[13px] text-ink-2">
-                  {COL_LABEL[k]} 열
-                  <select
-                    value={cols[k]}
-                    onChange={(e) => setColumns(table, { ...cols, [k]: Number(e.target.value) })}
-                    className={clsx("mt-1 block w-full rounded-md bg-field px-2 py-1.5 text-sm text-ink", cols[k] < 0 && (k === "title" || k === "content") && "ring-2 ring-bad")}
-                  >
-                    <option value={-1}>(없음)</option>
-                    {table[0].map((h, i) => (
-                      <option key={i} value={i}>
-                        {h || `${i + 1}번째 열`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
-          ) : null}
+      <form
+        className="grid gap-3 sm:grid-cols-[1fr_7rem]"
+        onSubmit={(e) => {
+          e.preventDefault();
+          search();
+        }}
+      >
+        <Field label="키워드">
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="예: 청소년 스마트폰 사용" disabled={locked} />
+        </Field>
+        <Field label={`개수(최대 ${MAX_IMPORT})`}>
+          <Input type="number" min={1} max={MAX_IMPORT} value={n} onChange={(e) => setN(Math.min(MAX_IMPORT, Math.max(1, Number(e.target.value) || 1)))} disabled={locked} />
+        </Field>
+        <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
+          <Field label="기간(선택)">
+            <span className="flex items-center gap-2">
+              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="시작일" disabled={locked} className="w-40" />
+              ~
+              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="끝일" disabled={locked} className="w-40" />
+            </span>
+          </Field>
+          <Button type="submit" variant="primary" disabled={locked || !!busy}>
+            <Search size={15} /> 불러오기
+          </Button>
         </div>
-      ) : (
-        <form
-          className="grid gap-3 sm:grid-cols-[1fr_7rem]"
-          onSubmit={(e) => {
-            e.preventDefault();
-            search();
-          }}
-        >
-          <Field label="키워드">
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="예: 청소년 스마트폰 사용" disabled={locked} />
-          </Field>
-          <Field label={`개수(최대 ${MAX_IMPORT})`}>
-            <Input type="number" min={1} max={MAX_IMPORT} value={n} onChange={(e) => setN(Math.min(MAX_IMPORT, Math.max(1, Number(e.target.value) || 1)))} disabled={locked} />
-          </Field>
-          <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
-            <Field label="기간(선택)">
-              <span className="flex items-center gap-2">
-                <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="시작일" disabled={locked} className="w-40" />
-                ~
-                <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="끝일" disabled={locked} className="w-40" />
-              </span>
-            </Field>
-            <Button type="submit" variant="primary" disabled={locked || !!busy}>
-              <Search size={15} /> 불러오기
-            </Button>
-          </div>
-        </form>
-      )}
+      </form>
 
       {error ? <Notice tone="bad">{error}</Notice> : null}
 

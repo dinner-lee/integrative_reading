@@ -37,6 +37,7 @@ export const materialSelect = {
   url: true,
   source: true,
   publishedAt: true,
+  imageUrl: true,
   content: true,
   note: true,
   inputMethod: true,

@@ -4,7 +4,7 @@ import { ApiError, handle, requireGroupedStudent } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { markDuplicates } from "@/lib/keyword-import";
 import { logEvent } from "@/lib/log";
-import { MAX_NEWS, NEWS_UA, decodeHtml, extractArticle, parseBingRss, robotsAllows, type NewsHit } from "@/lib/news-search";
+import { MAX_NEWS, NEWS_UA, decodeHtml, extractArticle, httpsImage, ogImage, parseBingRss, robotsAllows, type NewsHit } from "@/lib/news-search";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 
 // ponytail: 서버 프로세스 하나 기준 초당 1건. 여러 대로 늘리면 공용 대기열이 필요하다.
@@ -30,28 +30,27 @@ function guard() {
   if (!SCAFFOLD_CONFIG.newsSearch) throw new ApiError(404, "뉴스 검색이 꺼져 있어요.");
 }
 
-/** GET /api/materials/news?q=필터버블 — 최대 20건 목록(제목·언론사·날짜·요약). 본문은 아직 안 가져온다. */
+/**
+ * GET /api/materials/news?q=필터버블&page=0 — Bing 뉴스 한 쪽(약 10건)씩. 화면이 쪽마다 불러 진행률을 보이고, 20건이 차면 멈춘다.
+ * 목록(제목·언론사·날짜·요약·RSS 그림)만 준다. 본문은 아직 안 가져온다.
+ */
 export const GET = handle(async (req: Request) => {
   guard();
   await requireGroupedStudent();
-  const q = (new URL(req.url).searchParams.get("q") ?? "").trim();
+  const sp = new URL(req.url).searchParams;
+  const q = (sp.get("q") ?? "").trim();
+  const page = Math.min(4, Math.max(0, Number(sp.get("page")) || 0));
   if (!q || q.length > 100) throw new ApiError(400, "키워드를 1~100자로 적어 주세요.");
-  const hits: NewsHit[] = [];
-  const seen = new Set<string>();
   try {
-    for (let first = 1; first <= 41 && hits.length < MAX_NEWS; first += 10) {
-      const res = await politeFetch(`https://www.bing.com/news/search?${new URLSearchParams({ q, format: "rss", setlang: "ko", cc: "KR", first: String(first) })}`);
-      if (!res.ok) throw new ApiError(502, `뉴스 검색 서버가 거절했어요(${res.status}). 잠시 뒤 다시 해 보세요.`);
-      const page = parseBingRss(await res.text()).filter((h) => h.title && !seen.has(h.url) && seen.add(h.url));
-      if (!page.length) break;
-      hits.push(...page);
-    }
+    const res = await politeFetch(`https://www.bing.com/news/search?${new URLSearchParams({ q, format: "rss", setlang: "ko", cc: "KR", first: String(1 + page * 10) })}`);
+    if (!res.ok) throw new ApiError(502, `뉴스 검색 서버가 거절했어요(${res.status}). 잠시 뒤 다시 해 보세요.`);
+    const items: NewsHit[] = parseBingRss(await res.text()).filter((h) => h.title);
+    return NextResponse.json({ items, max: MAX_NEWS });
   } catch (e) {
     if (e instanceof ApiError) throw e;
     console.error(e);
     throw new ApiError(502, "뉴스 검색에 실패했어요(시간 초과 또는 연결 문제). 잠시 뒤 다시 해 보세요.");
   }
-  return NextResponse.json({ items: hits.slice(0, MAX_NEWS) });
 });
 
 const Hit = z.object({
@@ -60,10 +59,11 @@ const Hit = z.object({
   source: z.string().trim().max(200).nullable(),
   publishedAt: z.string().trim().max(50).nullable(),
   summary: z.string().trim().max(2000),
+  image: z.string().trim().max(1000).nullish(),
 });
 const Body = z.object({ keyword: z.string().trim().max(100).default(""), items: z.array(Hit).min(1, "고른 기사가 없어요.").max(MAX_NEWS) });
 
-/** POST — 고른 기사마다 robots.txt 확인 → 원문에서 본문 추출(실패하면 요약 + 원문 링크) → 내 모둠 자료로 추가. */
+/** POST — 고른 기사마다 (화면은 진행률을 보이려고 한 건씩 보낸다) robots.txt 확인 → 원문에서 본문 추출(실패하면 요약 + 원문 링크) → 내 모둠 자료로 추가. */
 export const POST = handle(async (req: Request) => {
   guard();
   const st = await requireGroupedStudent();
@@ -73,17 +73,20 @@ export const POST = handle(async (req: Request) => {
   const existing = await db.material.findMany({ where: { groupId: st.groupId, deletedAt: null }, select: { title: true, url: true } });
   const fresh = markDuplicates(items, existing).filter((it) => !it.dup);
 
-  const results: { title: string; chars: number; full: boolean; reason: string | null }[] = [];
+  const results: { title: string; chars: number; full: boolean; reason: string | null; image: string | null }[] = [];
   for (const it of fresh) {
     let body = "";
     let reason: string | null = null;
+    let image = httpsImage(it.image);
     try {
       if (!(await allowed(it.url))) reason = "robots.txt 가 막음";
       else {
         const res = await politeFetch(it.url);
         if (!res.ok) reason = `원문 응답 ${res.status}`;
         else {
-          body = extractArticle(decodeHtml(await res.arrayBuffer(), res.headers.get("content-type")));
+          const html = decodeHtml(await res.arrayBuffer(), res.headers.get("content-type"));
+          body = extractArticle(html);
+          image ??= ogImage(html, res.url || it.url);
           if (!body) reason = "본문을 찾지 못함";
         }
       }
@@ -98,6 +101,7 @@ export const POST = handle(async (req: Request) => {
         url: it.url,
         source: it.source,
         publishedAt: it.publishedAt,
+        imageUrl: image,
         mediaType: "news",
         isOnline: true,
         note: `뉴스 검색에서 ‘${keyword}’(으)로 불러온 자료${body ? " (원문 본문 자동 추출, 분석용)" : " (요약만)"}`,
@@ -107,7 +111,7 @@ export const POST = handle(async (req: Request) => {
         authorId: st.id,
       },
     });
-    results.push({ title: it.title, chars: body.length, full: !!body, reason });
+    results.push({ title: it.title, chars: body.length, full: !!body, reason, image });
   }
 
   await logEvent({

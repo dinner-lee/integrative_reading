@@ -12,7 +12,10 @@ import { Button, Collapse, Modal, Notice, Segmented, Spinner, StepNum, clsx } fr
 import { userKey, useRoomCtx } from "../context";
 import { DraggableItem, useDragToDrop } from "../dnd";
 import { KeywordImport } from "../KeywordImport";
-import { NewsSearch } from "../NewsSearch";
+import { NewsSearch, NewsThumb } from "../NewsSearch";
+import { Elapsed } from "../Elapsed";
+import { MaterialDetail } from "../MaterialDetail";
+import { useMaterialSelect } from "../MaterialSelect";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { useMatchSettings, type MatchHit } from "../MatchDisplay";
 import { useScopedMaterials, useSource } from "../Space";
@@ -156,7 +159,17 @@ export function Analyze2Stage() {
   const [importing, setImporting] = useState(false);
   const [importFrom, setImportFrom] = useState<"news" | "keyword">(SCAFFOLD_CONFIG.newsSearch ? "news" : "keyword");
   const [deep, setDeep] = useState(false);
+  const [showList, setShowList] = useState(false);
+  const [viewing, setViewing] = useState<Material | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
   const toast = useToast();
+  const pick = useMaterialSelect({
+    list,
+    canDelete: (m) => editable && (ctx.space.kind === "group" || !!m.author),
+    notify,
+    onOpen: setViewing,
+    onError: setListError,
+  });
 
   // 쓸 근거에 담으면 1.0의 「선정」 자리에도 표시한다 (이미 정한 판단은 덮지 않음)
   const markSelected = useMutation(({ storage }, materialId: string, why: string) => {
@@ -257,14 +270,40 @@ export function Analyze2Stage() {
       {/* 2. 자료 넣기 */}
       <section aria-labelledby="a2-m" className="flex flex-wrap items-center gap-3 rounded-2xl border border-line p-4">
         <h2 id="a2-m" className="text-[17px] font-bold"><StepNum n={2} stage="analyze" className="mr-1.5" />자료</h2>
-        <span className="text-sm text-ink-2">모둠 자료 {list.length}개</span>
+        <button type="button" onClick={() => setShowList((v) => !v)} aria-expanded={showList} className="pressable flex cursor-pointer items-center gap-1 text-sm text-ink-2 hover:text-ink">
+          모둠 자료 {list.length}개 <ChevronDown size={14} className={clsx("transition-transform duration-200", showList && "rotate-180")} />
+        </button>
         {list.length < 10 ? <span className="text-sm text-warn">자료가 많을수록 잘 찾아요</span> : null}
         {editable ? (
           <Button className="ml-auto cursor-pointer" onClick={() => setImporting(true)}>
             <Search size={15} /> 자료 불러오기
           </Button>
         ) : null}
+        <Collapse open={showList && list.length > 0} className="basis-full">
+          <div className="space-y-2 pt-1">
+            {listError ? <Notice tone="bad">{listError}</Notice> : null}
+            {pick.toolbar}
+            {/* 줄 사이·아래 빈 곳에서 끌면 네모로 고르기 */}
+            <div {...pick.areaProps} className="relative max-h-72 select-none overflow-auto rounded-lg border border-line pb-6">
+            {pick.areaBox}
+            <ul className="divide-y divide-line text-[13px]">
+              {list.map((m) => (
+                <li key={m.id} {...pick.itemProps(m)} className={clsx("flex items-center gap-2.5 px-2.5 py-1.5", pick.sel.has(m.id) && "bg-accent/8")}>
+                  {pick.checkbox(m)}
+                  <NewsThumb src={m.imageUrl} label={m.source ?? m.title} size={32} className="rounded-md" />
+                  <button type="button" onClick={() => setViewing(m)} className="min-w-0 flex-1 cursor-pointer truncate text-left font-medium hover:text-accent" title={m.title}>
+                    {m.title}
+                  </button>
+                  <span className="shrink-0 text-ink-3">{[m.source, m.publishedAt?.slice(0, 10)].filter(Boolean).join(" · ")}</span>
+                </li>
+              ))}
+            </ul>
+            </div>
+          </div>
+        </Collapse>
       </section>
+      {pick.menuEl}
+      <MaterialDetail material={viewing} onClose={() => setViewing(null)} stage="analyze" />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         {/* 3. 질문별 문장 카드 */}
@@ -274,9 +313,9 @@ export function Analyze2Stage() {
           {!editable ? (
             <Notice className="mt-3">내 활동 공간에서 문장을 찾고 바구니에 담을 수 있어요.</Notice>
           ) : !question ? null : !list.length ? (
-            <Notice className="mt-3">자료가 아직 없어요. 「빅카인즈 엑셀 올리기」로 자료를 넣어 주세요.</Notice>
+            <Notice className="mt-3">자료가 아직 없어요. 「자료 불러오기」로 뉴스를 찾아 넣어 주세요.</Notice>
           ) : found.loading ? (
-            <p className="mt-4 flex items-center gap-2 text-sm text-ink-3"><Spinner /> 뜻이 가까운 문장을 찾는 중…</p>
+            <p className="mt-4 flex items-center gap-2 text-sm text-ink-3"><Spinner /> 뜻이 가까운 문장을 찾는 중… <Elapsed typical="1~2초" note="처음 한 번은 뜻 모델을 불러오느라 10초쯤 걸려요" /></p>
           ) : found.error ? (
             <Notice tone="bad" className="mt-3">{found.error}</Notice>
           ) : (
@@ -350,20 +389,21 @@ export function Analyze2Stage() {
       </section>
 
       <Modal open={importing} onClose={() => setImporting(false)} title="🔎 자료 불러오기" wide>
-        {importing && SCAFFOLD_CONFIG.newsSearch ? (
+        {importing && SCAFFOLD_CONFIG.newsSearch && SCAFFOLD_CONFIG.importSources.length ? (
           <div className="mb-4">
             <Segmented
               value={importFrom}
               onChange={setImportFrom}
               options={[
                 { value: "news", label: "🔎 뉴스 검색" },
-                { value: "keyword", label: "📄 빅카인즈 엑셀" },
+                { value: "keyword", label: "🔑 키워드로 불러오기" },
               ]}
             />
           </div>
         ) : null}
         {importing && importFrom === "news" ? (
           <NewsSearch
+            storeKey={`${ctx.groupId}:analyze2`}
             existing={list}
             onDone={(created, skipped, results) => {
               setImporting(false);
@@ -437,7 +477,10 @@ function SentenceCard({
         <Highlight text={hit.sentence} words={hit.sharedWords ?? []} />
       </p>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-ink-3">
-        <span className="font-medium text-ink-2">{material?.title ?? "자료"}</span>
+        <span className="flex min-w-0 items-center gap-1.5 font-medium text-ink-2">
+          {material?.imageUrl ? <NewsThumb src={material.imageUrl} label={material.source} size={28} className="rounded-md" /> : null}
+          {material?.title ?? "자료"}
+        </span>
         {material?.source ? <span>{material.source}</span> : null}
         {material?.publishedAt ? <span>{material.publishedAt.slice(0, 10)}</span> : null}
         <span className="flex items-center gap-1.5" title="내 질문(또는 고른 문장)과 뜻이 얼마나 가까운지예요. 근거로 맞는지는 내가 판단해요.">
@@ -500,7 +543,7 @@ function Similar({ hit, placedOf, onPut, drag, byId, list, hitsByKey }: { hit: M
     <div className="mt-3 border-l-2 border-accent/40 pl-3" onPointerDownCapture={(e) => e.stopPropagation()}>
       <p className="text-[13px] font-semibold text-ink-2">이 문장과 뜻이 비슷한 다른 문장</p>
       {found.loading ? (
-        <p className="mt-2 flex items-center gap-2 text-[13px] text-ink-3"><Spinner /> 찾는 중…</p>
+        <p className="mt-2 flex items-center gap-2 text-[13px] text-ink-3"><Spinner /> 찾는 중… <Elapsed typical="1~2초" /></p>
       ) : found.error ? (
         <p className="mt-2 text-[13px] text-bad">{found.error}</p>
       ) : !hits.length ? (

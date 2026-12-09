@@ -9,6 +9,7 @@ export type Material = {
   url: string | null;
   source: string | null;
   publishedAt: string | null;
+  imageUrl?: string | null;
   content: string;
   note: string | null;
   inputMethod: "manual" | "file";

@@ -3,21 +3,21 @@
 import { FileText, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState } from "react";
-import { api } from "@/lib/client/api";
 import { springs } from "../../motion";
 import { useToast } from "../../toast";
-import { Button, Card, Empty, Modal, Notice, Segmented, SectionTitle, Spinner } from "../../ui";
+import { Button, Card, Empty, Modal, Notice, Segmented, SectionTitle, Spinner, clsx } from "../../ui";
 import { useRoomCtx } from "../context";
 import { MaterialDetail, MaterialMeta } from "../MaterialDetail";
 import { MaterialForm } from "../MaterialForm";
 import { KeywordImport } from "../KeywordImport";
-import { NewsSearch } from "../NewsSearch";
+import { NewsSearch, NewsThumb } from "../NewsSearch";
+import { useMaterialSelect } from "../MaterialSelect";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { useScopedMaterials } from "../Space";
 import type { Material } from "../types";
 
 export function CollectStage() {
-  const { canEdit, viewer } = useRoomCtx();
+  const { canEdit, viewer, groupId } = useRoomCtx();
   // 개별 생성이면 이 공간 주인이 모은 자료 + 선생님이 준 자료만
   const { materials, error, notify, scopedTo } = useScopedMaterials();
   const [filter, setFilter] = useState<"all" | "mine">("all");
@@ -34,30 +34,15 @@ export function CollectStage() {
   );
   const onlineCount = (materials ?? []).filter((m) => m.isOnline).length;
 
-  // 바로 지우고 되돌릴 기회를 준다 (확인 창은 되돌릴 수 없는 일에만)
-  async function remove(m: Material) {
-    try {
-      await api(`/api/materials/${m.id}`, { method: "DELETE" });
-      setDeleteError(null);
-      notify();
-      toast({
-        message: `‘${m.title}’ 자료를 지웠어요.`,
-        action: {
-          label: "되돌리기",
-          onClick: async () => {
-            try {
-              await api(`/api/materials/${m.id}/restore`, { method: "POST" });
-              notify();
-            } catch (e) {
-              setDeleteError((e as Error).message);
-            }
-          },
-        },
-      });
-    } catch (e) {
-      setDeleteError((e as Error).message);
-    }
-  }
+  // 바로 지우고 되돌릴 기회를 준다 (확인 창은 되돌릴 수 없는 일에만). 여러 개 고르기·오른쪽 클릭 메뉴도 여기서
+  const pick = useMaterialSelect({
+    list,
+    canDelete: (m) => canEdit && !(scopedTo && !m.author),
+    notify,
+    onOpen: setViewing,
+    onEdit: setEditing,
+    onError: setDeleteError,
+  });
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -80,9 +65,12 @@ export function CollectStage() {
 
       {materials ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-ink-2">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink-2">
+            <span>
             {scopedTo ? (scopedTo.id === viewer.id ? "내 자료" : `${scopedTo.name}의 자료`) : "모둠 자료"} <b className="text-ink">{materials.length}</b>개 (온라인 {onlineCount}, 오프라인 {materials.length - onlineCount})
-          </p>
+            </span>
+            {pick.toolbar}
+          </div>
           {canEdit && !scopedTo ? (
             <Segmented
               size="sm"
@@ -112,18 +100,29 @@ export function CollectStage() {
         </Empty>
       ) : null}
 
+      {/* 빈 곳에서 끌면 네모로 여러 개 고르기 */}
+      <div {...pick.areaProps} className="relative -m-2 select-none p-2 pb-16">
+      {pick.areaBox}
       <ul className="grid gap-3 md:grid-cols-2">
         <AnimatePresence initial={false}>
         {list.map((m) => (
           <motion.li key={m.id} layout initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97 }} transition={springs.default}>
-            <Card className="flex h-full flex-col p-4">
-              <MaterialMeta m={m} />
-              <button onClick={() => setViewing(m)} className="mt-2 text-left text-[15px] font-bold leading-snug hover:text-accent">
-                {m.title}
-              </button>
-              <p className="mt-1 text-[13px] text-ink-3">
-                {[m.source, m.publishedAt].filter(Boolean).join(", ") || "출처 정보 없음"}
-              </p>
+            <Card className={clsx("flex h-full flex-col p-4", pick.sel.has(m.id) && "ring-2 ring-accent")} {...pick.itemProps(m)}>
+              <div className="flex items-center gap-2">
+                {pick.checkbox(m)}
+                <MaterialMeta m={m} />
+              </div>
+              <div className="mt-2 flex gap-3">
+                {m.imageUrl ? <NewsThumb src={m.imageUrl} label={m.source} size={64} /> : null}
+                <div className="min-w-0">
+                  <button onClick={() => setViewing(m)} className="text-left text-[15px] font-bold leading-snug hover:text-accent">
+                    {m.title}
+                  </button>
+                  <p className="mt-1 text-[13px] text-ink-3">
+                    {[m.source, m.publishedAt].filter(Boolean).join(", ") || "출처 정보 없음"}
+                  </p>
+                </div>
+              </div>
               <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-ink-2">{m.content}</p>
               <div className="mt-auto flex items-center justify-between pt-3 text-[13px] text-ink-3">
                 <span>
@@ -134,7 +133,7 @@ export function CollectStage() {
                     <Button size="sm" variant="ghost" onClick={() => setEditing(m)} aria-label="고치기">
                       <Pencil size={14} />
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => remove(m)} aria-label="지우기">
+                    <Button size="sm" variant="ghost" onClick={() => pick.remove([m])} aria-label="지우기">
                       <Trash2 size={14} />
                     </Button>
                   </span>
@@ -145,6 +144,7 @@ export function CollectStage() {
         ))}
         </AnimatePresence>
       </ul>
+      </div>
 
       <Modal open={editing !== null} onClose={() => setEditing(null)} title={editing === "new" ? "자료 등록" : "자료 고치기"} wide>
         {editing !== null ? (
@@ -160,20 +160,21 @@ export function CollectStage() {
         ) : null}
       </Modal>
       <Modal open={importing} onClose={() => setImporting(false)} title="🔎 키워드로 한꺼번에 불러오기" wide>
-        {importing && SCAFFOLD_CONFIG.newsSearch ? (
+        {importing && SCAFFOLD_CONFIG.newsSearch && SCAFFOLD_CONFIG.importSources.length ? (
           <div className="mb-4">
             <Segmented
               value={importFrom}
               onChange={setImportFrom}
               options={[
                 { value: "news", label: "🔎 뉴스 검색" },
-                { value: "keyword", label: "📄 빅카인즈 엑셀" },
+                { value: "keyword", label: "🔑 키워드로 불러오기" },
               ]}
             />
           </div>
         ) : null}
         {importing && importFrom === "news" ? (
           <NewsSearch
+            storeKey={`${groupId}:collect`}
             existing={materials ?? []}
             onDone={(created, skipped, results) => {
               setImporting(false);
@@ -193,6 +194,7 @@ export function CollectStage() {
           />
         ) : null}
       </Modal>
+      {pick.menuEl}
       <MaterialDetail material={viewing} onClose={() => setViewing(null)} stage="collect" />
     </div>
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import { FileUp, Globe, BookOpen } from "lucide-react";
+import { Elapsed } from "./Elapsed";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
 import { ONLINE_MEDIA, OFFLINE_MEDIA } from "@/lib/media";
@@ -254,7 +255,7 @@ export function MaterialForm({
             />
             {extracting ? (
               <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-surface/80 text-sm text-ink-2">
-                <Spinner /> 글자로 바꾸는 중…
+                <Spinner /> 글자로 바꾸는 중… <Elapsed typical="5초 안팎" note="쪽수가 많은 PDF·사진 글자 읽기는 더 걸려요" />
               </div>
             ) : null}
           </div>

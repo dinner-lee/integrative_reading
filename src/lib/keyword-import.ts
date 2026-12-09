@@ -1,10 +1,10 @@
 /**
  * 「키워드로 한꺼번에 불러오기」의 출처 정보와 응답 파서.
- * 서버(검색 라우트)와 브라우저(빅카인즈 엑셀)·시험(scripts/check-keyword-import.ts)이 함께 쓴다. 키는 여기서 읽지 않는다.
+ * 서버(검색 라우트)·시험(scripts/check-keyword-import.ts)이 함께 쓴다. 키는 여기서 읽지 않는다.
  */
 
-export type Provider = "naver" | "kci" | "riss" | "bigkinds";
-export type ApiProvider = Exclude<Provider, "bigkinds">;
+export type Provider = "naver" | "kci" | "riss";
+export type ApiProvider = Provider;
 
 export type ImportItem = {
   provider: Provider;
@@ -24,21 +24,27 @@ export const PROVIDERS: Record<Provider, { label: string; env: string[]; keyHelp
   },
   kci: { label: "KCI 논문", env: ["KCI_API_KEY"], keyHelp: "KCI 오픈API 키가 필요해요(무료)." },
   riss: { label: "RISS 논문", env: ["RISS_API_KEY"], keyHelp: "RISS 검색 API 키가 필요해요(비영리 기관 신청). RISS는 초록을 주지 않아 서지 정보만 들어와요." },
-  bigkinds: { label: "빅카인즈 엑셀", env: [], keyHelp: "" },
 };
 
 export const MAX_IMPORT = 300;
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const ENTITIES: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+  lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", sbquo: "‚", bdquo: "„", laquo: "«", raquo: "»", lsaquo: "‹", rsaquo: "›",
+  middot: "·", hellip: "…", ndash: "–", mdash: "—", bull: "•", prime: "′", Prime: "″", times: "×", divide: "÷",
+  copy: "©", reg: "®", trade: "™", deg: "°", plusmn: "±", para: "¶", sect: "§", hyphen: "‐", shy: "",
+  larr: "←", rarr: "→", uarr: "↑", darr: "↓", harr: "↔", rArr: "⇒", lArr: "⇐", euro: "€", yen: "¥", pound: "£", cent: "¢",
+  ensp: " ", emsp: " ", thinsp: " ", zwj: "", zwnj: "", lrm: "", rlm: "",
+};
 
-/** HTML·XML 조각을 맨글로: CDATA·태그를 벗기고 엔티티를 푼다. */
+const decodeEntities = (s: string) =>
+  s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) =>
+    e[0] === "#" ? String.fromCodePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : (ENTITIES[e] ?? ENTITIES[e.toLowerCase()] ?? m),
+  );
+
+/** HTML·XML 조각을 맨글로: CDATA·태그를 벗기고 엔티티를 푼다(RSS 처럼 두 번 감싼 &amp;lsquo; 도 풀리게 두 번). */
 export function plain(s: string | null | undefined): string {
-  return (s ?? "")
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) =>
-      e[0] === "#" ? String.fromCodePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : (ENTITIES[e.toLowerCase()] ?? m),
-    )
+  return decodeEntities(decodeEntities((s ?? "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, "")))
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -145,47 +151,6 @@ export function parseRiss(xml: string): { items: ImportItem[]; total: number; er
     };
   });
   return { items, total: Number(first(xml, "totalcount")) || 0, error: err && err !== "0" ? first(xml, "ErrorMessage") || `오류 ${err}` : null };
-}
-
-/** 빅카인즈 「검색결과 다운로드」 엑셀의 열 이름(여러 이름 허용) */
-export const BIGKINDS_COLUMNS = {
-  title: ["제목", "title", "기사제목"],
-  content: ["본문", "content", "기사본문", "내용"],
-  date: ["일자", "date", "날짜", "발행일"],
-  press: ["언론사", "press", "매체", "provider"],
-  writer: ["기고자", "기자", "byline"],
-  url: ["URL", "링크", "url", "주소"],
-} as const;
-export type BigkindsKey = keyof typeof BIGKINDS_COLUMNS;
-
-const norm = (s: string) => s.toLowerCase().replace(/[\s_\-()*/]/g, "");
-
-/** 머리글에서 열 위치를 자동으로 찾는다(못 찾으면 -1). */
-export function guessBigkindsColumns(header: string[]): Record<BigkindsKey, number> {
-  const h = header.map(norm);
-  return Object.fromEntries(
-    (Object.keys(BIGKINDS_COLUMNS) as BigkindsKey[]).map((k) => [k, h.findIndex((c) => BIGKINDS_COLUMNS[k].some((a) => norm(a) === c))]),
-  ) as Record<BigkindsKey, number>;
-}
-
-/** 표(첫 줄 머리글)와 열 위치로 자료를 만든다. 제목이 빈 줄은 뺀다. 본문이 비면 제목으로 채운다. */
-export function bigkindsItems(table: string[][], idx: Record<BigkindsKey, number>): ImportItem[] {
-  const at = (r: string[], k: BigkindsKey) => (idx[k] >= 0 ? (r[idx[k]] ?? "").trim() : "");
-  return table
-    .slice(1)
-    .map((r) => {
-      const url = at(r, "url");
-      return {
-        provider: "bigkinds" as const,
-        title: at(r, "title"),
-        content: at(r, "content") || at(r, "title"),
-        url: /^https?:\/\//i.test(url) ? url : null,
-        source: [at(r, "press"), at(r, "writer")].filter(Boolean).join(" · ") || null,
-        publishedAt: normDate(at(r, "date")),
-        mediaType: "news" as const,
-      };
-    })
-    .filter((it) => it.title);
 }
 
 const key = (s: string) => s.toLowerCase().replace(/\s+/g, "");

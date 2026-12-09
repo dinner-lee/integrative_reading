@@ -93,6 +93,8 @@ model Material {
   url           String?
   source        String?
   publishedAt   String?
+  /// 기사 대표 그림 주소(뉴스 검색에서 불러온 자료). 파일은 복사하지 않고 주소만
+  imageUrl      String?
   content       String
   note          String?
   /// manual: 직접 입력 / file: 파일에서 변환

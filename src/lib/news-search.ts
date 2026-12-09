@@ -5,12 +5,33 @@
  */
 import { normDate, plain } from "./keyword-import";
 
-export type NewsHit = { title: string; url: string; source: string | null; publishedAt: string | null; summary: string };
+export type NewsHit = { title: string; url: string; source: string | null; publishedAt: string | null; summary: string; image: string | null };
 
 export const NEWS_UA = "integrative-writing-lab/0.1 (classroom research prototype)";
 export const MAX_NEWS = 20;
 
 const tag = (xml: string, name: string) => plain(xml.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`))?.[1]);
+
+/** 그림 주소를 https 로(http 는 혼합 콘텐츠로 막힌다). 주소가 아니면 null. 파일은 복사하지 않고 주소만 쓴다. */
+export function httpsImage(u: string | null | undefined): string | null {
+  const v = (u ?? "").trim().replace(/^\/\//, "https://").replace(/^http:\/\//i, "https://");
+  return /^https:\/\/[^\s"'<>]+$/i.test(v) && v.length <= 1000 ? v : null;
+}
+
+/** 원문 페이지의 대표 그림(og:image → twitter:image). 본문 가져올 때 같은 HTML 에서 읽는다. */
+export function ogImage(html: string, base: string): string | null {
+  for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const tagText = m[0];
+    if (!/(property|name)\s*=\s*["'](og:image(:secure_url)?|twitter:image(:src)?)["']/i.test(tagText)) continue;
+    const c = tagText.match(/content\s*=\s*["']([^"']+)["']/i)?.[1];
+    if (!c) continue;
+    try {
+      const img = httpsImage(new URL(plain(c), base).href);
+      if (img) return img;
+    } catch {}
+  }
+  return null;
+}
 
 /** Bing 뉴스 RSS. 링크는 apiclick 주소라 url= 값에서 원문 주소를 꺼낸다. */
 export function parseBingRss(xml: string): NewsHit[] {
@@ -21,7 +42,7 @@ export function parseBingRss(xml: string): NewsHit[] {
       url = new URL(link).searchParams.get("url") || link;
     } catch {}
     if (!/^https?:\/\//i.test(url)) return [];
-    return [{ title: tag(it, "title"), url, source: tag(it, "News:Source") || null, publishedAt: normDate(tag(it, "pubDate")), summary: tag(it, "description") }];
+    return [{ title: tag(it, "title"), url, source: tag(it, "News:Source") || null, publishedAt: normDate(tag(it, "pubDate")), summary: tag(it, "description"), image: httpsImage(tag(it, "News:Image")) }];
   });
 }
 

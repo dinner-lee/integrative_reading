@@ -1,8 +1,7 @@
 // 키 없이 도는 「키워드로 한꺼번에 불러오기」 파서 시험 (가짜 응답 fixture)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readSheet } from "read-excel-file/node";
-import { bigkindsItems, guessBigkindsColumns, inRange, markDuplicates, normDate, parseKci, parseNaverNews, parseRiss } from "../src/lib/keyword-import";
+import { inRange, markDuplicates, normDate, parseKci, parseNaverNews, parseRiss, plain } from "../src/lib/keyword-import";
 
 const fx = (f: string) => readFileSync(`scripts/fixtures/${f}`, "utf8");
 
@@ -34,17 +33,14 @@ assert.equal(riss.items[0].title, "스마트폰 사용 시간과 학업");
 assert.match(riss.items[0].content, /가나다, 교육논총, 12\(3\), 2023/);
 assert.equal(parseRiss("<record><head><totalcount>0</totalcount><Error>004</Error><ErrorMessage>인증 오류</ErrorMessage></head></record>").error, "인증 오류");
 
-async function main() {
-const table = (await readSheet(readFileSync("scripts/fixtures/bigkinds-sample.xlsx"))).map((r) => r.map((c) => (c == null ? "" : String(c))));
-const cols = guessBigkindsColumns(table[0]);
-assert.deepEqual(cols, { title: 4, content: 7, date: 1, press: 2, writer: 3, url: 8 });
-const bk = bigkindsItems(table, cols);
-assert.equal(bk.length, 3);
-assert.deepEqual(bk[0], { provider: "bigkinds", title: "청소년 스마트폰 과의존 늘어", content: "과의존 위험군이 늘었다는 조사가 나왔다.", url: "https://example.com/n1", source: "가상일보 · 홍길동 기자", publishedAt: "2026-12-01", mediaType: "news" });
-assert.equal(bk[1].content, "학교 휴대폰 수거 논쟁");
-assert.equal(bk[1].url, null);
-
-const marked = markDuplicates(bk, [{ title: "학교 휴대폰  수거 논쟁", url: null }]);
+const marked = markDuplicates(
+  [
+    { title: "청소년 스마트폰 과의존 늘어", url: "https://example.com/n1" },
+    { title: "학교 휴대폰 수거 논쟁", url: null },
+    { title: "학교휴대폰 수거 논쟁", url: "https://example.com/n3" },
+  ],
+  [{ title: "학교 휴대폰  수거 논쟁", url: null }],
+);
 assert.deepEqual(marked.map((m) => m.dup), [false, true, true]); // 기존과 같은 제목 · 목록 안 같은 제목
 
 assert.equal(normDate("2026.12.09"), "2026-12-09");
@@ -52,9 +48,7 @@ assert.ok(inRange("2026-03-02", "2026-01-01", "2026-12-31"));
 assert.ok(!inRange("2025-12-31", "2026-01-01"));
 assert.ok(inRange("2026", "2026-05-01", "2026-06-01"));
 
-console.log("키워드 불러오기: 네이버 2건·KCI 2건·RISS 1건·빅카인즈 3행 파싱, 중복·날짜 거르기 모두 통과");
-}
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+// HTML 기호: 오마이뉴스 등 &lsquo; · 두 번 감싼 &amp;rsquo; · 숫자 기호
+assert.equal(plain("&lsquo;필터버블&rsquo; &ldquo;알고리즘&rdquo; &middot; 끝&hellip; &amp;rsquo;x&#8217; &#x2014;"), "‘필터버블’ “알고리즘” · 끝… ’x’ —");
+
+console.log("키워드 불러오기: 네이버 2건·KCI 2건·RISS 1건 파싱, 중복·날짜 거르기·HTML 기호 풀기 모두 통과");

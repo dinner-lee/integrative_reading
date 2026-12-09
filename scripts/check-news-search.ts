@@ -1,11 +1,11 @@
 // 「🔎 뉴스 검색」 순수 함수 시험 (네트워크 없이)
 import assert from "node:assert/strict";
-import { decodeHtml, extractArticle, parseBingRss, robotsAllows, trimTail } from "../src/lib/news-search";
+import { decodeHtml, extractArticle, ogImage, parseBingRss, robotsAllows, trimTail } from "../src/lib/news-search";
 
-const rss = `<rss><channel><item><title>필터버블 &apos;네&apos;</title><link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fwww.ajunews.com%2fview%2f1&amp;c=1</link><description>요약 &amp; 설명</description><pubDate>Wed, 26 Jan 2022 07:48:00 GMT</pubDate><News:Source>아주경제</News:Source></item><item><title>x</title><link>javascript:1</link></item></channel></rss>`;
+const rss = `<rss><channel><item><title>필터버블 &apos;네&apos;</title><link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fwww.ajunews.com%2fview%2f1&amp;c=1</link><description>요약 &amp; 설명</description><pubDate>Wed, 26 Jan 2022 07:48:00 GMT</pubDate><News:Source>아주경제</News:Source><News:Image>http://www.bing.com/th?id=ONUT.abc&amp;pid=News</News:Image></item><item><title>x</title><link>javascript:1</link></item></channel></rss>`;
 const hits = parseBingRss(rss);
 assert.equal(hits.length, 1);
-assert.deepEqual(hits[0], { title: "필터버블 '네'", url: "https://www.ajunews.com/view/1", source: "아주경제", publishedAt: "2022-01-26", summary: "요약 & 설명" });
+assert.deepEqual(hits[0], { title: "필터버블 '네'", url: "https://www.ajunews.com/view/1", source: "아주경제", publishedAt: "2022-01-26", summary: "요약 & 설명", image: "https://www.bing.com/th?id=ONUT.abc&pid=News" });
 
 const robots = "User-agent: GPTBot\nDisallow: /\n\nUser-agent: *\nDisallow: /news/\nAllow: /news/view/\nDisallow: /*.pdf$\n";
 assert.equal(robotsAllows(robots, "/news/view/1"), true);
@@ -41,4 +41,10 @@ assert.ok(!extractArticle(`<div id="article_body"><p>${long}</p><p>관련기사<
 
 const euc = new Uint8Array([0xc7, 0xca]); // "필" in EUC-KR
 assert.equal(decodeHtml(euc.buffer, "text/html; charset=euc-kr"), "필");
+// 원문 대표 그림: og:image(상대 주소·http → https), 없으면 null
+assert.equal(ogImage(`<meta content="/img/a.jpg" property="og:image">`, "http://news.example.com/v/1"), "https://news.example.com/img/a.jpg");
+assert.equal(ogImage(`<meta name="twitter:image" content="https://x.com/b.png">`, "https://a.com/"), "https://x.com/b.png");
+assert.equal(ogImage(`<meta property="og:title" content="제목">`, "https://a.com/"), null);
+// RSS 요약의 HTML 기호(두 번 감싼 것 포함)
+assert.equal(parseBingRss(`<item><title>&amp;lsquo;필터&amp;rsquo; &amp;middot; 버블</title><link>https://a.com/1</link><description>x</description></item>`)[0].title, "‘필터’ · 버블");
 console.log("news-search OK");

@@ -15,7 +15,7 @@ const Item = z.object({
 });
 
 const Body = z.object({
-  provider: z.enum(["naver", "kci", "riss", "bigkinds"]),
+  provider: z.enum(["naver", "kci", "riss"]),
   keyword: z.string().trim().max(300).default(""),
   items: z.array(Item).min(1, "고른 자료가 없어요.").max(MAX_IMPORT, `한 번에 ${MAX_IMPORT}개까지 추가할 수 있어요.`),
 });
