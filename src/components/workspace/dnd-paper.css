@@ -1,0 +1,22 @@
+/* 끌어 옮기는 카드 = 종이 카드(포스트잇). 입력칸(오목한 칸)과 한눈에 구분되게 떠 있는 그림자 + 위쪽 테이프.
+   li.paper-card 로 globals 의 .card-sm 그림자보다 우선한다. 들림(hover·drag)은 dnd.tsx 의 motion 이 맡는다. */
+li.paper-card {
+  position: relative;
+  box-shadow:
+    0 1px 1px rgb(0 0 0 / 0.07),
+    2px 3px 0 -1px rgb(0 0 0 / 0.04),
+    3px 8px 14px -6px rgb(0 0 0 / 0.24);
+}
+li.paper-card::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  width: 44px;
+  height: 13px;
+  transform: translateX(-50%) rotate(-3deg);
+  border-radius: 2px;
+  background: color-mix(in oklch, var(--accent) 30%, transparent);
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.08);
+  pointer-events: none;
+}

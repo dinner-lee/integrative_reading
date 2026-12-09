@@ -2,7 +2,7 @@ import { SCAFFOLD_CONFIG } from "./scaffold-config";
 
 export const COACH_STUDENT_PER_MINUTE = 5;
 export const COACH_CLASS_PER_DAY = 200;
-export const COACH_FAILURE = "지금은 코치가 쉬어요";
+export const COACH_FAILURE = "지금은 Tip을 불러오지 못했어요";
 export type CoachKind = "question" | "evidence";
 export type CoachResult = { kind?: "open" | "closed" | "unclear"; hint?: string; followup: string[] };
 

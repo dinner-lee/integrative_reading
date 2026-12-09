@@ -58,8 +58,8 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
     <input
       ref={ref}
       className={clsx(
-        "h-11 w-full rounded-[var(--field-radius)] bg-field px-3.5 text-[15px] text-ink shadow-[var(--field-shadow)] placeholder:text-ink-3",
-        "focus:outline-none focus:shadow-[var(--field-shadow),0_0_0_2px_var(--focus)] disabled:bg-paper-2 disabled:shadow-none",
+        "h-11 w-full rounded-[var(--field-radius)] bg-paper-2/70 px-3.5 text-[15px] text-ink shadow-[inset_0_2px_4px_rgb(0_0_0/0.09),inset_0_0_0_1px_rgb(0_0_0/0.07)] placeholder:text-ink-3",
+        "focus:outline-none focus:bg-field focus:shadow-[inset_0_2px_4px_rgb(0_0_0/0.09),0_0_0_2px_var(--focus)] disabled:bg-paper-2 disabled:shadow-none",
         className,
       )}
       {...rest}
@@ -75,8 +75,8 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
     <textarea
       ref={ref}
       className={clsx(
-        "w-full rounded-[var(--field-radius)] bg-field px-3.5 py-2.5 text-[15px] leading-relaxed text-ink shadow-[var(--field-shadow)] placeholder:text-ink-3",
-        "focus:outline-none focus:shadow-[var(--field-shadow),0_0_0_2px_var(--focus)] disabled:bg-paper-2 disabled:shadow-none",
+        "w-full rounded-[var(--field-radius)] bg-paper-2/70 px-3.5 py-2.5 text-[15px] leading-relaxed text-ink shadow-[inset_0_2px_4px_rgb(0_0_0/0.09),inset_0_0_0_1px_rgb(0_0_0/0.07)] placeholder:text-ink-3",
+        "focus:outline-none focus:bg-field focus:shadow-[inset_0_2px_4px_rgb(0_0_0/0.09),0_0_0_2px_var(--focus)] disabled:bg-paper-2 disabled:shadow-none",
         className,
       )}
       {...rest}
@@ -99,8 +99,8 @@ export const FloatField = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLI
             {...rest}
             placeholder=" "
             className={clsx(
-              "h-14 w-full rounded-[var(--field-radius)] bg-field px-3.5 pb-1.5 pt-6 text-[15px] text-ink shadow-[var(--field-shadow)]",
-              "focus:outline-none focus:shadow-[var(--field-shadow),0_0_0_2px_var(--focus)] disabled:bg-paper-2 disabled:shadow-none",
+              "h-14 w-full rounded-[var(--field-radius)] bg-paper-2/70 px-3.5 pb-1.5 pt-6 text-[15px] text-ink shadow-[inset_0_2px_4px_rgb(0_0_0/0.09),inset_0_0_0_1px_rgb(0_0_0/0.07)]",
+              "focus:outline-none focus:bg-field focus:shadow-[inset_0_2px_4px_rgb(0_0_0/0.09),0_0_0_2px_var(--focus)] disabled:bg-paper-2 disabled:shadow-none",
               inputClassName,
             )}
           />

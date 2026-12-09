@@ -41,6 +41,8 @@ let nextId = 0;
 const mocks: Record<string, any> = {
   "@liveblocks/client": { LiveObject: TestObject, LiveMap: TestMap },
   "@liveblocks/react/suspense": { useStorage: (selector: (root: ReturnType<typeof snapshot>) => unknown) => selector(snapshot()), useMutation: (fn: (...args: any[]) => void) => (...args: any[]) => fn({ storage: root }, ...args) },
+  "../live": { useStorage: (selector: (root: ReturnType<typeof snapshot>) => unknown) => selector(snapshot()), useMutation: (fn: (...args: any[]) => void) => (...args: any[]) => fn({ storage: root }, ...args) },
+  "@/lib/step-guide-content": { STEP_GUIDE_CONTENT: new Proxy({}, { get: () => ({ step: "1", title: "" }) }) },
   nanoid: { nanoid: () => `q${++nextId}` },
   react: { ...createRequire(import.meta.url)("react"), useState: (initial: unknown) => [initial, () => {}], useRef: (initial: unknown) => ({ current: initial }), useEffect: () => {} },
   "@/lib/scaffold-config": { SCAFFOLD_CONFIG: {} },

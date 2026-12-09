@@ -4,6 +4,7 @@ import { motion, type PanInfo } from "motion/react";
 import { useCallback, useState, type ReactNode } from "react";
 import { springs } from "../motion";
 import { clsx } from "../ui";
+import "./dnd-paper.css";
 
 /**
  * 포인터 드래그로 항목을 다른 통에 놓기.
@@ -68,10 +69,11 @@ export function DraggableItem({
       dragSnapToOrigin
       dragMomentum={false}
       dragElastic={1}
-      whileDrag={{ scale: 1.02, zIndex: 40, boxShadow: "0 16px 40px -16px rgb(0 0 0 / 0.35)" }}
-      transition={springs.drop}
+      whileHover={enabled ? { y: -2, rotate: -0.4, boxShadow: "0 2px 2px rgb(0 0 0 / 0.06), 4px 12px 20px -8px rgb(0 0 0 / 0.3)" } : undefined}
+      whileDrag={{ scale: 1.04, rotate: 1.2, zIndex: 40, boxShadow: "0 4px 6px rgb(0 0 0 / 0.08), 8px 24px 40px -14px rgb(0 0 0 / 0.45)" }}
+      transition={{ ...springs.drop, layout: { type: "spring", bounce: 0.1, duration: 0.3 } }}
       data-item={id}
-      className={clsx("relative", enabled && "touch-none", className)}
+      className={clsx("relative", "paper-card", enabled && "touch-none", className)}
       {...(enabled ? handlers : {})}
     >
       {children}
