@@ -3,13 +3,14 @@
 import { LiveMap, LiveObject } from "@liveblocks/client";
 import { useMutation, useStorage } from "@liveblocks/react/suspense";
 import { nanoid } from "nanoid";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { QftQuestion } from "../../../../liveblocks.config";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { CoachButton } from "../CoachButton";
 import { QFT_CONTENT } from "@/lib/qft-content";
 import { track, trackDebounced } from "@/lib/client/logger";
-import { Input, Section, StepNum, Textarea } from "../../ui";
+import { Input, StepNum, Textarea } from "../../ui";
+import { STEP_GUIDE_CONTENT } from "@/lib/step-guide-content";
 import { userKey, useRoomCtx } from "../context";
 import { DraggableItem, useDragToDrop } from "../dnd";
 
@@ -23,6 +24,8 @@ export function QftPanel() {
   const [pending, setPending] = useState<string | null>(null);
   const [rewrite, setRewrite] = useState("");
   const [message, setMessage] = useState("");
+  const [editing, setEditing] = useState(false);
+  const majorRef = useRef<HTMLSelectElement>(null);
   const [rankMessage, setRankMessage] = useState<{ text: string } | null>(null);
   useEffect(() => {
     if (!rankMessage) return;
@@ -100,19 +103,50 @@ export function QftPanel() {
   const hint = (valid: boolean) => SCAFFOLD_CONFIG.dropPulse && dragged ? (valid ? <p className="text-xs font-semibold text-accent">여기에 놓아요</p> : null) : null;
   const zoneClass = (valid: boolean, target: string) => SCAFFOLD_CONFIG.dropPulse && dragged ? valid ? `drop-pulse ${drag.over === target ? "drop-over" : ""}` : "drop-muted" : "";
   const zone = (mark: "" | "closed" | "open", title: string) => <div data-drop={mark || "pool"} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(mark !== dragged?.mark, mark || "pool")}`}><h4 className="font-semibold">{title}</h4>{hint(mark !== dragged?.mark)}<ul>{questions.filter((q) => q.mark === mark && !selected.includes(q.id)).map(card)}</ul></div>;
-  return <Section panel title="질문 만들기" desc="상황을 읽고 떠오른 질문을 직접 만들어 자료 찾기로 이어 가요.">
-    <div className="space-y-5 text-sm">
-      <label className="block font-semibold">관심 전공<select value={major} onChange={(e) => setMajor(e.target.value)} className="mt-2 block w-full rounded-xl border border-line bg-surface p-3"><option value="">전공을 골라요</option>{[...new Set(QFT_CONTENT.map((x) => x.major))].map((m) => <option key={m}>{m}</option>)}</select></label>
-      <div className="flex flex-wrap gap-2">{QFT_CONTENT.filter((x) => x.major === major).map((x) => <button type="button" key={x.text} disabled={!editable} onClick={() => mutate("focus", x.text, "recommended")} className="rounded-full border border-line bg-surface px-3 py-2">{x.tags.join(" · ")}</button>)}</div>
-      <label data-guide="focus" className="block font-semibold">질문 초점 · 추천 상황 또는 직접 쓴 상황<Textarea rows={4} value={qft?.focus ?? ""} disabled={!editable} onChange={(e) => mutate("focus", e.target.value, "custom")} /></label>
-      <div data-guide="questions"><h3 className="font-semibold">질문 쏟아내기 · {questions.length}개</h3><p>10개 이상을 권장해요. 10개 미만이어도 괜찮아요.</p><div className="mt-2 h-2 rounded bg-paper-3"><div className="h-2 rounded bg-primary" style={{ width: `${Math.min(questions.length * 10, 100)}%` }} /></div></div>
+  const focus = qft?.focus ?? "";
+  const writing = editing;
+  /** 말풍선 단계 배지와 같은 번호·모양으로 하위 단계마다 따로 카드 */
+  const block = (key: string, children: React.ReactNode, title?: string) => {
+    const g = STEP_GUIDE_CONTENT[key];
+    return <section data-guide={key} aria-label={`${g.step} 단계 ${title ?? g.title}`} className="panel px-6 py-6 text-sm sm:px-8 sm:py-7">
+      <h2 className="mb-4 flex items-center gap-2 text-lg font-bold tracking-tight"><StepNum n={g.step} stage="plan" />{title ?? g.title}</h2>
+      <div className="space-y-4">{children}</div>
+    </section>;
+  };
+  return <div className="space-y-5">
+    {block("focus", <>
+      <p className="text-ink-3">상황을 읽고 떠오른 질문을 직접 만들어 자료 찾기로 이어 가요.</p>
+      <label className="block font-semibold">관심 전공<select ref={majorRef} value={major} onChange={(e) => setMajor(e.target.value)} className="mt-2 block w-full cursor-pointer rounded-xl border border-line bg-surface p-3"><option value="">전공을 골라요</option>{[...new Set(QFT_CONTENT.map((x) => x.major))].map((m) => <option key={m}>{m}</option>)}</select></label>
+      {major ? <div className="flex flex-wrap gap-2" aria-label="추천 상황">{QFT_CONTENT.filter((x) => x.major === major).map((x) => <button type="button" key={x.text} disabled={!editable} aria-pressed={focus === x.text} onClick={() => { mutate("focus", x.text, "recommended"); setEditing(false); }} className={`cursor-pointer rounded-full border px-3 py-2 ${focus === x.text ? "border-accent bg-accent-soft font-semibold" : "border-line bg-surface"}`}>{x.tags.join(" · ")}</button>)}</div> : null}
+      <div>
+        <p className="mb-2 font-semibold">질문 초점 · {qft?.focusSource === "custom" && focus ? "직접 쓴 상황" : "추천 상황"}</p>
+        {writing ? <>
+          <Textarea autoFocus rows={4} aria-label="질문 초점 직접 쓰기" value={focus} disabled={!editable} onChange={(e) => mutate("focus", e.target.value, "custom")} placeholder="질문을 만들 상황을 직접 써요." />
+          <button type="button" onClick={() => setEditing(false)} className="mt-2 cursor-pointer rounded-xl border border-line px-3 py-1.5">다 썼어요</button>
+        </> : focus ? <blockquote className="rounded-xl border-l-4 border-accent bg-paper-2 px-4 py-3 leading-relaxed text-ink">
+          <p className="whitespace-pre-line">{focus}</p>
+          {editable ? <div className="mt-3 flex gap-2 text-[13px]"><button type="button" onClick={() => majorRef.current?.focus()} className="cursor-pointer rounded-full border border-line bg-surface px-3 py-1">바꾸기</button><button type="button" onClick={() => setEditing(true)} className="cursor-pointer rounded-full border border-line bg-surface px-3 py-1">✏ 직접 쓰기</button></div> : null}
+        </blockquote> : <div className="rounded-xl border border-dashed border-line px-4 py-3 text-ink-3">
+          위에서 전공을 고르면 추천 상황이 나와요.
+          {editable ? <button type="button" onClick={() => setEditing(true)} className="ml-2 cursor-pointer rounded-full border border-line bg-surface px-3 py-1 text-ink">✏ 직접 쓰기</button> : null}
+        </div>}
+      </div>
+    </>, "질문 만들기 · 질문 초점")}
+    {block("questions", <>
+      <div><p className="font-semibold">지금 {questions.length}개 · 10개 이상을 권장해요. 10개 미만이어도 괜찮아요.</p><div className="mt-2 h-2 rounded bg-paper-3"><div className="h-2 rounded bg-primary" style={{ width: `${Math.min(questions.length * 10, 100)}%` }} /></div></div>
       <ul className="grid gap-2 sm:grid-cols-2"><li><StepNum n={1} className="mr-1.5" />최대한 많이 만들기</li><li><StepNum n={2} className="mr-1.5" />토론·판단·정답 말하기 금지</li><li><StepNum n={3} className="mr-1.5" />말한 그대로 적기</li><li><StepNum n={4} className="mr-1.5" />진술문은 질문으로 바꾸기</li></ul>
       <div className="flex gap-2"><Input aria-label="새 질문" value={draft} disabled={!editable} onChange={(e) => setDraft(e.target.value)} /><button type="button" disabled={!editable || !draft.trim()} onClick={() => { mutate("add", draft); setDraft(""); }} className="rounded-xl border border-line px-3">질문 추가</button></div>
-      <div data-guide="classify"><p>질문 카드를 끌거나 버튼을 눌러 분류해요.</p>{zone("", "질문 모음")}<div className="grid gap-3 sm:grid-cols-2">{zone("closed", "닫힌 질문")}{zone("open", "열린 질문")}</div></div>
+    </>)}
+    {block("classify", <>
+      <p>질문 카드를 끌거나 버튼을 눌러 분류해요.</p>{zone("", "질문 모음")}<div className="grid gap-3 sm:grid-cols-2">{zone("closed", "닫힌 질문")}{zone("open", "열린 질문")}</div>
       {pending && <div className="rounded-xl bg-paper-2 p-3"><label className="block font-semibold">열린 질문으로 바꿔 써 보세요 <span className="block font-normal">{questions.find((q) => q.id === pending)?.text}</span><Input value={rewrite} onChange={(e) => setRewrite(e.target.value)} /></label><button type="button" disabled={!rewrite.trim()} onClick={() => { mutate("rewrite", rewrite, pending); setPending(null); }} className="mr-3 mt-2 underline">변환본 만들기</button><button type="button" onClick={() => setPending(null)} className="underline">취소</button></div>}
-      <div data-guide="priority"><h3 className="font-semibold">닫힌·열린 질문의 우선순위 1~3위</h3><div className="grid gap-3 sm:grid-cols-3">{[0, 1, 2].map((i) => { const q = questions.find((item) => item.id === selected[i]); return <div key={i} data-drop={`rank${i}`} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(!!dragged?.mark, `rank${i}`)}`}><strong>{i + 1}위</strong>{hint(!!dragged?.mark)}{q && <><ul>{card(q)}</ul>{editable && <button type="button" className="underline" onClick={() => mutate("unpick", q.id)}>순위에서 빼기</button>}</>}</div>; })}</div>
-      <p aria-live="polite">{rankMessage?.text}</p></div><label className="block font-semibold">고른 이유<Input value={qft?.reason ?? ""} disabled={!editable} onChange={(e) => mutate("reason", e.target.value)} /></label>
-      <button data-guide="apply" type="button" disabled={!editable || !selected.some(Boolean)} onClick={() => { const previous = memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? ""; const addition = selected.map((id) => questions.find((q) => q.id === id)?.text ?? "").filter(Boolean); if ([previous.trimEnd(), ...addition].filter(Boolean).join("\n").length > 1000) { setMessage("질문 칸의 1000자 한도를 넘어 추가하지 못했어요. 기존 내용을 확인해 주세요."); return; } mutate("apply", ""); setMessage("고른 질문을 내 계획에 추가했어요."); }} className="rounded-xl bg-primary px-4 py-2 text-on-primary disabled:opacity-50">고른 질문을 내 계획에 추가</button><p role="status">{message}</p>
-    </div>
-  </Section>;
+    </>)}
+    {block("priority", <>
+      <p className="font-semibold">닫힌·열린 질문의 우선순위 1~3위</p><div className="grid gap-3 sm:grid-cols-3">{[0, 1, 2].map((i) => { const q = questions.find((item) => item.id === selected[i]); return <div key={i} data-drop={`rank${i}`} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(!!dragged?.mark, `rank${i}`)}`}><strong>{i + 1}위</strong>{hint(!!dragged?.mark)}{q && <><ul>{card(q)}</ul>{editable && <button type="button" className="underline" onClick={() => mutate("unpick", q.id)}>순위에서 빼기</button>}</>}</div>; })}</div>
+      <p aria-live="polite">{rankMessage?.text}</p><label className="block font-semibold">고른 이유<Input value={qft?.reason ?? ""} disabled={!editable} onChange={(e) => mutate("reason", e.target.value)} /></label>
+    </>)}
+    {block("apply", <>
+      <button type="button" disabled={!editable || !selected.some(Boolean)} onClick={() => { const previous = memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? ""; const addition = selected.map((id) => questions.find((q) => q.id === id)?.text ?? "").filter(Boolean); if ([previous.trimEnd(), ...addition].filter(Boolean).join("\n").length > 1000) { setMessage("질문 칸의 1000자 한도를 넘어 추가하지 못했어요. 기존 내용을 확인해 주세요."); return; } mutate("apply", ""); setMessage("고른 질문을 내 계획에 추가했어요."); }} className="rounded-xl bg-primary px-4 py-2 text-on-primary disabled:opacity-50">고른 질문을 내 계획에 추가</button><p role="status">{message}</p>
+    </>)}
+  </div>;
 }
