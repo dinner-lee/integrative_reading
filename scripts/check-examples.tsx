@@ -4,6 +4,7 @@ import { EXAMPLES } from "../src/lib/scaffold-examples";
 import { QFT_CONTENT } from "../src/lib/qft-content";
 import { exampleBoard, exampleDraftHtml, exampleMatch, exampleMaterials, examplePhraseMap, exampleReflection, exampleRun, sentencesOf } from "../src/lib/example-data";
 import { GROUP_DRAFT_FIELD } from "../src/lib/rooms";
+import { scaffoldLength } from "../src/lib/scaffold-content";
 import type { ExampleRuns } from "../src/lib/example-data";
 
 // 「예시 보기」 모범작: 3세트 × 6단계 필수 칸이 모두 「완성」 상태로 채워졌는지 본다.
@@ -80,11 +81,15 @@ EXAMPLES.forEach((e, i) => {
   assert.ok(full(b.titles[GROUP_DRAFT_FIELD]), `${t}: 글 제목`);
   assert.ok(html.includes("<blockquote>") && html.includes("「"), `${t}: 근거 인용 + 출처`);
   const len = textOf(html).length;
-  assert.ok(len >= 750 && len <= 1200, `${t}: 글 ${len}자`);
+  // 앱 분량 기준(scaffoldLength): 600~800자가 「권장 분량」. 모범작은 760~795자, 13~16문장
+  assert.ok(len >= 760 && len <= 795, `${t}: 글 ${len}자 (760~795)`);
+  assert.equal(scaffoldLength(textOf(html)).status, "권장 분량", `${t}: 진행 표시 권장 분량`);
+  const sentences = (textOf(html).match(/[.?!](?=\s|$)/g) ?? []).length;
+  assert.ok(sentences >= 13 && sentences <= 16, `${t}: ${sentences}문장 (13~16)`);
 
   // ⑥ 성찰: 질문 다섯 답 전부 + 고쳐쓰기 전후
   for (const k of ["compare", "conditions", "limit", "peer", "role"]) assert.ok(full(r[k], 80), `${t}: 성찰 ${k}`);
   assert.ok(r.peer.includes("고치기 전") && r.peer.includes("고친 뒤"), `${t}: 고쳐쓰기 전후`);
-  console.log(`${i + 1}. ${t}: 질문 ${qs.length} · 자료 ${mats.length} · 바구니 ${cards.length} · 개요 ${b.outline.length}칸 · 글 ${len}자`);
+  console.log(`${i + 1}. ${t}: 질문 ${qs.length} · 자료 ${mats.length} · 바구니 ${cards.length} · 개요 ${b.outline.length}칸 · 글 ${len}자 ${sentences}문장`);
 });
 console.log("3 examples × 6 stages: 필수 칸 모두 채움");
