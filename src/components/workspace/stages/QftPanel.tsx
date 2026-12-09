@@ -14,6 +14,53 @@ import { STEP_GUIDE_CONTENT } from "@/lib/step-guide-content";
 import { userKey, useRoomCtx } from "../context";
 import { DraggableItem, useDragToDrop } from "../dnd";
 
+const SCENARIO_PARTS = ["무슨 일", "좋다고 보는 쪽", "걱정하는 쪽", "정해지지 않은 것"];
+
+/** 추천 상황 카드: 그림 + 두 줄 요약, 「자세히 보기」로 구체 상황과 관련 기사를 펼친다. */
+function ScenarioCard({ x, chosen, disabled, onPick }: { x: (typeof QFT_CONTENT)[number]; chosen: boolean; disabled: boolean; onPick: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [zoom, setZoom] = useState(false);
+  const [hasImg, setHasImg] = useState(true);
+  const sentences = x.text.replace("[가상 상황] ", "").split(/(?<=다\.) /);
+  const img = `/scenarios/${x.id}.webp`;
+  useEffect(() => {
+    if (!zoom) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setZoom(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [zoom]);
+  return <article data-scenario={x.id} className={`rounded-2xl border p-3 transition-colors ${chosen ? "border-accent bg-accent-soft" : "border-line bg-surface"}`}>
+    <div className="flex gap-3">
+      {hasImg ? <button type="button" onClick={() => setZoom(true)} aria-label={`${x.tags.join(" · ")} 그림 크게 보기`} className="shrink-0 cursor-zoom-in overflow-hidden rounded-xl border border-line">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={img} alt="" width={160} height={90} loading="lazy" onError={() => setHasImg(false)} className="h-[90px] w-[160px] object-cover" />
+      </button> : null}
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">{x.tags.join(" · ")} <span className="ml-1 rounded-full bg-paper-2 px-2 py-0.5 text-[11px] font-medium text-ink-3">가상 상황</span></p>
+        <p className="mt-1 line-clamp-2 text-ink-2" title={sentences[0]}>{sentences[0]}</p>
+        <div className="mt-2 flex flex-wrap gap-2 text-[13px]">
+          <button type="button" disabled={disabled} aria-pressed={chosen} onClick={onPick} className={`cursor-pointer rounded-full border px-3 py-1 disabled:cursor-default ${chosen ? "border-accent bg-surface font-semibold" : "border-line bg-paper-2"}`}>{chosen ? "✓ 고른 상황" : "이 상황 고르기"}</button>
+          <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="cursor-pointer rounded-full border border-line bg-surface px-3 py-1">자세히 보기 <span aria-hidden className={`inline-block transition-transform duration-200 ${open ? "rotate-180" : ""}`}>▾</span></button>
+        </div>
+      </div>
+    </div>
+    <div className={`grid transition-[grid-template-rows] duration-200 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+      <div className="overflow-hidden" inert={!open}>
+        <div className="mt-3 space-y-3 border-t border-line pt-3">
+          <p className="text-xs text-ink-3">[가상 상황] 수업용으로 지어낸 상황이에요. 아래 기사는 비슷한 주제의 실제 기사예요.</p>
+          <dl className="space-y-1.5 leading-relaxed">{sentences.map((t, i) => <div key={i} className="flex gap-2"><dt className="w-28 shrink-0 font-semibold text-ink-2">{SCENARIO_PARTS[i] ?? ""}</dt><dd>{t}</dd></div>)}</dl>
+          {x.articles.length ? <div><p className="mb-1 font-semibold">관련 기사</p><ul className="space-y-1">{x.articles.map((a) => <li key={a.url}><a href={a.url} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">{a.title}</a> <span className="text-xs text-ink-3">{[a.source, a.date].filter(Boolean).join(" · ")}</span></li>)}</ul></div> : null}
+        </div>
+      </div>
+    </div>
+    {zoom ? <div role="dialog" aria-modal="true" aria-label="상황 그림 크게 보기" onClick={() => setZoom(false)} className="fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center bg-black/70 p-6">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={img} alt={`${x.tags.join(" · ")} 상황 그림`} className="max-h-full max-w-full rounded-2xl" />
+      <button type="button" aria-label="닫기" onClick={() => setZoom(false)} className="absolute right-4 top-4 h-9 w-9 cursor-pointer rounded-full bg-surface text-lg">✕</button>
+    </div> : null}
+  </article>;
+}
+
 export function QftPanel() {
   const { viewer, canEdit } = useRoomCtx();
   const editable = canEdit && viewer.role === "student";
@@ -121,7 +168,7 @@ export function QftPanel() {
     {block("focus", <>
       <p className="text-ink-3">상황을 읽고 떠오른 질문을 직접 만들어 자료 찾기로 이어 가요.</p>
       <label className="block font-semibold">관심 전공<select ref={majorRef} value={major} onChange={(e) => setMajor(e.target.value)} className="mt-2 block w-full cursor-pointer rounded-xl border border-line bg-surface p-3"><option value="">전공을 골라요</option>{[...new Set(QFT_CONTENT.map((x) => x.major))].map((m) => <option key={m}>{m}</option>)}</select></label>
-      {major ? <div className="flex flex-wrap gap-2" aria-label="추천 상황">{QFT_CONTENT.filter((x) => x.major === major).map((x) => <button type="button" key={x.text} disabled={!editable} aria-pressed={focus === x.text} onClick={() => { mutate("focus", x.text, "recommended"); setEditing(false); }} className={`cursor-pointer rounded-full border px-3 py-2 ${focus === x.text ? "border-accent bg-accent-soft font-semibold" : "border-line bg-surface"}`}>{x.tags.join(" · ")}</button>)}</div> : null}
+      {major ? <div className="space-y-3" aria-label="추천 상황">{QFT_CONTENT.filter((x) => x.major === major).map((x) => <ScenarioCard key={x.id} x={x} chosen={focus === x.text} disabled={!editable} onPick={() => { mutate("focus", x.text, "recommended"); setEditing(false); }} />)}</div> : null}
       <div>
         <p className="mb-2 font-semibold">질문 초점 · {qft?.focusSource === "custom" && focus ? "직접 쓴 상황" : "추천 상황"}</p>
         {writing ? <>
