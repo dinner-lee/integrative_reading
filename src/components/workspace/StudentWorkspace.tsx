@@ -13,6 +13,8 @@ import { Button, Card, Notice, Spinner } from "../ui";
 import { PresenceBar } from "./Presence";
 import { GroupRoom, LiveProviders } from "./LiveProviders";
 import { ExampleGuide } from "./ExampleGuide";
+import { StepGuide } from "./StepGuide";
+import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { StageShell } from "./StageShell";
 import type { Me } from "./types";
 
@@ -86,6 +88,7 @@ export function StudentWorkspace() {
         }}
       >
         <ExampleGuide />
+        {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.stepGuide && <StepGuide />}
         <StageShell
           openStages={me.classroom.openStages}
           title={me.classroom.name}

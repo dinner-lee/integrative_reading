@@ -163,14 +163,14 @@ export function StageShell({
             </p>
             <ScaffoldGuide stage={stage} />
             {/* 개별 단계는 개인 공간(개인 방)에서 연다 */}
-            <StageSpace stage={stage}>
+            <div data-guide={stage === "plan" ? undefined : stage}><StageSpace stage={stage}>
               {stage === "plan" && <PlanStage />}
               {stage === "collect" && <CollectStage />}
               {stage === "analyze" && <AnalyzeStage />}
               {stage === "organize" && <OrganizeStage />}
               {stage === "write" && <WriteStage />}
               {stage === "reflect" && <ReflectStage />}
-            </StageSpace>
+            </StageSpace></div>
           </motion.div>
         </AnimatePresence>
       </main>

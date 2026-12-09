@@ -3,7 +3,7 @@
 import { LiveMap, LiveObject } from "@liveblocks/client";
 import { useMutation, useStorage } from "@liveblocks/react/suspense";
 import { nanoid } from "nanoid";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { QftQuestion } from "../../../../liveblocks.config";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { CoachButton } from "../CoachButton";
@@ -23,6 +23,12 @@ export function QftPanel() {
   const [pending, setPending] = useState<string | null>(null);
   const [rewrite, setRewrite] = useState("");
   const [message, setMessage] = useState("");
+  const [rankMessage, setRankMessage] = useState<{ text: string } | null>(null);
+  useEffect(() => {
+    if (!rankMessage) return;
+    const timer = setTimeout(() => setRankMessage(null), 2000);
+    return () => clearTimeout(timer);
+  }, [rankMessage]);
   const questions = Object.values(qft?.questions ?? {});
   const selected = qft?.selectedIds ?? [];
   const mutate = useMutation(({ storage }, action: string, value: string, extra = "") => {
@@ -43,17 +49,19 @@ export function QftPanel() {
     } else if (action === "mark") {
       const q = map.get(value); if (!q || (extra !== "open" && extra !== "closed" && extra !== "")) return;
       const from = q.get("mark"); q.set("mark", extra);
-      if (extra !== "open") data.set("selectedIds", data.get("selectedIds").filter((id) => id !== value));
+      if (extra !== "open") data.set("selectedIds", data.get("selectedIds").map((id) => id === value ? "" : id));
       track("qft.mark", { questionId: value, from, to: extra }, { stage: "plan" });
     } else if (action === "rank") {
       const q = map.get(value); if (!q || q.get("mark") !== "open") return;
       const rank = Number(extra); if (!Number.isInteger(rank) || rank < 0 || rank > 2) return;
       const ids = [...data.get("selectedIds")]; const old = ids.indexOf(value);
-      if (old >= 0) ids.splice(old, 1);
-      ids.splice(Math.min(rank, ids.length), 0, value); data.set("selectedIds", ids.slice(0, 3));
+      while (ids.length < 3) ids.push("");
+      const displaced = ids[rank];
+      if (old >= 0) ids[old] = displaced;
+      ids[rank] = value; data.set("selectedIds", ids);
       track("qft.pick", { questionId: value, fromRank: old + 1, toRank: rank + 1 }, { stage: "plan" });
     } else if (action === "unpick") {
-      data.set("selectedIds", data.get("selectedIds").filter((id) => id !== value));
+      data.set("selectedIds", data.get("selectedIds").map((id) => id === value ? "" : id));
       track("qft.pick", { questionId: value, toRank: 0 }, { stage: "plan" });
     } else if (action === "reason") {
       data.set("reason", value); trackDebounced("qft.reason", "qft.reason_edit", { chars: value.length }, { stage: "plan" });
@@ -72,7 +80,14 @@ export function QftPanel() {
     if (!editable) return;
     const q = questions.find((item) => item.id === id); if (!q) return;
     if (target === "open" && q.mark === "closed") { setPending(id); setRewrite(""); }
-    else if (target.startsWith("rank")) mutate("rank", id, target.slice(4));
+    else if (target.startsWith("rank")) {
+      const rank = Number(target.slice(4));
+      const displaced = questions.find((item) => item.id === selected[rank]);
+      if (q.mark === "open" && !selected.includes(id) && displaced) {
+        setRankMessage({ text: `${displaced.text}은(는) 열린 질문으로 돌아갔어요` });
+      }
+      mutate("rank", id, target.slice(4));
+    }
     else mutate("mark", id, target === "pool" ? "" : target);
   };
   const drag = useDragToDrop(move);
@@ -89,15 +104,15 @@ export function QftPanel() {
     <div className="space-y-5 text-sm">
       <label className="block font-semibold">관심 전공<select value={major} onChange={(e) => setMajor(e.target.value)} className="mt-2 block w-full rounded-xl border border-line bg-surface p-3"><option value="">전공을 골라요</option>{[...new Set(QFT_CONTENT.map((x) => x.major))].map((m) => <option key={m}>{m}</option>)}</select></label>
       <div className="flex flex-wrap gap-2">{QFT_CONTENT.filter((x) => x.major === major).map((x) => <button type="button" key={x.text} disabled={!editable} onClick={() => mutate("focus", x.text, "recommended")} className="rounded-full border border-line bg-surface px-3 py-2">{x.tags.join(" · ")}</button>)}</div>
-      <label className="block font-semibold">질문 초점 · 추천 상황 또는 직접 쓴 상황<Textarea rows={4} value={qft?.focus ?? ""} disabled={!editable} onChange={(e) => mutate("focus", e.target.value, "custom")} /></label>
-      <div><h3 className="font-semibold">질문 쏟아내기 · {questions.length}개</h3><p>10개 이상을 권장해요. 10개 미만이어도 괜찮아요.</p><div className="mt-2 h-2 rounded bg-paper-3"><div className="h-2 rounded bg-primary" style={{ width: `${Math.min(questions.length * 10, 100)}%` }} /></div></div>
+      <label data-guide="focus" className="block font-semibold">질문 초점 · 추천 상황 또는 직접 쓴 상황<Textarea rows={4} value={qft?.focus ?? ""} disabled={!editable} onChange={(e) => mutate("focus", e.target.value, "custom")} /></label>
+      <div data-guide="questions"><h3 className="font-semibold">질문 쏟아내기 · {questions.length}개</h3><p>10개 이상을 권장해요. 10개 미만이어도 괜찮아요.</p><div className="mt-2 h-2 rounded bg-paper-3"><div className="h-2 rounded bg-primary" style={{ width: `${Math.min(questions.length * 10, 100)}%` }} /></div></div>
       <ul className="grid gap-2 sm:grid-cols-2"><li>① 최대한 많이 만들기</li><li>② 토론·판단·정답 말하기 금지</li><li>③ 말한 그대로 적기</li><li>④ 진술문은 질문으로 바꾸기</li></ul>
       <div className="flex gap-2"><Input aria-label="새 질문" value={draft} disabled={!editable} onChange={(e) => setDraft(e.target.value)} /><button type="button" disabled={!editable || !draft.trim()} onClick={() => { mutate("add", draft); setDraft(""); }} className="rounded-xl border border-line px-3">질문 추가</button></div>
-      <p>질문 카드를 끌거나 버튼을 눌러 분류해요.</p>{zone("", "질문 모음")}<div className="grid gap-3 sm:grid-cols-2">{zone("closed", "닫힌 질문")}{zone("open", "열린 질문")}</div>
+      <div data-guide="classify"><p>질문 카드를 끌거나 버튼을 눌러 분류해요.</p>{zone("", "질문 모음")}<div className="grid gap-3 sm:grid-cols-2">{zone("closed", "닫힌 질문")}{zone("open", "열린 질문")}</div></div>
       {pending && <div className="rounded-xl bg-paper-2 p-3"><label className="block font-semibold">열린 질문으로 바꿔 써 보세요 <span className="block font-normal">{questions.find((q) => q.id === pending)?.text}</span><Input value={rewrite} onChange={(e) => setRewrite(e.target.value)} /></label><button type="button" disabled={!rewrite.trim()} onClick={() => { mutate("rewrite", rewrite, pending); setPending(null); }} className="mr-3 mt-2 underline">변환본 만들기</button><button type="button" onClick={() => setPending(null)} className="underline">취소</button></div>}
-      <h3 className="font-semibold">열린 질문의 우선순위 1~3위</h3><div className="grid gap-3 sm:grid-cols-3">{[0, 1, 2].map((i) => { const q = questions.find((item) => item.id === selected[i]); return <div key={i} data-drop={`rank${i}`} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(dragged?.mark === "open", `rank${i}`)}`}><strong>{i + 1}위</strong>{hint(dragged?.mark === "open")}{q && <><ul>{card(q)}</ul>{editable && <button type="button" className="underline" onClick={() => mutate("unpick", q.id)}>순위에서 빼기</button>}</>}</div>; })}</div>
-      <label className="block font-semibold">고른 이유<Input value={qft?.reason ?? ""} disabled={!editable} onChange={(e) => mutate("reason", e.target.value)} /></label>
-      <button type="button" disabled={!editable || !selected.length} onClick={() => { const previous = memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? ""; const addition = selected.map((id) => questions.find((q) => q.id === id)?.text ?? "").filter(Boolean); if ([previous.trimEnd(), ...addition].filter(Boolean).join("\n").length > 1000) { setMessage("질문 칸의 1000자 한도를 넘어 추가하지 못했어요. 기존 내용을 확인해 주세요."); return; } mutate("apply", ""); setMessage("고른 질문을 내 계획에 추가했어요."); }} className="rounded-xl bg-primary px-4 py-2 text-on-primary disabled:opacity-50">고른 질문을 내 계획에 추가</button><p role="status">{message}</p>
+      <div data-guide="priority"><h3 className="font-semibold">열린 질문의 우선순위 1~3위</h3><div className="grid gap-3 sm:grid-cols-3">{[0, 1, 2].map((i) => { const q = questions.find((item) => item.id === selected[i]); return <div key={i} data-drop={`rank${i}`} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(dragged?.mark === "open", `rank${i}`)}`}><strong>{i + 1}위</strong>{hint(dragged?.mark === "open")}{q && <><ul>{card(q)}</ul>{editable && <button type="button" className="underline" onClick={() => mutate("unpick", q.id)}>순위에서 빼기</button>}</>}</div>; })}</div>
+      <p aria-live="polite">{rankMessage?.text}</p></div><label className="block font-semibold">고른 이유<Input value={qft?.reason ?? ""} disabled={!editable} onChange={(e) => mutate("reason", e.target.value)} /></label>
+      <button data-guide="apply" type="button" disabled={!editable || !selected.some(Boolean)} onClick={() => { const previous = memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? ""; const addition = selected.map((id) => questions.find((q) => q.id === id)?.text ?? "").filter(Boolean); if ([previous.trimEnd(), ...addition].filter(Boolean).join("\n").length > 1000) { setMessage("질문 칸의 1000자 한도를 넘어 추가하지 못했어요. 기존 내용을 확인해 주세요."); return; } mutate("apply", ""); setMessage("고른 질문을 내 계획에 추가했어요."); }} className="rounded-xl bg-primary px-4 py-2 text-on-primary disabled:opacity-50">고른 질문을 내 계획에 추가</button><p role="status">{message}</p>
     </div>
   </Section>;
 }

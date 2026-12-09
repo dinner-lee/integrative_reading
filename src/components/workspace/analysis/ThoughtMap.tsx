@@ -1,7 +1,8 @@
 "use client";
 
 import { useStorage } from "@liveblocks/react/suspense";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationNodeDatum } from "d3-force";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { userKey, useRoomCtx } from "../context";
@@ -13,21 +14,111 @@ type Link = { source: string; target: string; w: number; words: string[] };
 type MapData = { nodes: Node[]; links: Link[]; clusters: { id: number; name: string }[]; fallback: boolean };
 const colors = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc949", "#af7aa1", "#ff9da7", "#9c755f", "#bab0ac"];
 
-function layout(data: MapData) {
-  const points = data.nodes.map((node, i) => ({ id: node.id, x: 300 + 170 * Math.cos(i * 2.4), y: 220 + 150 * Math.sin(i * 2.4), vx: 0, vy: 0 }));
-  const byId = new Map(points.map((p) => [p.id, p]));
-  for (let step = 0; step < 200; step++) {
-    for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
-      const a = points[i], b = points[j], dx = a.x - b.x || 0.01, dy = a.y - b.y || 0.01, d2 = Math.max(100, dx * dx + dy * dy), force = 650 / d2;
-      a.vx += dx * force; a.vy += dy * force; b.vx -= dx * force; b.vy -= dy * force;
+type Point = Node & SimulationNodeDatum & { x: number; y: number; degree: number };
+type SimLink = { source: string | Point; target: string | Point };
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+
+function Graph({ data, selected, select }: { data: MapData; selected: string | null; select: (node: Node) => void }) {
+  const svg = useRef<SVGSVGElement>(null);
+  const sim = useRef<Simulation<Point, SimLink> | null>(null);
+  const model = useRef<{ points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null>(null);
+  const view = useRef({ x: 0, y: 0, scale: 1, target: 1, anchorX: 0, anchorY: 0 });
+  const gesture = useRef<{ id: string | null; x: number; y: number; lastX: number; lastY: number; moved: boolean } | null>(null);
+  const reduced = useRef(false);
+  const [hover, setHover] = useState<string | null>(null);
+  const [snapshot, setSnapshot] = useState<{ model: { points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null; view: { x: number; y: number; scale: number } }>({ model: null, view: { x: 0, y: 0, scale: 1 } });
+  const [size, setSize] = useState({ width: 600, height: 440 });
+  const active = useRef<string | null>(null);
+  useEffect(() => { active.current = hover ?? selected; }, [hover, selected]);
+
+  useEffect(() => {
+    const element = svg.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height }));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    reduced.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let seed = 1;
+    const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    const previous = model.current?.byId;
+    const radius = Math.sqrt(data.nodes.length * 3600 / Math.PI);
+    const spread = Math.sqrt(data.nodes.length * 3600);
+    const degrees = new Map(data.nodes.map((n) => [n.id, new Set<string>()]));
+    for (const link of data.links) { degrees.get(link.source)?.add(link.target); degrees.get(link.target)?.add(link.source); }
+    const points: Point[] = data.nodes.map((n) => {
+      const old = previous?.get(n.id);
+      const r = Math.sqrt(random()) * radius, angle = random() * Math.PI * 2;
+      return { ...n, x: old?.x ?? r * Math.cos(angle), y: old?.y ?? r * Math.sin(angle), degree: degrees.get(n.id)?.size ?? 0 };
+    });
+    const byId = new Map(points.map((p) => [p.id, p]));
+    for (const p of points) if (p.type === "s" && !previous?.has(p.id)) {
+      const neighbors = [...(degrees.get(p.id) ?? [])].map((id) => byId.get(id)).filter((n): n is Point => !!n && n.type === "q");
+      if (neighbors.length) { p.x = neighbors.reduce((sum, n) => sum + n.x, 0) / neighbors.length + (random() - 0.5) * spread; p.y = neighbors.reduce((sum, n) => sum + n.y, 0) / neighbors.length + (random() - 0.5) * spread; }
     }
-    for (const link of data.links) {
-      const a = byId.get(link.source)!, b = byId.get(link.target)!, dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, force = (d - 90) * 0.008;
-      a.vx += dx / d * force; a.vy += dy / d * force; b.vx -= dx / d * force; b.vy -= dy / d * force;
-    }
-    for (const p of points) { p.vx = (p.vx + (300 - p.x) * 0.002) * 0.8; p.vy = (p.vy + (220 - p.y) * 0.002) * 0.8; p.x += p.vx; p.y += p.vy; }
-  }
-  return byId;
+    const links: SimLink[] = data.links.filter((l) => byId.has(l.source) && byId.has(l.target)).map((l) => ({ source: l.source, target: l.target }));
+    model.current = { points, byId, opacity: new Map(points.map((p) => [p.id, 1])), links: data.links.map(() => 1), label: new Map() };
+    const simulation = forceSimulation<Point>(points).force("x", forceX<Point>(0).strength(0.1)).force("y", forceY<Point>(0).strength(0.1)).force("link", forceLink<Point, SimLink>(links).id((p) => p.id).distance(250)).force("charge", forceManyBody<Point>().strength(-1000).distanceMin(30)).force("collide", forceCollide<Point>(60).strength(0.5)).alpha(previous ? 0.3 : 1).alphaMin(0.001).alphaDecay(1 - Math.pow(0.001, 1 / 300)).alphaTarget(0).velocityDecay(0.4).stop();
+    sim.current = simulation;
+    if (reduced.current) simulation.tick(300);
+    let raf = 0;
+    const tick = () => {
+      const m = model.current;
+      if (!m) return;
+      if (!reduced.current && simulation.alpha() > simulation.alphaMin()) simulation.tick();
+      const v = view.current;
+      const next = reduced.current ? v.target : v.scale * 0.85 + v.target * 0.15;
+      const ratio = next / v.scale;
+      v.x = v.anchorX - (v.anchorX - v.x) * ratio; v.y = v.anchorY - (v.anchorY - v.y) * ratio; v.scale = next;
+      const highlighted = active.current;
+      const adjacent = new Set(highlighted ? [highlighted] : []);
+      data.links.forEach((l) => { if (l.source === highlighted) adjacent.add(l.target); if (l.target === highlighted) adjacent.add(l.source); });
+      for (const p of m.points) { const target = !highlighted || adjacent.has(p.id) ? 1 : 0.2; const old = m.opacity.get(p.id) ?? 1; m.opacity.set(p.id, reduced.current ? target : old * 0.9 + target * 0.1); const labelTarget = p.id === highlighted ? 15 : 0; m.label.set(p.id, reduced.current ? labelTarget : (m.label.get(p.id) ?? 0) * 0.9 + labelTarget * 0.1); }
+      data.links.forEach((l, i) => { const target = !highlighted || l.source === highlighted || l.target === highlighted ? 1 : 0.2; m.links[i] = reduced.current ? target : m.links[i] * 0.9 + target * 0.1; });
+      const copiedPoints = m.points.map((p) => ({ ...p }));
+      setSnapshot({ model: { points: copiedPoints, byId: new Map(copiedPoints.map((p) => [p.id, p])), opacity: new Map(m.opacity), links: [...m.links], label: new Map(m.label) }, view: { x: v.x, y: v.y, scale: v.scale } });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => { cancelAnimationFrame(raf); simulation.stop(); sim.current = null; };
+  }, [data]);
+
+  useEffect(() => {
+    const element = svg.current;
+    if (!element) return;
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const v = view.current, rect = element.getBoundingClientRect();
+      const delta = event.deltaY * (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1);
+      v.anchorX = delta < 0 ? event.clientX - rect.left - rect.width / 2 : 0;
+      v.anchorY = delta < 0 ? event.clientY - rect.top - rect.height / 2 : 0;
+      v.target = clamp(v.target * Math.pow(1.5, -delta / 120), 1 / 128, 8);
+    };
+    element.addEventListener("wheel", wheel, { passive: false });
+    return () => element.removeEventListener("wheel", wheel);
+  }, []);
+
+  const m = snapshot.model, v = snapshot.view;
+  const nodeScale = Math.sqrt(1 / v.scale);
+  const pos = (event: React.PointerEvent) => { const rect = event.currentTarget.getBoundingClientRect(); return { x: (event.clientX - rect.left - rect.width / 2 - v.x) / v.scale, y: (event.clientY - rect.top - rect.height / 2 - v.y) / v.scale }; };
+  const visible = (p: Point, margin = 30) => Math.abs(p.x * v.scale + v.x) < size.width / 2 + margin && Math.abs(p.y * v.scale + v.y) < size.height / 2 + margin;
+  return <svg ref={svg} className="h-full min-h-[300px] w-full touch-none" aria-label="생각 지도" onPointerDown={(e) => { if (e.target !== e.currentTarget) return; gesture.current = { id: null, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={(e) => {
+    const g = gesture.current; if (!g) return;
+    if (Math.hypot(e.clientX - g.x, e.clientY - g.y) >= 5) g.moved = true;
+    if (g.id && g.moved) { const p = model.current?.byId.get(g.id), point = pos(e); if (p) { p.fx = point.x; p.fy = point.y; if (!reduced.current) sim.current?.alphaTarget(0.3).alpha(Math.max(sim.current.alpha(), 0.3)); else { p.x = point.x; p.y = point.y; } } }
+    else if (!g.id) { view.current.x += e.clientX - g.lastX; view.current.y += e.clientY - g.lastY; }
+    g.lastX = e.clientX; g.lastY = e.clientY;
+  }} onPointerUp={(e) => { const g = gesture.current; if (!g) return; const p = g.id ? model.current?.byId.get(g.id) : undefined; if (p) { p.fx = null; p.fy = null; sim.current?.alphaTarget(0); if (!g.moved) select(p); } gesture.current = null; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }} onPointerCancel={() => { const p = gesture.current?.id ? model.current?.byId.get(gesture.current.id) : undefined; if (p) { p.fx = null; p.fy = null; } sim.current?.alphaTarget(0); gesture.current = null; }}>
+    <g transform={`translate(${size.width / 2 + v.x} ${size.height / 2 + v.y}) scale(${v.scale})`}>
+      {data.links.map((l, i) => { const a = m?.byId.get(l.source), b = m?.byId.get(l.target); if (!a || !b || (!visible(a, 300) && !visible(b, 300))) return null; const highlighted = (hover ?? selected) && (l.source === (hover ?? selected) || l.target === (hover ?? selected)); return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={highlighted ? "#D97757" : "rgba(170,170,180,.5)"} style={{ transition: "stroke 160ms" }} pointerEvents="none" strokeWidth={1 / v.scale} opacity={(m?.links[i] ?? 1) * clamp((v.scale - 0.3) * 2, 0, 1)} />; })}
+      {m?.points.map((p) => { if (!visible(p, 300)) return null; const radius = clamp(Math.sqrt(p.degree + 1) * 3, 8, 30), emphasis = (hover ?? selected) === p.id; return <g key={p.id} role="button" tabIndex={0} aria-label={`${p.type === "q" ? "질문" : "자료 문장"}: ${p.text}`} className="cursor-pointer outline-none" onPointerEnter={() => setHover(p.id)} onPointerLeave={() => { if (gesture.current?.id !== p.id) setHover(null); }} onFocus={() => setHover(p.id)} onBlur={() => setHover(null)} onPointerDown={(e) => { e.stopPropagation(); gesture.current = { id: p.id, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; svg.current?.setPointerCapture(e.pointerId); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(p); } }}>
+        <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={p.degree === 0 ? "#9a9aa5" : p.type === "q" ? "#D97757" : colors[(((p.cluster ?? 0) % colors.length) + colors.length) % colors.length]} style={p.type === "s" && p.degree ? { filter: "saturate(0.65)" } : undefined} fillOpacity={p.degree === 0 ? 0.5 : 1} opacity={m.opacity.get(p.id)} stroke={emphasis ? "#dcddde" : "none"} strokeWidth={2 / v.scale} />
+        <text x={p.x} y={p.y + (radius + 5 + (m.label.get(p.id) ?? 0)) * nodeScale} textAnchor="middle" dominantBaseline="hanging" fontSize={(14 + radius / 4) * nodeScale} fill="#dcddde" opacity={(emphasis ? 1 : clamp(Math.log2(v.scale) + 1, 0, 1)) * (m.opacity.get(p.id) ?? 1)} pointerEvents="none">{(p.text.match(/.{1,30}/gu) ?? []).map((line, i) => <tspan key={i} x={p.x} dy={i ? "1.2em" : 0}>{line}</tspan>)}</text>
+      </g>; })}
+    </g>
+  </svg>;
 }
 
 export function ThoughtMap({ materials }: { materials: Material[] }) {
@@ -53,7 +144,6 @@ export function ThoughtMap({ materials }: { materials: Material[] }) {
     return () => { clearTimeout(timer); controller.abort(); };
   }, [request, source.ready, questions.length, eligible.length, ctx.canEdit]);
   const data = state.key === request ? state.data : undefined;
-  const points = useMemo(() => data?.nodes.length ? layout(data) : new Map(), [data]);
   if (!source.ready) return <p>계획을 불러오는 중…</p>;
   if (!questions.length || eligible.length < 2) return <p>생각 지도를 보려면 계획에 질문을 쓰고 자료를 2개 이상 모아 주세요.</p>;
   if (!ctx.canEdit) return <p>내 활동 공간에서 생각 지도를 볼 수 있어요.</p>;
@@ -61,22 +151,6 @@ export function ThoughtMap({ materials }: { materials: Material[] }) {
   if (state.error || !data) return <p>{state.error}</p>;
   const node = data.nodes.find((n) => n.id === selected);
   const linked = node ? data.links.filter((l) => l.source === node.id || l.target === node.id) : [];
-  const connected = new Set(linked.flatMap((l) => [l.source, l.target]));
-  const labels: { x: number; y: number; width: number }[] = [];
-  const labelPositions = new Map<string, number>();
-  for (const n of data.nodes.filter((item) => item.type === "q")) {
-    const p = points.get(n.id)!;
-    const label = { x: p.x + 20, y: p.y + 4, width: n.text.length * 13 };
-    while (labels.some((other) => label.x < other.x + other.width && label.x + label.width > other.x && Math.abs(label.y - other.y) < 16)) label.y += 16;
-    labels.push(label);
-    labelPositions.set(n.id, label.y);
-  }
-  const bounds = data.nodes.length ? {
-    minX: Math.min(...data.nodes.map((n) => points.get(n.id)!.x - (n.type === "q" ? 14 : 6))) - 40,
-    minY: Math.min(...data.nodes.map((n) => points.get(n.id)!.y - (n.type === "q" ? 14 : 6))) - 40,
-    maxX: Math.max(...data.nodes.map((n) => points.get(n.id)!.x + (n.type === "q" ? 14 : 6)), ...labels.map((l) => l.x + l.width)) + 40,
-    maxY: Math.max(...data.nodes.map((n) => points.get(n.id)!.y + (n.type === "q" ? 14 : 6)), ...labels.map((l) => l.y + 4)) + 40,
-  } : { minX: 0, minY: 0, maxX: 600, maxY: 440 };
   return <div className="flex h-full min-h-[320px] flex-col gap-2 text-sm">
     <p>질문과 가까운 문장을 이어요. 연결이 답이나 근거로 적절한지는 직접 확인해요. {data.fallback && "뜻 임베딩을 사용할 수 없어 낱말 유사도로 표시해요."}</p>
     <div className="flex min-h-0 flex-1 overflow-x-auto rounded-[12px]" style={{ background: "#1e1e24" }}>
@@ -84,16 +158,7 @@ export function ThoughtMap({ materials }: { materials: Material[] }) {
         <div className="absolute left-2 top-2 z-10 max-h-[45%] max-w-[min(280px,80%)] overflow-auto rounded-[12px] bg-[#292933]/90 p-2 text-xs text-white">
           {data.clusters.map((c) => <div key={c.id} className="flex items-start gap-1 break-words"><span style={{ color: colors[((c.id % colors.length) + colors.length) % colors.length] }}>●</span><span>묶음 {c.id + 1}: {c.name}</span></div>)}
         </div>
-        <svg viewBox={`${bounds.minX} ${bounds.minY} ${bounds.maxX - bounds.minX} ${bounds.maxY - bounds.minY}`} className="h-full min-h-[300px] w-full" aria-label="생각 지도">
-          {data.links.map((l, i) => {
-            const a = points.get(l.source), b = points.get(l.target);
-            if (!a || !b) return null;
-            const questionLink = data.nodes.some((n) => n.type === "q" && (n.id === l.source || n.id === l.target));
-            const active = !node || l.source === node.id || l.target === node.id;
-            return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={questionLink ? "#f2ca62" : "#aeb2bc"} strokeWidth={questionLink ? 1 + Math.max(0, Math.min(1, l.w)) * 3 : 0.8} opacity={active ? (questionLink ? 0.85 : 0.4) : 0.07} />;
-          })}
-          {data.nodes.map((n) => { const p = points.get(n.id)!; return <g key={n.id} role="button" tabIndex={0} aria-label={n.type === "q" ? `질문: ${n.text}` : `자료 문장: ${n.text}`} opacity={!node || connected.has(n.id) || node.id === n.id ? 1 : 0.2} onClick={() => { setSelected(n.id); track("map.node_click", { kind: n.type === "q" ? "question" : "sentence" }, { stage: "analyze" }); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelected(n.id); track("map.node_click", { kind: n.type === "q" ? "question" : "sentence" }, { stage: "analyze" }); } }} className="cursor-pointer"><circle cx={p.x} cy={p.y} r={n.type === "q" ? 14 : 6} fill={n.type === "q" ? "#ffa15c" : colors[(((n.cluster ?? 0) % colors.length) + colors.length) % colors.length]} stroke={selected === n.id ? "white" : "none"} strokeWidth="2" />{n.type === "q" && <text x={p.x + 20} y={labelPositions.get(n.id)} fontSize="13" fontWeight="bold" fill="white">{n.text}</text>}</g>; })}
-        </svg>
+        <Graph data={data} selected={selected} select={(n) => { setSelected(n.id); track("map.node_click", { kind: n.type === "q" ? "question" : "sentence" }, { stage: "analyze" }); }} />
       </div>
       <aside className="w-[320px] shrink-0 overflow-auto bg-[#292933] p-3 text-white" aria-label="선택한 점의 내용">
         {!node ? "점을 눌러 보세요" : <><p className="font-semibold">{node.type === "q" ? "❓ " : "자료 문장 · "}{node.text}</p>{node.type === "s" && <p className="mt-2 text-xs text-gray-300">자료: {node.title}</p>}{linked.map((l, i) => { const other = data.nodes.find((n) => n.id === (l.source === node.id ? l.target : l.source)); if (!other) return null; return <div key={`${other.id}-${i}`} className="mt-3 rounded-[12px] border-l-4 border-orange-400 bg-[#343440] p-2"><p>{other.text}</p><p className="mt-1 text-xs text-gray-300">{other.title ? `자료: ${other.title} · ` : ""}뜻 가까움 {Math.round(l.w * 100)}%</p><div className="mt-1 flex flex-wrap gap-1">{l.words.length ? l.words.map((w, j) => <span key={`${w}-${j}`} className="rounded-full bg-[#454552] px-2 py-0.5 text-xs">겹친 낱말: {w}</span>) : <span className="rounded-full bg-violet-700/70 px-2 py-0.5 text-xs">겹친 낱말 없음 → 뜻이 비슷해서 이어짐</span>}</div></div>; })}</>}

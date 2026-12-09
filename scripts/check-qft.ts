@@ -42,7 +42,7 @@ const mocks: Record<string, any> = {
   "@liveblocks/client": { LiveObject: TestObject, LiveMap: TestMap },
   "@liveblocks/react/suspense": { useStorage: (selector: (root: ReturnType<typeof snapshot>) => unknown) => selector(snapshot()), useMutation: (fn: (...args: any[]) => void) => (...args: any[]) => fn({ storage: root }, ...args) },
   nanoid: { nanoid: () => `q${++nextId}` },
-  react: { ...createRequire(import.meta.url)("react"), useState: (initial: unknown) => [initial, () => {}] },
+  react: { ...createRequire(import.meta.url)("react"), useState: (initial: unknown) => [initial, () => {}], useRef: (initial: unknown) => ({ current: initial }), useEffect: () => {} },
   "@/lib/scaffold-config": { SCAFFOLD_CONFIG: {} },
   "../CoachButton": { CoachButton: () => null },
   "@/lib/qft-content": { QFT_CONTENT: [] },
@@ -55,7 +55,7 @@ const componentSource = readFileSync("src/components/workspace/stages/QftPanel.t
 const compiled = ts.transpileModule(componentSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
 const exports: Record<string, any> = {};
 const requireModule = createRequire(import.meta.url);
-runInNewContext(compiled, { exports, require: (name: string) => mocks[name] ?? requireModule(name) });
+runInNewContext(compiled, { exports, setTimeout, clearTimeout, require: (name: string) => mocks[name] ?? requireModule(name) });
 const panel = () => exports.QftPanel() as ReactElement<any>;
 function nodes(node: unknown): ReactElement<any>[] {
   if (Array.isArray(node)) return node.flatMap(nodes);
@@ -88,3 +88,19 @@ assert.equal(cards("rank0")[0].props.id, "a");
 assert.equal(cards("closed")[0].props.id, "b");
 assert.equal(qft.get("questions").get("a").get("text"), "학생이 쓴 열린 질문");
 console.log("QFT: 분류 후 버튼과 드래그로 순위 이동 및 순위 해제 검사 통과.");
+
+for (const id of ["c", "d", "e"]) qft.get("questions").set(id, new TestObject({ id, text: id, mark: "open", authorName: "학생" }));
+button(cards("open").find((c) => c.props.id === "c")!, "3위").props.onClick();
+assert.deepEqual(Array.from(qft.get("selectedIds")), ["a", "", "c"]);
+button(cards("open").find((c) => c.props.id === "d")!, "2위").props.onClick();
+assert.deepEqual(Array.from(qft.get("selectedIds")), ["a", "d", "c"]);
+cards("rank0")[0].props.handlers.onDragEnd("rank2");
+assert.deepEqual(Array.from(qft.get("selectedIds")), ["c", "d", "a"]);
+button(cards("open").find((c) => c.props.id === "e")!, "2위").props.onClick();
+assert.deepEqual(Array.from(qft.get("selectedIds")), ["c", "e", "a"]);
+assert.ok(cards("open").some((c) => c.props.id === "d"));
+button(zone("rank0"), "순위에서 빼기").props.onClick();
+assert.deepEqual(Array.from(qft.get("selectedIds")), ["", "e", "a"]);
+cards("rank2")[0].props.handlers.onDragEnd("rank0");
+assert.deepEqual(Array.from(qft.get("selectedIds")), ["a", "e", ""]);
+console.log("QFT: 빈칸, 자리 바꾸기와 다른 순위 유지 검사 통과.");
