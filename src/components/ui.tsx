@@ -6,6 +6,7 @@ import { AnimatePresence, motion, useMotionValue, type PanInfo } from "motion/re
 import { createPortal } from "react-dom";
 import { forwardRef, useEffect, useId, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { project, rubberband, springs } from "./motion";
+import { STAGE_COLORS } from "@/lib/colors";
 
 export { clsx };
 
@@ -143,6 +144,18 @@ export function Badge({ children, tone = "neutral", className }: { children: Rea
       )}
     >
       {children}
+    </span>
+  );
+}
+
+/** 원문자 대신 쓰는 둥근 단계 번호. 글자 크기는 둘레 글자와 같고, 「1-4」처럼 길면 알약 모양이 된다. */
+export function StepNum({ n, stage = "plan", className }: { n: ReactNode; stage?: string; className?: string }) {
+  return (
+    <span
+      className={clsx("inline-flex h-[1.5em] min-w-[1.5em] shrink-0 items-center justify-center rounded-full px-[0.4em] align-middle font-bold leading-none tabular-nums text-white [text-shadow:0_0_2px_rgb(0_0_0/0.35)]", className)}
+      style={{ background: STAGE_COLORS[stage] ?? STAGE_COLORS.plan }}
+    >
+      {n}
     </span>
   );
 }

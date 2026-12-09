@@ -9,7 +9,7 @@ import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { CoachButton } from "../CoachButton";
 import { QFT_CONTENT } from "@/lib/qft-content";
 import { track, trackDebounced } from "@/lib/client/logger";
-import { Input, Section, Textarea } from "../../ui";
+import { Input, Section, StepNum, Textarea } from "../../ui";
 import { userKey, useRoomCtx } from "../context";
 import { DraggableItem, useDragToDrop } from "../dnd";
 
@@ -106,7 +106,7 @@ export function QftPanel() {
       <div className="flex flex-wrap gap-2">{QFT_CONTENT.filter((x) => x.major === major).map((x) => <button type="button" key={x.text} disabled={!editable} onClick={() => mutate("focus", x.text, "recommended")} className="rounded-full border border-line bg-surface px-3 py-2">{x.tags.join(" · ")}</button>)}</div>
       <label data-guide="focus" className="block font-semibold">질문 초점 · 추천 상황 또는 직접 쓴 상황<Textarea rows={4} value={qft?.focus ?? ""} disabled={!editable} onChange={(e) => mutate("focus", e.target.value, "custom")} /></label>
       <div data-guide="questions"><h3 className="font-semibold">질문 쏟아내기 · {questions.length}개</h3><p>10개 이상을 권장해요. 10개 미만이어도 괜찮아요.</p><div className="mt-2 h-2 rounded bg-paper-3"><div className="h-2 rounded bg-primary" style={{ width: `${Math.min(questions.length * 10, 100)}%` }} /></div></div>
-      <ul className="grid gap-2 sm:grid-cols-2"><li>① 최대한 많이 만들기</li><li>② 토론·판단·정답 말하기 금지</li><li>③ 말한 그대로 적기</li><li>④ 진술문은 질문으로 바꾸기</li></ul>
+      <ul className="grid gap-2 sm:grid-cols-2"><li><StepNum n={1} className="mr-1.5" />최대한 많이 만들기</li><li><StepNum n={2} className="mr-1.5" />토론·판단·정답 말하기 금지</li><li><StepNum n={3} className="mr-1.5" />말한 그대로 적기</li><li><StepNum n={4} className="mr-1.5" />진술문은 질문으로 바꾸기</li></ul>
       <div className="flex gap-2"><Input aria-label="새 질문" value={draft} disabled={!editable} onChange={(e) => setDraft(e.target.value)} /><button type="button" disabled={!editable || !draft.trim()} onClick={() => { mutate("add", draft); setDraft(""); }} className="rounded-xl border border-line px-3">질문 추가</button></div>
       <div data-guide="classify"><p>질문 카드를 끌거나 버튼을 눌러 분류해요.</p>{zone("", "질문 모음")}<div className="grid gap-3 sm:grid-cols-2">{zone("closed", "닫힌 질문")}{zone("open", "열린 질문")}</div></div>
       {pending && <div className="rounded-xl bg-paper-2 p-3"><label className="block font-semibold">열린 질문으로 바꿔 써 보세요 <span className="block font-normal">{questions.find((q) => q.id === pending)?.text}</span><Input value={rewrite} onChange={(e) => setRewrite(e.target.value)} /></label><button type="button" disabled={!rewrite.trim()} onClick={() => { mutate("rewrite", rewrite, pending); setPending(null); }} className="mr-3 mt-2 underline">변환본 만들기</button><button type="button" onClick={() => setPending(null)} className="underline">취소</button></div>}

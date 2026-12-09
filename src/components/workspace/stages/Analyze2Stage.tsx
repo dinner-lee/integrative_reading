@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { useToast } from "../../toast";
-import { Button, Collapse, Modal, Notice, Spinner, clsx } from "../../ui";
+import { Button, Collapse, Modal, Notice, Spinner, StepNum, clsx } from "../../ui";
 import { userKey, useRoomCtx } from "../context";
 import { DraggableItem, useDragToDrop } from "../dnd";
 import { KeywordImport } from "../KeywordImport";
@@ -18,7 +18,7 @@ import type { Material } from "../types";
 import { AnalyzeStage } from "./AnalyzeStage";
 
 /*
- * ③ 자료 분석하기 2.0 — 내 질문에서 시작해 실제 문장을 고르고 바구니 3개에 나눠 담는다.
+ * 3단계 자료 분석하기 2.0 — 내 질문에서 시작해 실제 문장을 고르고 바구니 3개에 나눠 담는다.
  * 학생 화면에는 도구 이름(TF-IDF 등)을 쓰지 않는다. 문장 찾기는 로컬 분석 서버(/api/match, KR-SBERT)만 쓴다.
  * 바구니는 학생 기록 장치(/api/reflection, 보낸 키만 합치기)에 「basket2:자료id:문장번호」 키로 한 장씩 저장한다.
  */
@@ -206,7 +206,7 @@ export function Analyze2Stage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-5" data-testid="analyze2">
-      {/* ⑤ 미션 줄 */}
+      {/* 미션 줄 */}
       <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-paper-2 px-4 py-3" role="status" aria-label="미션">
         <span className="text-[15px] font-semibold">🎯 미션: 쓸 근거 2~3개 고르기</span>
         <span className="flex gap-1" aria-hidden>
@@ -215,13 +215,13 @@ export function Analyze2Stage() {
           ))}
         </span>
         <span className="text-sm text-ink-2">
-          {useCount}개 골랐어요{useCount >= 2 ? " · 좋아요! 담은 근거는 ④ 조직하기·⑤ 표현하기에서 「선정」 자료로 이어져요." : ""}
+          {useCount}개 골랐어요{useCount >= 2 ? <> · 좋아요! 담은 근거는 <StepNum n={4} stage="organize" /> 조직하기·<StepNum n={5} stage="write" /> 표현하기에서 「선정」 자료로 이어져요.</> : ""}
         </span>
       </div>
 
-      {/* ① 내 질문 */}
+      {/* 1. 내 질문 */}
       <section aria-labelledby="a2-q" className="rounded-2xl border border-line p-4">
-        <h2 id="a2-q" className="text-[17px] font-bold">① 내 질문</h2>
+        <h2 id="a2-q" className="text-[17px] font-bold"><StepNum n={1} stage="analyze" className="mr-1.5" />내 질문</h2>
         {questions.length ? (
           <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="질문 고르기">
             {questions.map((q, i) => (
@@ -246,14 +246,14 @@ export function Analyze2Stage() {
           </div>
         ) : (
           <Notice className="mt-2">
-            아직 고른 질문이 없어요. 위쪽 단계 막대의 <b>① 계획하기</b>에서 「질문 만들기」로 질문을 1~3위로 골라 오면 여기서 바로 문장을 찾아 줘요.
+            아직 고른 질문이 없어요. 위쪽 단계 막대의 <b><StepNum n={1} stage="plan" /> 계획하기</b>에서 「질문 만들기」로 질문을 1~3위로 골라 오면 여기서 바로 문장을 찾아 줘요.
           </Notice>
         )}
       </section>
 
-      {/* ② 자료 넣기 */}
+      {/* 2. 자료 넣기 */}
       <section aria-labelledby="a2-m" className="flex flex-wrap items-center gap-3 rounded-2xl border border-line p-4">
-        <h2 id="a2-m" className="text-[17px] font-bold">② 자료</h2>
+        <h2 id="a2-m" className="text-[17px] font-bold"><StepNum n={2} stage="analyze" className="mr-1.5" />자료</h2>
         <span className="text-sm text-ink-2">모둠 자료 {list.length}개</span>
         {list.length < 10 ? <span className="text-sm text-warn">자료가 많을수록 잘 찾아요</span> : null}
         {editable ? (
@@ -264,9 +264,9 @@ export function Analyze2Stage() {
       </section>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
-        {/* ③ 질문별 문장 카드 */}
+        {/* 3. 질문별 문장 카드 */}
         <section aria-labelledby="a2-c">
-          <h2 id="a2-c" className="text-[17px] font-bold">③ 내 질문과 뜻이 가까운 문장</h2>
+          <h2 id="a2-c" className="text-[17px] font-bold"><StepNum n={3} stage="analyze" className="mr-1.5" />내 질문과 뜻이 가까운 문장</h2>
           <p className="mt-0.5 text-[13px] text-ink-3">정말 답이 되는지는 내가 읽고 판단해요. 카드를 오른쪽 바구니로 끌거나 아래 단추를 눌러 담아요.</p>
           {!editable ? (
             <Notice className="mt-3">내 활동 공간에서 문장을 찾고 바구니에 담을 수 있어요.</Notice>
@@ -286,10 +286,10 @@ export function Analyze2Stage() {
           )}
         </section>
 
-        {/* ④ 바구니 3개 */}
+        {/* 4. 바구니 3개 */}
         <aside aria-label="바구니" className="space-y-3 lg:sticky lg:top-24 lg:self-start">
           <div className="flex items-center justify-between">
-            <h2 className="text-[17px] font-bold">④ 바구니</h2>
+            <h2 className="text-[17px] font-bold"><StepNum n={4} stage="analyze" className="mr-1.5" />바구니</h2>
             <span className="flex items-center gap-2 text-[12px] text-ink-3" role="status">
               {baskets.status === "saving" ? "저장하는 중…" : baskets.status === "saved" ? "내 기록에 저장했어요" : baskets.status === "error" ? <span className="text-bad">저장하지 못했어요. 다시 해 주세요</span> : null}
               <button type="button" onClick={() => baskets.back()} className="pressable flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 hover:bg-paper-2" title="직전 동작 되돌리기 (⌘Z)" aria-label="되돌리기">
@@ -336,7 +336,7 @@ export function Analyze2Stage() {
         </aside>
       </div>
 
-      {/* ⑥ 더 깊이 보기: 1.0 작업대(묶음·연결 관계·생각 지도)를 그대로 펼친다 */}
+      {/* 6. 더 깊이 보기: 1.0 작업대(묶음·연결 관계·생각 지도)를 그대로 펼친다 */}
       <section className="rounded-2xl border border-line">
         <button type="button" onClick={() => setDeep((v) => !v)} aria-expanded={deep} className="pressable flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left">
           <ChevronDown size={16} className={clsx("transition-transform duration-200", deep && "rotate-180")} />

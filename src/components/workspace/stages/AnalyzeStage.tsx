@@ -651,7 +651,7 @@ function AnalyzeWorkbench({
 
 type StepNext = { label: string; onClick: () => void; disabled?: boolean; loading?: boolean; icon?: "play" } | null;
 
-/** 작업대 위 단계 막대: ① 준비 ─ ② 묶기 ─ ③ 결과 ─ ④ 비교 ─ ⑤ 선별, 이번 단계 안내 한 줄, 다음 단추 */
+/** 작업대 위 단계 막대: 1 준비 ─ 2 묶기 ─ 3 결과 ─ 4 비교 ─ 5 선별, 이번 단계 안내 한 줄, 다음 단추 */
 function StepBar({
   step,
   done,

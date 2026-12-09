@@ -10,7 +10,7 @@ import { STAGES, type StageKey } from "@/lib/stages";
 import { Logo } from "../Logo";
 import { springs } from "../motion";
 import { SettingsMenu } from "../SettingsMenu";
-import { Badge, clsx } from "../ui";
+import { Badge, StepNum, clsx } from "../ui";
 import { useRoomCtx } from "./context";
 import { prefetchGroup } from "./hooks";
 import { ScaffoldGuide } from "./ScaffoldGuide";
@@ -110,44 +110,7 @@ export function StageShell({
 
           {/* 가운데: 둥근 막대 stepper */}
           <nav aria-label="활동 단계" className="col-span-2 lg:col-span-1 lg:justify-self-center">
-            <LayoutGroup id={`stages-${groupId}`}>
-              <ol className="pill-bar mx-auto flex h-11 w-fit max-w-full items-center gap-0.5 overflow-x-auto p-1">
-                {stages.map((s, i) => {
-                  const open = openStages.includes(s.key);
-                  const active = s.key === stage;
-                  return (
-                    <li key={s.key} className="shrink-0">
-                      <button
-                        onClick={() => go(s.key)}
-                        disabled={!open}
-                        aria-current={active ? "step" : undefined}
-                        aria-label={`${s.label}${open ? "" : " (잠김)"}`}
-                        title={open ? s.desc : "선생님이 아직 열지 않은 단계예요"}
-                        className={clsx(
-                          "pressable relative flex h-9 items-center gap-1.5 rounded-full pl-3 pr-4 text-[15px]",
-                          active ? "font-semibold text-ink" : open ? "font-medium text-ink-3 hover:text-ink-2" : "cursor-not-allowed font-medium text-ink-3/50",
-                        )}
-                      >
-                        {active ? <motion.span layoutId="stage-pill" className="pill-thumb absolute inset-0 rounded-full" transition={springs.quick} aria-hidden /> : null}
-                        {/* 글자 크기(1em)와 같은 먹색 원 안의 단계 번호 */}
-                        <span
-                          className={clsx(
-                            "relative flex h-[1.3em] w-[1.3em] shrink-0 items-center justify-center rounded-full text-[11px] font-bold leading-none tabular-nums",
-                            active ? "bg-ink text-surface" : open ? "bg-ink/55 text-surface" : "bg-ink-3/35 text-surface",
-                          )}
-                          aria-hidden
-                        >
-                          {i + 1}
-                        </span>
-                        <span className="relative hidden lg:inline">{s.label}{v2(s.key)}</span>
-                        <span className="relative lg:hidden">{s.short}{v2(s.key)}</span>
-                        {!open ? <Lock size={13} className="relative" /> : null}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ol>
-            </LayoutGroup>
+            <StageTabs stages={stages} openStages={openStages} stage={stage} onGo={go} groupKey={groupId} />
           </nav>
         </div>
       </header>
@@ -183,7 +146,46 @@ export function StageShell({
 
 export { Badge as HeaderBadge };
 
-/** 분석 2.0을 켠 동안 ③ 탭 이름 뒤에 「2.0」 */
+/** 상단 둥근 막대의 단계 탭. 학생 화면과 「예시 보기」 창이 같은 것을 쓴다. */
+export function StageTabs({ stages, openStages, stage, onGo, groupKey }: { stages: readonly (typeof STAGES)[number][]; openStages: readonly string[]; stage: StageKey; onGo: (k: StageKey) => void; groupKey: string }) {
+  return (
+    <LayoutGroup id={`stages-${groupKey}`}>
+      <ol className="pill-bar mx-auto flex h-11 w-fit max-w-full items-center gap-0.5 overflow-x-auto p-1">
+        {stages.map((s, i) => {
+          const open = openStages.includes(s.key);
+          const active = s.key === stage;
+          return (
+            <li key={s.key} className="shrink-0">
+              <button
+                onClick={() => onGo(s.key)}
+                disabled={!open}
+                aria-current={active ? "step" : undefined}
+                aria-label={`${s.label}${open ? "" : " (잠김)"}`}
+                title={open ? s.desc : "선생님이 아직 열지 않은 단계예요"}
+                className={clsx(
+                  "pressable relative flex h-9 items-center gap-1.5 rounded-full pl-1.5 pr-4 text-[15px]",
+                  active ? "font-semibold text-ink" : open ? "font-medium text-ink-3 hover:text-ink-2" : "cursor-not-allowed font-medium text-ink-3/50",
+                )}
+              >
+                {active ? <motion.span layoutId="stage-pill" className="pill-thumb absolute inset-0 rounded-full" transition={springs.quick} aria-hidden /> : null}
+                {/* 글자와 같은 크기의 단계 색 원 안 번호 (원문자 대신) */}
+                <span aria-hidden className={clsx("relative", !active && (open ? "opacity-60" : "opacity-30 grayscale"))}>
+                  <StepNum n={i + 1} stage={s.key} />
+                </span>
+                <span className="relative hidden lg:inline">{s.label}{v2(s.key)}</span>
+                <span className="relative lg:hidden">{s.short}{v2(s.key)}</span>
+                {!open ? <Lock size={13} className="relative" /> : null}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </LayoutGroup>
+  );
+}
+
+
+/** 분석 2.0을 켠 동안 3번 탭 이름 뒤에 「2.0」 */
 const v2 = (k: StageKey) => (k === "analyze" && SCAFFOLD_CONFIG.analyzeV2 ? " 2.0" : "");
 
 /** 내용이 크롬 아래로 들어갔을 때만 재질을 켠다 */

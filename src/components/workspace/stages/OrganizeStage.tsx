@@ -13,7 +13,7 @@ import { track, trackDebounced } from "@/lib/client/logger";
 import { useDialog } from "../../dialogs";
 import { springs } from "../../motion";
 import { MenuItem, MenuSection, PopMenu } from "../../SettingsMenu";
-import { Button, Collapse, Empty, SectionTitle, Segmented, Spinner, Textarea, clsx, clusterColor } from "../../ui";
+import { Button, Collapse, Empty, SectionTitle, Segmented, Spinner, StepNum, Textarea, clsx, clusterColor } from "../../ui";
 import { useRoomCtx } from "../context";
 import { Discussion } from "../Discussion";
 import { DraggableItem, dropClass, useDragToDrop } from "../dnd";
@@ -109,7 +109,7 @@ export function OrganizeStage() {
             선정 {selectedTotal}개 중 아직 넣지 않은 자료 <b className={unplacedSelected ? "text-warn" : "text-ink"}>{unplacedSelected}</b>개
           </p>
           {selectedTotal === 0 && filter === "selected" ? (
-            <Empty title="선정한 자료가 없어요">자료 분석하기의 ⑤ 이름·선별에서 자료를 ‘선정’해 주세요.</Empty>
+            <Empty title="선정한 자료가 없어요">자료 분석하기의 <StepNum n={5} stage="analyze" /> 이름·선별에서 자료를 ‘선정’해 주세요.</Empty>
           ) : (
             <div className="max-h-[65vh] space-y-5 overflow-y-auto pr-1">
               {clusters.map((c, i) => {

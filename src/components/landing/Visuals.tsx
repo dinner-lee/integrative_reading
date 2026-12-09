@@ -19,7 +19,7 @@ function Avatar({ name, color }: { name: string; color: string }) {
   );
 }
 
-/* ① 자료 모으기: 모둠원이 등록한 자료 카드 */
+/* 1. 자료 모으기: 모둠원이 등록한 자료 카드 */
 const MATERIALS = [
   { kind: "기사", icon: Newspaper, title: "자전거 도로 생기고 통학길 사고 줄어", source: "지역 신문", who: "김하늘", color: "#d6336c" },
   { kind: "보고서", icon: FileText, title: "청소년 신체 활동 실태 조사", source: "교육청 보고서", who: "이바다", color: "#1c7ed6" },
@@ -66,7 +66,7 @@ export function CollectVisual() {
   );
 }
 
-/* ② 자료 분석하기: 자료 지도와 묶음 낱말 */
+/* 2. 자료 분석하기: 자료 지도와 묶음 낱말 */
 const POINTS = [
   { x: 0.2, y: 0.3, c: 0 },
   { x: 0.3, y: 0.46, c: 0 },
@@ -123,7 +123,7 @@ export function AnalyzeVisual() {
   );
 }
 
-/* ③ 함께 고르기: 자료마다 판단과 모둠 대화 */
+/* 3. 함께 고르기: 자료마다 판단과 모둠 대화 */
 function Decision({ active }: { active: "선정" | "보류" | "제외" }) {
   const tone = { 선정: "bg-[#2b8a3e] text-white", 보류: "bg-[#e8a317] text-[#2a1d00]", 제외: "bg-[#c92a2a] text-white" } as const;
   return (
@@ -187,7 +187,7 @@ export function SelectVisual() {
   );
 }
 
-/* ④ 표현하기: 개요와 함께 쓰는 문서 */
+/* 4. 표현하기: 개요와 함께 쓰는 문서 */
 export function WriteVisual() {
   return (
     <div className="relative mx-auto w-full max-w-[500px]" aria-hidden>
