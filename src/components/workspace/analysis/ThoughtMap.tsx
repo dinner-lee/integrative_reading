@@ -9,6 +9,7 @@ import { userKey, useRoomCtx } from "../context";
 import { useSource } from "../Space";
 import { clsx } from "../../ui";
 import type { Material } from "../types";
+import { showKwic } from "./Relations";
 
 type Node = { id: string; type: "q" | "s"; text: string; title?: string; cluster?: number };
 type Link = { source: string; target: string; w: number; words: string[] };
@@ -232,12 +233,12 @@ export function ThoughtMap({ materials }: { materials: Material[] }) {
     <div className="flex min-h-0 flex-1 overflow-x-auto rounded-[12px]" style={{ background: "#1e1e24" }}>
       <div className="relative min-h-[300px] min-w-[250px] flex-1 overflow-hidden">
         <div className="absolute left-2 top-2 z-10 max-h-[45%] max-w-[min(280px,80%)] overflow-auto rounded-[12px] bg-[#292933]/90 p-2 text-xs text-white">
-          {data.clusters.map((c) => <div key={c.id} className="flex items-start gap-1 break-words"><span style={{ color: colors[((c.id % colors.length) + colors.length) % colors.length] }}>●</span><span>묶음 {c.id + 1}: {c.name}</span></div>)}
+          {data.clusters.map((c) => <div key={c.id} className="flex items-start gap-1 break-words"><span style={{ color: colors[((c.id % colors.length) + colors.length) % colors.length] }}>●</span><span>묶음 {c.id + 1}: {c.name.split(" · ").map((w, i) => <span key={w}>{i ? " · " : ""}<button type="button" className="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-orange-300" title={`「${w}」가 나온 원문 보기`} onClick={() => showKwic([w], "thought_map_legend")}>{w}</button></span>)}</span></div>)}
         </div>
         <Graph data={data} selected={selected} select={(n) => { setSelected(n.id); track("map.node_click", { kind: n.type === "q" ? "question" : "sentence" }, { stage: "analyze" }); }} />
       </div>
       <aside className="w-[280px] shrink-0 overflow-auto bg-[#292933] p-3 text-white" aria-label="선택한 점의 내용">
-        {!node ? "점을 눌러 보세요" : <><p className="font-semibold">{node.type === "q" ? "❓ " : "자료 문장 · "}{node.text}</p>{node.type === "s" && <p className="mt-2 text-xs text-gray-300">자료: {node.title}</p>}{linked.map((l, i) => { const other = data.nodes.find((n) => n.id === (l.source === node.id ? l.target : l.source)); if (!other) return null; return <div key={`${other.id}-${i}`} className="mt-3 rounded-[12px] border-l-4 border-orange-400 bg-[#343440] p-2"><p>{other.text}</p><p className="mt-1 text-xs text-gray-300">{other.title ? `자료: ${other.title} · ` : ""}뜻 가까움 {Math.round(l.w * 100)}%</p><div className="mt-1 flex flex-wrap gap-1">{l.words.length ? l.words.map((w, j) => <span key={`${w}-${j}`} className="rounded-full bg-[#454552] px-2 py-0.5 text-xs">겹친 낱말: {w}</span>) : <span className="rounded-full bg-violet-700/70 px-2 py-0.5 text-xs">겹친 낱말 없음 → 뜻이 비슷해서 이어짐</span>}</div></div>; })}</>}
+        {!node ? "점을 눌러 보세요" : <><p className="font-semibold">{node.type === "q" ? "❓ " : "자료 문장 · "}{node.text}</p>{node.type === "s" && <p className="mt-2 text-xs text-gray-300">자료: {node.title}</p>}{(() => { const words = [...new Set([...(node.type === "s" ? data.clusters.find((c) => c.id === node.cluster)?.name.split(" · ") ?? [] : []), ...linked.flatMap((l) => l.words)])].filter((w) => w && w !== "이름 없는 묶음").slice(0, 6); return words.length ? <div className="mt-2 flex flex-wrap gap-1">{words.map((w) => <button key={w} type="button" aria-label={`원문에서 보기: ${w}`} onClick={() => showKwic([w], "thought_map_node")} className="cursor-pointer rounded-full bg-[#D97757] px-2 py-0.5 text-xs font-semibold text-white hover:bg-[#C8643F]">🔎 {w}</button>)}</div> : null; })()}{linked.map((l, i) => { const other = data.nodes.find((n) => n.id === (l.source === node.id ? l.target : l.source)); if (!other) return null; return <div key={`${other.id}-${i}`} className="mt-3 rounded-[12px] border-l-4 border-orange-400 bg-[#343440] p-2"><p>{other.text}</p><p className="mt-1 text-xs text-gray-300">{other.title ? `자료: ${other.title} · ` : ""}뜻 가까움 {Math.round(l.w * 100)}%</p><div className="mt-1 flex flex-wrap gap-1">{l.words.length ? l.words.map((w, j) => <button type="button" key={`${w}-${j}`} onClick={() => showKwic([w], "thought_map_link")} title="눌러서 원문 보기" className="cursor-pointer rounded-full bg-[#454552] px-2 py-0.5 text-xs hover:bg-[#5a5a68]">겹친 낱말: {w}</button>) : <span className="rounded-full bg-violet-700/70 px-2 py-0.5 text-xs">겹친 낱말 없음 → 뜻이 비슷해서 이어짐</span>}</div></div>; })}</>}
       </aside>
     </div>
   </div>;

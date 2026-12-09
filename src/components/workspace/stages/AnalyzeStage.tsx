@@ -2,9 +2,9 @@
 
 import { LiveList, LiveObject } from "@liveblocks/client";
 import { useMutation, useStorage, useUpdateMyPresence } from "@liveblocks/react/suspense";
-import { ArrowLeft, ArrowRight, Ban, Check, ChartBarBig, ChartBarStacked, ChartColumn, ChartLine, ChartScatter, Gauge, GitCompare, Grid3x3, ListOrdered, Orbit, Sheet, Maximize2, Minimize2, Play, Settings2, Table2, Tags, Type, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Ban, Check, ChartBarBig, ChartBarStacked, ChartColumn, ChartLine, ChartScatter, Gauge, GitCompare, Grid3x3, ListOrdered, Orbit, Sheet, Maximize2, Minimize2, Play, Settings2, Table2, Tags, Type, FileSearch, Share2, type LucideIcon } from "lucide-react";
 import { nanoid } from "nanoid";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { useDialog } from "../../dialogs";
@@ -20,6 +20,7 @@ import { primeRunCache, useAnalysisDefaults, useRun, useRuns } from "../hooks";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { FacetMap } from "../analysis/FacetMap";
 import { ThoughtMap } from "../analysis/ThoughtMap";
+import { KwicWindow, RelationsWindow, useKwicQuery } from "../analysis/Relations";
 import { QuestionMatch } from "../analysis/QuestionMatch";
 import { MaterialDetail } from "../MaterialDetail";
 import { ClusterBoard } from "./GenerateStage";
@@ -29,7 +30,7 @@ import type { Material, RunFull } from "../types";
 export { describeParams };
 
 /* 작업대의 창(도구) */
-type Tool = "thoughtMap" | "facetMap" | "questionMatch" | "table" | "prep" | "stopwords" | "method" | "summary" | "matrix" | "terms" | "similarity" | "kchoice" | "clusters" | "map" | "labels" | "topicDist" | "topicMap" | "history" | "board";
+type Tool = "thoughtMap" | "facetMap" | "questionMatch" | "table" | "prep" | "stopwords" | "method" | "summary" | "matrix" | "terms" | "similarity" | "kchoice" | "clusters" | "map" | "labels" | "topicDist" | "topicMap" | "history" | "board" | "relations" | "kwic";
 type Preset = "prep" | "method" | "result" | "compare" | "name";
 
 const TOOLS: Record<Tool, { label: string; icon: LucideIcon }> = {
@@ -52,12 +53,14 @@ const TOOLS: Record<Tool, { label: string; icon: LucideIcon }> = {
   topicMap: { label: "주제 거리 지도", icon: Orbit },
   history: { label: "분석 기록·비교", icon: GitCompare },
   board: { label: "묶음 판", icon: Tags },
+  relations: { label: "연결 관계", icon: Share2 },
+  kwic: { label: "원문에서 찾기", icon: FileSearch },
 };
 
 const GROUPS: { step: number; label: string; tools: Tool[] }[] = [
   { step: 1, label: "준비", tools: ["table", "stopwords", "prep", "questionMatch"] },
   { step: 2, label: "묶기", tools: ["method"] },
-  { step: 3, label: "결과", tools: ["thoughtMap", "facetMap", "summary", "matrix", "terms", "similarity", "kchoice", "clusters", "map", "labels", "topicDist", "topicMap"] },
+  { step: 3, label: "결과", tools: ["thoughtMap", "facetMap", "summary", "matrix", "terms", "similarity", "kchoice", "clusters", "map", "labels", "topicDist", "topicMap", "relations", "kwic"] },
   { step: 4, label: "비교", tools: ["history"] },
   { step: 5, label: "선별", tools: ["board"] },
 ];
@@ -134,6 +137,10 @@ function presetFor(name: Preset, W: number, H: number): Layout<Tool> {
 function homeOf(tool: Tool, W: number, H: number, n: number): Win {
   // 생각 지도는 작업대를 거의 다 쓰는 크기로 연다 (점·라벨을 읽고 누르기 편하게)
   if (tool === "thoughtMap") return { x: G, y: G, w: Math.max(360, W - G * 2), h: Math.max(320, H - G * 2) };
+  // 원문에서 찾기는 오른쪽 끝에 세로로 길게, 연결 관계는 그 왼쪽에 넓게
+  const side = Math.min(440, Math.max(320, Math.round(W * 0.34)));
+  if (tool === "kwic") return { x: Math.max(G, W - side - G), y: G, w: side, h: Math.max(320, H - G * 2) };
+  if (tool === "relations") return { x: G, y: G, w: Math.max(360, W - side - G * 3), h: Math.max(320, H - G * 2) };
   for (const p of ["prep", "method", "result", "compare", "name"] as Preset[]) {
     const win = presetFor(p, W, H).wins[tool];
     if (win) return win;
@@ -378,6 +385,23 @@ function AnalyzeWorkbench({
     if (!openSet.has(t)) track("analysis.window_open", { tool: t, via }, { stage: "analyze" });
     L.open(t);
   };
+  // 어느 창에서든 말을 누르면 「원문에서 찾기」 창을 열어 맨 앞에 둔다
+  const kwicQuery = useKwicQuery();
+  const layoutRef = useRef({ L, w: L.size.w, h: L.size.h });
+  const seenKwic = useRef(kwicQuery?.at);
+  useEffect(() => {
+    layoutRef.current = { L, w: L.size.w, h: L.size.h };
+  });
+  useEffect(() => {
+    if (!kwicQuery || kwicQuery.at === seenKwic.current) return;
+    seenKwic.current = kwicQuery.at;
+    const { L: lay, w, h } = layoutRef.current;
+    const k = lay.layout?.wins.kwic ?? homeOf("kwic", w, h, 0);
+    lay.open("kwic");
+    // 생각 지도를 크게 띄워 둔 채 원문 창이 열리면, 지도 오른쪽 설명 칸이 가려지지 않게 지도 폭을 줄인다
+    const tm = lay.layout?.wins.thoughtMap;
+    if (tm && !lay.layout?.max && tm.x < k.x && tm.x + tm.w > k.x - G) lay.place("thoughtMap", { w: Math.max(360, k.x - G - tm.x) });
+  }, [kwicQuery]);
   const applyPreset = (p: Preset, via: string) => {
     L.preset(p);
     setStep(p);
@@ -495,6 +519,8 @@ function AnalyzeWorkbench({
         />
       ),
     },
+    relations: { node: resultBody((r) => <RelationsWindow key={r.id} result={r.result} />) },
+    kwic: { node: <KwicWindow materials={materials} run={run?.result ?? null} /> },
     board: { node: <ClusterBoard onStartAnalysis={canEdit ? () => openTool("method", "board_empty") : undefined} onOpen={onOpenMaterial} {...sel} />, body: "p-3" },
   };
 

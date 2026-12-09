@@ -5,6 +5,7 @@ import { clusterColor } from "@/lib/colors";
 import { Empty, clsx } from "../../ui";
 import type { RunResult } from "../types";
 import { Think, type Sel } from "./ResultView";
+import { showKwic } from "./Relations";
 
 /*
  * 노트북(Jupyter)에서 pandas·matplotlib·scikit-learn을 돌렸을 때 보이는 결과 모양을 그대로 따른 표와 그림.
@@ -210,6 +211,7 @@ export function BarH({
   color = clusterColor(0),
   onLabel,
   labelHint,
+  onBar,
 }: {
   items: { label: string; value: number }[];
   title?: string;
@@ -217,6 +219,8 @@ export function BarH({
   color?: string;
   onLabel?: (label: string) => void;
   labelHint?: string;
+  /** 막대를 눌렀을 때 (원문에서 찾기 등) */
+  onBar?: (label: string) => void;
 }) {
   const labels = items.map((i) => cut(i.label, 12));
   const lw = Math.max(40, ...labels.map((l) => textWidth(l, 10))) + 14;
@@ -233,8 +237,17 @@ export function BarH({
     <Axes W={W} H={H} m={m} title={title} xlabel={xlabel} xTicks={xt} yTicks={[]} xs={xs} ys={(v) => v} label={title ?? "막대 그림"}>
       {items.map((it, i) => (
         <g key={it.label + i}>
-          <rect x={xs(0)} y={yc(i) - bh * 0.4} width={Math.max(0, xs(it.value) - xs(0))} height={bh * 0.8} fill={color}>
-            <title>{`${it.label}: ${it.value}`}</title>
+          <rect
+            data-bar={it.label}
+            x={xs(0)}
+            y={yc(i) - bh * 0.4}
+            width={Math.max(0, xs(it.value) - xs(0))}
+            height={bh * 0.8}
+            fill={color}
+            className={onBar ? "cursor-pointer hover:opacity-80" : undefined}
+            onClick={onBar ? () => onBar(it.label) : undefined}
+          >
+            <title>{onBar ? `${it.label}: ${it.value} — 눌러서 원문 보기` : `${it.label}: ${it.value}`}</title>
           </rect>
           <line x1={m.l - 3.5} x2={m.l} y1={yc(i)} y2={yc(i)} stroke={INK} strokeWidth={0.8} />
           <text
@@ -594,6 +607,7 @@ export function Bubble({ points, title, xlabel, ylabel }: { points: { id: number
 /* ───────────── 결과 창 내용 ───────────── */
 
 const isLda = (r: RunResult) => r.method === "lda";
+const kwic = (from: string) => (label: string) => showKwic([label], from);
 const groupName = (r: RunResult, i: number) => `${isLda(r) ? "주제" : "묶음"} ${i + 1}`;
 const phraseNote = (r: RunResult) =>
   r.phraseMethod === "keybert" ? "구 점수 = 묶음 안에서 드문 정도(c-TF-IDF)와 뜻이 가까운 정도(KR-SBERT)를 합한 값" : "구 점수 = 묶음 안에서 자주·드물게 나온 정도(c-TF-IDF)";
@@ -692,7 +706,7 @@ export function TermsWindow({ result, selected, onSelect }: { result: RunResult 
       {phrases ? (
         <>
           <NbOut n={1} note={phraseNote(result)}>
-            <BarH title={`${cut(d.title, 18)} — 핵심 구`} xlabel="구 점수" items={phrases.map((t) => ({ label: t.term, value: t.weight }))} color={clusterColor(d.cluster)} />
+            <BarH title={`${cut(d.title, 18)} — 핵심 구`} xlabel="구 점수" items={phrases.map((t) => ({ label: t.term, value: t.weight }))} color={clusterColor(d.cluster)} onBar={kwic("terms")} onLabel={kwic("terms")} labelHint="눌러서 원문 보기" />
           </NbOut>
           <NbOut n={2}>
             <DataFrame indexName="구" index={phrases.map((t) => t.term)} columns={["나온 횟수", "구 점수"]} rows={phrases.map((t) => [String(t.count ?? ""), t.weight.toFixed(3)])} />
@@ -707,6 +721,9 @@ export function TermsWindow({ result, selected, onSelect }: { result: RunResult 
           xlabel={tfidf ? "TF-IDF" : "빈도"}
           items={d.topTerms.map((t) => ({ label: t.term, value: t.weight }))}
           color={clusterColor(d.cluster)}
+          onBar={kwic("terms")}
+          onLabel={kwic("terms")}
+          labelHint="눌러서 원문 보기"
         />
       </NbOut>
       {tfidf ? (
@@ -788,10 +805,10 @@ export function ClusterTermsWindow({ result, onAddStopword }: { result: RunResul
         <TermViewSwitch view="phrase" onChange={setView} hasPhrases />
         {result.clusters.map((c, i) => (
           <NbOut key={c.id} n={i + 1} note={`자료 ${c.size}개 · ${phraseNote(result)}`}>
-            <BarH title={`${groupName(result, c.id)} — 묶음을 대표하는 구`} xlabel="구 점수" items={(c.phrases ?? []).slice(0, 8).map((t) => ({ label: t.term, value: t.weight }))} color={clusterColor(c.id)} />
+            <BarH title={`${groupName(result, c.id)} — 묶음을 대표하는 구`} xlabel="구 점수" items={(c.phrases ?? []).slice(0, 8).map((t) => ({ label: t.term, value: t.weight }))} color={clusterColor(c.id)} onBar={kwic("clusters")} onLabel={kwic("clusters")} labelHint="눌러서 원문 보기" />
           </NbOut>
         ))}
-        <p className="pl-[60px] text-[12px] text-ink-3">불용어를 넣으려면 「낱말(형태소)」 보기로 바꿔 낱말 이름을 눌러요.</p>
+        <p className="pl-[60px] text-[12px] text-ink-3">구나 막대를 누르면 그 구가 나온 원문이 보여요. 불용어를 넣으려면 「낱말(형태소)」 보기로 바꿔 낱말 이름을 눌러요.</p>
       </div>
     );
   return (
@@ -806,10 +823,11 @@ export function ClusterTermsWindow({ result, onAddStopword }: { result: RunResul
             color={clusterColor(c.id)}
             onLabel={onAddStopword}
             labelHint="눌러서 이 낱말을 불용어(분석에서 뺄 낱말)에 넣기"
+            onBar={kwic("clusters")}
           />
         </NbOut>
       ))}
-      {onAddStopword ? <p className="pl-[60px] text-[12px] text-ink-3">낱말 이름을 누르면 불용어에 넣어요. 다음 분석부터 빠져요.</p> : null}
+      <p className="pl-[60px] text-[12px] text-ink-3">{onAddStopword ? "낱말 이름을 누르면 불용어에 넣어요. 다음 분석부터 빠져요. " : ""}막대를 누르면 그 낱말이 나온 원문이 보여요.</p>
     </div>
   );
 }

@@ -15,7 +15,24 @@ SAMPLES = {
 }
 
 
+def check_predicates():
+    from phrases import predicates, relations
+
+    p = dict(predicates("구조 계산 결과를 다시 계산해야 한다. 설계 책임이 불분명하다. 개발사가 책임을 져야 한다."))
+    assert {"다시 계산하다", "책임을 지다", "불분명하다"} <= set(p), p
+    rel, forms = relations(
+        ["설계 책임이 불분명하다. 설계 책임은 여전히 불분명하다. 검증 소프트웨어로 결과를 다시 계산해야 한다. 검증 소프트웨어가 결과를 다시 계산했다."],
+        ["설계 책임", "검증 소프트웨어", "결과"],
+    )
+    got = {(x["a"], x["b"]): x for x in rel}
+    assert got[("설계 책임", "불분명하다")]["count"] == 2 and got[("검증 소프트웨어", "다시 계산하다")]["count"] == 2, rel
+    assert ("검증 소프트웨어", "결과") in got or ("결과", "검증 소프트웨어") in got, "구끼리 짝이 없음"
+    assert rel[0]["count"] >= rel[-1]["count"] and "다시 계산해" in forms["다시 계산하다"]
+    print("predicates/relations ok", [(x["a"], x["b"], x["count"], x["pmi"]) for x in rel])
+
+
 def main():
+    check_predicates()
     docs = [Doc(k, k, v) for k, v in SAMPLES.items()]
     r = run_tfidf_kmeans(docs, PreprocessOptions(), MiningOptions())
     print("tfidf k=", r["k"], r["kCandidates"], r["metrics"])
@@ -28,6 +45,13 @@ def main():
     assert all(c["center"] is not None for c in r["clusters"])
     assert all("phrases" in c for c in r["clusters"]) and all("topPhrases" in d for d in r["docs"])
     assert any(" " in p["term"] for c in r["clusters"] for p in c["phrases"]), "구(여러 어절)가 하나도 없음"
+    # 서술어·동시출현(연결 관계): 묶음마다 relations, 서술어 원문 모양 forms
+    assert all("relations" in c for c in r["clusters"]) and isinstance(r["forms"], dict)
+    rels = [x for c in r["clusters"] for x in c["relations"]]
+    assert rels and all(x["count"] >= 1 and "pmi" in x for x in rels), rels
+    assert any(x["kind"] == "predicate" for x in rels), "서술어 짝이 하나도 없음"
+    assert all(x["b"] in r["forms"] for x in rels if x["kind"] == "predicate")
+    print("  relations", [(x["a"], x["b"], x["count"]) for x in rels[:5]])
     print("  matrix", r["matrix"]["shape"], r["matrix"]["terms"][:5], "axes", r["axes"])
 
     r = run_lda(docs, PreprocessOptions(), MiningOptions(k=3))

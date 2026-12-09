@@ -17,10 +17,50 @@ from preprocess import DEFAULT_STOPWORDS, clean_text, get_kiwi
 
 NOUN = {"NNG", "NNP", "SL", "SH"}
 GLUE = {"XSN", "XPN"}  # 투명+성, 윤리+적 처럼 명사에 붙는 접사
+# 서술어(동사·형용사). 「하다·되다·있다」처럼 뜻이 너무 넓은 것은 목적어가 붙을 때만 쓴다(「역할을 하다」)
+VERB = {"VV", "VA"}
+LIGHT = {"하", "되", "있", "없", "같", "이", "아니", "않", "보", "주", "나", "오", "가"}
+SUFFIX_VERB = {"XSV", "XSA"}
+# 정도·이음 부사는 붙이지 않는다(「여전히 불분명하다」→「불분명하다」). 「다시·직접·제대로」처럼 뜻을 바꾸는 부사만 붙는다.
+WEAK_ADV = {"여전히", "매우", "너무", "아주", "더", "가장", "잘", "또", "또한", "특히", "정말", "많이", "좀", "이미", "아직", "모두", "함께", "바로", "곧", "항상", "거의", "꼭", "반드시", "그리고", "그러나", "하지만", "즉", "또는", "및", "왜", "어떻게", "이렇게", "그렇게", "다", "훨씬", "점점", "결국", "먼저", "보다", "그냥", "다만", "따라서", "그래서"}  # 계산+하다, 중요+하다
 EXTRA_STOP = {"최근", "당해", "경우", "관련", "때문", "이번", "가지", "부분", "내용", "문제", "생각", "사람들", "일부", "예전", "현재", "대부분"}
 
 
-def candidates(text: str, stopwords: set[str] | None = None, max_words: int = 3) -> Counter:
+def predicates(text: str, stopwords: set[str] | None = None) -> list[tuple[str, str]]:
+    """문장 속 서술어를 (기본형, 원문 모양)으로 돌려준다.
+    「다시 계산해야」→ (다시 계산하다, 다시 계산해), 「책임을 져야」→ (책임을 지다, 책임을 져), 「불분명하다」→ (불분명하다, 불분명하)
+    앞에 부사(MAG)가 있으면 붙이고, 없고 바로 앞이 「명사+을/를」이면 목적어를 붙인다."""
+    stop = (set(DEFAULT_STOPWORDS) | EXTRA_STOP) if stopwords is None else stopwords
+    text = clean_text(text)
+    toks = get_kiwi().tokenize(text)
+    tag = lambda i: toks[i].tag.split("-")[0] if 0 <= i < len(toks) else ""
+    out = []
+    for i, t in enumerate(toks):
+        k = tag(i)
+        if k in VERB:
+            head, start, lemma = i, i, t.form + "다"
+            light = t.form in LIGHT
+        elif k in SUFFIX_VERB and tag(i - 1) in NOUN | {"XR", "MAG"}:
+            n = toks[i - 1]
+            if n.form in stop:
+                continue
+            head, start, lemma, light = i, i - 1, n.form + t.form + "다", False
+            if tag(i - 2) == "XPN":  # 불+분명+하다 처럼 접두사가 따로 나뉜 경우
+                lemma, start = toks[i - 2].form + lemma, i - 2
+        else:
+            continue
+        if tag(start - 1) == "MAG" and toks[start - 1].form not in WEAK_ADV:
+            lemma, start = toks[start - 1].form + " " + lemma, start - 1
+        elif tag(start - 1) == "JKO" and tag(start - 2) in NOUN and toks[start - 2].form not in stop:
+            lemma, start = f"{toks[start - 2].form}{toks[start - 1].form} {lemma}", start - 2
+        elif light:
+            continue
+        end = toks[head].start + toks[head].len
+        out.append((lemma, text[toks[start].start : end]))
+    return out
+
+
+def candidates(text: str, stopwords: set[str] | None = None, max_words: int = 3, with_predicates: bool = False) -> Counter:
     """명사가 이어진 구간을 어절로 나눠 1~max_words 어절 구를 센다. 원문 띄어쓰기를 그대로 쓴다."""
     stop = (set(DEFAULT_STOPWORDS) | EXTRA_STOP) if stopwords is None else stopwords
     text = clean_text(text)
@@ -49,6 +89,8 @@ def candidates(text: str, stopwords: set[str] | None = None, max_words: int = 3)
         else:
             flush()
     flush()
+    if with_predicates:  # 명사구 옆에 서술어도 후보로(「책임을 지다」「불분명하다」)
+        out.update(lemma for lemma, _ in predicates(text, stop))
     return out
 
 
@@ -74,7 +116,7 @@ def rank(groups: list[list[str]], top: int = 8, encode=None, diversity: float = 
     for texts in groups:
         c: Counter = Counter()
         for t in texts:
-            c.update(candidates(t, stop))
+            c.update(candidates(t, stop, with_predicates=True))
         counts.append(c)
     vocab = sorted({p for c in counts for p in c})
     if not vocab:
@@ -122,6 +164,46 @@ def rank(groups: list[list[str]], top: int = 8, encode=None, diversity: float = 
     return out, method
 
 
+def relations(texts: list[str], keys: list[str], top: int = 12, stopwords: list[str] | None = None) -> tuple[list[dict], dict[str, list[str]]]:
+    """같은 문장 안에 함께 나온 「핵심 구 ↔ 서술어」, 「핵심 구 ↔ 다른 핵심 구」 짝을 센다(동시출현 네트워크).
+    keys = 이 묶음의 핵심 구. 짝마다 함께 나온 문장 수(count)와 PMI(log2 p(a,b)/(p(a)p(b)))를 주고,
+    count가 큰 순(같으면 PMI 큰 순)으로 top개. forms = 서술어 기본형 → 원문 모양(원문 찾기 형광용)."""
+    from mining import get_kiwi_sentences
+
+    stop = set(stopwords if stopwords is not None else DEFAULT_STOPWORDS) | EXTRA_STOP
+    keyset = [k for k in dict.fromkeys(keys) if k]
+    sents = [s for t in texts for s in get_kiwi_sentences(t)]
+    seen: Counter = Counter()
+    pair: Counter = Counter()
+    forms: dict[str, list[str]] = {}
+    for s in sents:
+        phrases = set(candidates(s, stop))
+        ks = [k for k in keyset if k in phrases]
+        preds = {}
+        for lemma, surface in predicates(s, stop):
+            preds.setdefault(lemma, surface)
+            f = forms.setdefault(lemma, [])
+            if surface not in f and len(f) < 6:
+                f.append(surface)
+        items = set(ks) | set(preds)
+        seen.update(items)
+        for a in ks:
+            for b in items:
+                # 구끼리는 한 번만(a<b), 겹치는 말(「책임」⊂「책임을 지다」)은 짝으로 보지 않는다
+                if b == a or (b in keyset and b < a) or a in b or b in a:
+                    continue
+                pair[(a, b)] += 1
+    n = max(len(sents), 1)
+    out = []
+    for (a, b), c in pair.items():
+        pmi = math.log2(c * n / (seen[a] * seen[b]))
+        out.append({"a": a, "b": b, "kind": "predicate" if b in forms else "phrase", "count": c, "pmi": round(pmi, 3)})
+    out.sort(key=lambda r: (-r["count"], -r["pmi"], r["a"], r["b"]))
+    out = out[:top]
+    used = {r["b"] for r in out} | {r["a"] for r in out}
+    return out, {k: v for k, v in forms.items() if k in used}
+
+
 def default_encoder():
     """뜻 임베딩 함수. 모델을 못 불러오면 None (c-TF-IDF만 사용)."""
     try:
@@ -139,7 +221,14 @@ if __name__ == "__main__":
     assert "윤리적 판단" in c and "것" not in c
     groups, how = rank([["건물 균열 책임은 설계 프로그램 개발사와 건축사 중 누구에게 있나. 설계 책임 기록이 필요하다."], ["구조 계산 결과를 사람이 다시 검토해야 한다. 구조 계산 검증이 중요하다."]], top=3)
     assert how == "ctfidf" and groups[1][0]["term"] == "구조 계산", groups
-    print("phrases ok", groups)
+    preds = dict(predicates("결과를 다시 계산해야 한다. 설계 책임이 불분명하다. 개발사가 책임을 져야 한다. 기록이 필요하다."))
+    assert preds.get("다시 계산하다") == "다시 계산해" and preds.get("책임을 지다") == "책임을 져", preds
+    assert "불분명하다" in preds and "필요하다" in preds and "하다" not in preds, preds
+    rel, forms = relations(["설계 책임이 불분명하다. 설계 책임은 여전히 불분명하다. 검증 소프트웨어로 다시 계산해야 한다. 검증 소프트웨어가 결과를 다시 계산했다."], ["설계 책임", "검증 소프트웨어"])
+    pairs = {(r["a"], r["b"]): r for r in rel}
+    assert pairs[("설계 책임", "불분명하다")]["count"] == 2 and pairs[("검증 소프트웨어", "다시 계산하다")]["count"] == 2, rel
+    assert set(forms["다시 계산하다"]) == {"다시 계산해", "다시 계산했"}, forms
+    print("phrases ok", groups, rel[:3])
 
 
 def attach(result: dict, docs, stopwords: list[str]) -> dict:
@@ -150,7 +239,13 @@ def attach(result: dict, docs, stopwords: list[str]) -> dict:
     for d, ph in zip(result["docs"], doc_ph):
         d["topPhrases"] = ph
     cl_ph, _ = rank([[by_id[i] for i in c["docIds"]] or [""] for c in result["clusters"]], encode=enc, stopwords=stopwords)
+    forms: dict[str, list[str]] = {}
     for c, ph in zip(result["clusters"], cl_ph):
         c["phrases"] = ph
+        # 묶음 안 문장에서 핵심 구가 무엇과 함께 쓰였는지(연결 관계)
+        keys, _ = rank([[by_id[i] for i in c["docIds"]] or [""]], top=12, stopwords=stopwords)
+        c["relations"], f = relations([by_id[i] for i in c["docIds"]], [p["term"] for p in ph] + [p["term"] for p in keys[0]], stopwords=stopwords)
+        forms.update(f)
+    result["forms"] = forms
     result["phraseMethod"] = how
     return result

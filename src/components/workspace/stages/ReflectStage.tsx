@@ -59,8 +59,8 @@ export function ReflectStage() {
     if (!Object.keys(changed).length) return;
     setState("saving");
     try {
-      // 모둠 성찰은 바꾼 문항만, 개인 성찰은 전체를 보낸다
-      const r = await api<{ answers: Record<string, string> }>(url, { method: "PUT", json: { answers: group ? changed : answers } });
+      // 바꾼 문항만 보낸다(서버가 기존 답에 합친다)
+      const r = await api<{ answers: Record<string, string> }>(url, { method: "PUT", json: { answers: changed } });
       saved.current = r.answers ?? answers;
       setState("saved");
     } catch {

@@ -6,7 +6,7 @@ import { logEvent } from "@/lib/log";
 
 /**
  * 성찰 답. scope=group이면 모둠이 함께 쓰는 성찰(고쳐쓰기를 모둠으로 할 때), 아니면 내 성찰.
- * 모둠 성찰은 여럿이 동시에 고칠 수 있어, 보낸 문항만 기존 답에 덮어쓴다.
+ * 모둠·개인 모두 보낸 문항만 기존 답에 덮어쓴다(모둠은 여럿이 동시에, 개인은 분석 화면 메모와 함께 쓴다).
  */
 function isGroup(req: Request) {
   return new URL(req.url).searchParams.get("scope") === "group";
@@ -42,13 +42,14 @@ export const PUT = handle(async (req: Request) => {
     updatedAt = r.updatedAt;
     saved = r.answers as Record<string, string>;
   } else {
-    const r = await db.reflection.upsert({
-      where: { studentId: st.id },
-      create: { studentId: st.id, answers },
-      update: { answers },
+    // 내 성찰도 보낸 문항만 합친다: 분석 화면의 「원문에서 찾기」 메모(kwic:…)와 성찰 답이 서로를 지우지 않게
+    const r = await db.$transaction(async (tx) => {
+      const cur = await tx.reflection.findUnique({ where: { studentId: st.id } });
+      const merged = { ...((cur?.answers as Record<string, string>) ?? {}), ...answers };
+      return tx.reflection.upsert({ where: { studentId: st.id }, create: { studentId: st.id, answers: merged }, update: { answers: merged } });
     });
     updatedAt = r.updatedAt;
-    saved = answers;
+    saved = r.answers as Record<string, string>;
   }
   await logEvent({
     classroomId: st.classroomId,
