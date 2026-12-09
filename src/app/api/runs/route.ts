@@ -25,7 +25,7 @@ const Body = z.object({
 
 type RunResult = {
   k: number;
-  clusters: { id: number; size: number; terms: { term: string }[] }[];
+  clusters: { id: number; size: number; terms: { term: string }[]; phrases?: { term: string }[] }[];
   metrics: Record<string, number>;
   warnings: string[];
 };
@@ -33,7 +33,7 @@ type RunResult = {
 function summarize(r: RunResult) {
   return {
     k: r.k,
-    clusters: r.clusters.map((c) => ({ size: c.size, terms: c.terms.slice(0, 3).map((t) => t.term) })),
+    clusters: r.clusters.map((c) => ({ size: c.size, terms: (c.phrases?.length ? c.phrases : c.terms).slice(0, 3).map((t) => t.term) })),
     metrics: r.metrics,
     warnings: r.warnings.length,
   };

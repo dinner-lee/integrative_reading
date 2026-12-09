@@ -26,6 +26,8 @@ def main():
     assert r["matrix"]["kind"] == "tfidf" and len(r["matrix"]["values"]) == len(docs)
     assert all("inertia" in c for c in r["kCandidates"]) and r["axes"][0].startswith("PC1")
     assert all(c["center"] is not None for c in r["clusters"])
+    assert all("phrases" in c for c in r["clusters"]) and all("topPhrases" in d for d in r["docs"])
+    assert any(" " in p["term"] for c in r["clusters"] for p in c["phrases"]), "구(여러 어절)가 하나도 없음"
     print("  matrix", r["matrix"]["shape"], r["matrix"]["terms"][:5], "axes", r["axes"])
 
     r = run_lda(docs, PreprocessOptions(), MiningOptions(k=3))

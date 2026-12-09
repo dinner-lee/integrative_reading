@@ -96,7 +96,8 @@ export function useLayout<K extends string, P extends string>({
   homeOf,
 }: {
   storageKey: string;
-  initialPreset: P;
+  /** null이면 창을 하나도 열지 않고 시작한다(CODAP처럼 도구를 눌러야 창이 뜬다) */
+  initialPreset: P | null;
   presetFor: (name: P, w: number, h: number) => Layout<K>;
   homeOf: (tool: K, w: number, h: number, openCount: number) => Win;
 }) {
@@ -136,7 +137,7 @@ export function useLayout<K extends string, P extends string>({
       }
       sizeRef.current = { w, h };
       setSize((s) => (s.w === w && s.h === h ? s : { w, h }));
-      if (w > 0 && h > 0) setLayout((l) => l ?? init.current.presetFor(init.current.initialPreset, w, h));
+      if (w > 0 && h > 0) setLayout((l) => l ?? (init.current.initialPreset ? init.current.presetFor(init.current.initialPreset, w, h) : { wins: {}, order: [], max: null }));
     };
     measure();
     const ro = new ResizeObserver(measure);

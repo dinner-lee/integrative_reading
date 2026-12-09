@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SCAFFOLD_CONTENT as content, SCAFFOLD_EXAMPLE as example, scaffoldLength } from "../src/lib/scaffold-content";
-import { ScaffoldGuide, MissionQuestions } from "../src/components/workspace/ScaffoldGuide";
+import { MissionLine, MissionQuestions } from "../src/components/workspace/ScaffoldGuide";
 import { SCAFFOLD_CONFIG } from "../src/lib/scaffold-config";
 import { STAGES } from "../src/lib/stages";
 
@@ -45,12 +45,12 @@ const guide = renderToStaticMarkup(<MissionQuestions />);
 assert.equal((guide.match(/<details/g) ?? []).length, 3);
 assert(!guide.includes('<details open'), "Mission questions start collapsed");
 for (const stage of STAGES) {
-  const html = renderToStaticMarkup(<ScaffoldGuide stage={stage.key} />);
-  assert(html.includes("자세히 보기"));
-  assert(!html.includes('<details open'));
-  assert(!html.includes('href="https://example.com'), "Placeholder video must not navigate");
+  const html = renderToStaticMarkup(<MissionLine stage={stage.key} picked={2} />);
+  assert(html.includes("미션") && html.includes(content.stageMissions[stage.key]), "One mission line per stage");
+  assert(html.includes("표현하기에 가져갈 근거 2개"));
+  assert(!html.includes("<details"), "No structure card at the top");
 }
 Reflect.set(SCAFFOLD_CONFIG, "enabled", false);
-assert.equal(renderToStaticMarkup(<ScaffoldGuide stage="plan" />), "");
+assert.equal(renderToStaticMarkup(<MissionLine stage="plan" picked={0} />), "");
 Reflect.set(SCAFFOLD_CONFIG, "enabled", true);
-console.log(`Scaffold checks passed: 42 verbatim topics, 3 missions, ${sampleText.length}-char / ${sentenceCount}-sentence example, count boundaries and collapsed guides.`);
+console.log(`Scaffold checks passed: 42 verbatim topics, 3 missions, ${sampleText.length}-char / ${sentenceCount}-sentence example, count boundaries and one-line stage missions.`);

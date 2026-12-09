@@ -223,7 +223,7 @@ def run_tfidf_kmeans(docs: list[Doc], pre: PreprocessOptions, opts: MiningOption
     if 2 <= k < n:
         metrics["silhouette"] = _round(silhouette_score(X, labels, metric="cosine"))
 
-    return {
+    return attach_phrases({
         "method": "tfidf_kmeans",
         "k": k,
         "vocabSize": len(vocab),
@@ -236,7 +236,7 @@ def run_tfidf_kmeans(docs: list[Doc], pre: PreprocessOptions, opts: MiningOption
         "axes": axes,
         "preprocessing": preprocessing,
         "warnings": warnings,
-    }
+    }, docs, pre.stopwords)
 
 
 def _js_distance(p: np.ndarray, q: np.ndarray) -> float:
@@ -338,7 +338,7 @@ def run_lda(docs: list[Doc], pre: PreprocessOptions, opts: MiningOptions) -> dic
         warnings.append("한 주제가 60%를 넘지 않는 자료가 있어요(여러 주제가 섞여 있음): " + ", ".join(mixed))
 
     prevalence = theta.mean(axis=0)
-    return {
+    return attach_phrases({
         "method": "lda",
         "k": k,
         "vocabSize": len(vocab),
@@ -352,7 +352,13 @@ def run_lda(docs: list[Doc], pre: PreprocessOptions, opts: MiningOptions) -> dic
         "topicMap": _topic_map(phi, prevalence / (prevalence.sum() or 1), opts.seed),
         "preprocessing": preprocessing,
         "warnings": warnings,
-    }
+    }, docs, pre.stopwords)
+
+
+def attach_phrases(result: dict, docs: list[Doc], stopwords: list[str]) -> dict:
+    from phrases import attach
+
+    return attach(result, docs, stopwords)
 
 
 METHODS = {
@@ -450,7 +456,6 @@ def evidence_candidates(clusters: list[dict]) -> dict:
 
 def thought_map(questions: list[str], docs: list[Doc], k: int | None = None) -> dict:
     """질문에 가까운 문장을 모아 의미와 낱말로 연결한다."""
-    from preprocess import DEFAULT_STOPWORDS
 
     sentences = [(d, number, s.strip()) for d in docs
                  for number, s in enumerate(get_kiwi_sentences(d.text), 1)
@@ -479,19 +484,12 @@ def thought_map(questions: list[str], docs: list[Doc], k: int | None = None) -> 
     count = min(n, max(1, k if k is not None else min(6, max(2, n // 6))))
     selected_vectors = vectors[[nq + j for j in selected]] if any(content) or not fallback else np.zeros((n, 1))
     labels = KMeans(n_clusters=count, n_init=10, random_state=0).fit_predict(selected_vectors) if n > 1 else np.zeros(n, dtype=int)
-    opts = PreprocessOptions(pos="nouns", min_length=2, stopwords=list(DEFAULT_STOPWORDS) + ["최근", "당해", "경우", "관련", "때문"])
-    nouns = [tokenize(sentences[j][2], opts)["tokens"] for j in selected]
-    clusters = []
-    for c in sorted(set(int(x) for x in labels)):
-        inside = [w for ts, label in zip(nouns, labels) if label == c for w in ts]
-        outside = [w for ts, label in zip(nouns, labels) if label != c for w in ts]
-        if inside:
-            v = TfidfVectorizer(analyzer=_identity)
-            weights = v.fit_transform([inside, outside]).toarray()[0]
-            names = [str(v.get_feature_names_out()[i]) for i in np.argsort(-weights, kind="stable")[:3] if weights[i] > 0]
-        else:
-            names = []
-        clusters.append({"id": c, "name": " · ".join(names) or "이름 없는 묶음"})
+    # 묶음 이름: 명사 낱말 대신 의미 있는 구(c-TF-IDF + 뜻 임베딩, phrases.py)
+    from phrases import default_encoder, rank
+
+    groups = sorted(set(int(x) for x in labels))
+    names, _ = rank([[sentences[j][2] for j, label in zip(selected, labels) if label == c] for c in groups], top=3, encode=None if fallback else default_encoder())
+    clusters = [{"id": c, "name": " · ".join(p["term"] for p in ph) or "이름 없는 묶음"} for c, ph in zip(groups, names)]
     for j, label in zip(selected, labels):
         doc, number, sentence = sentences[j]
         nodes.append({"id": f"s{j}", "type": "s", "text": sentence, "materialId": doc.id, "title": doc.title, "sentenceNumber": number, "cluster": int(label)})

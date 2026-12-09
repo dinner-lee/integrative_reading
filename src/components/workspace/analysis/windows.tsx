@@ -478,9 +478,9 @@ function Compare({ a, b, materials }: { a: RunFull; b: RunFull; materials: Mater
   const cb = new Map(b.result.docs.map((d) => [d.id, d.cluster]));
   const label = (r: RunFull, c: number | undefined) => {
     if (c === undefined) return <span className="text-ink-3">분석에 없음</span>;
-    const terms = r.result.clusters
-      .find((x) => x.id === c)
-      ?.terms.slice(0, 2)
+    const cl = r.result.clusters.find((x) => x.id === c);
+    const terms = (cl?.phrases?.length ? cl.phrases : cl?.terms)
+      ?.slice(0, 2)
       .map((t) => t.term)
       .join("·");
     return (

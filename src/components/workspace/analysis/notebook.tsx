@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { clusterColor } from "@/lib/colors";
 import { Empty, clsx } from "../../ui";
 import type { RunResult } from "../types";
@@ -595,7 +595,54 @@ export function Bubble({ points, title, xlabel, ylabel }: { points: { id: number
 
 const isLda = (r: RunResult) => r.method === "lda";
 const groupName = (r: RunResult, i: number) => `${isLda(r) ? "주제" : "묶음"} ${i + 1}`;
+const phraseNote = (r: RunResult) =>
+  r.phraseMethod === "keybert" ? "구 점수 = 묶음 안에서 드문 정도(c-TF-IDF)와 뜻이 가까운 정도(KR-SBERT)를 합한 값" : "구 점수 = 묶음 안에서 자주·드물게 나온 정도(c-TF-IDF)";
 const Missing = () => <Empty title="이 결과에는 없는 그림이에요">같은 조건으로 다시 분석하면 볼 수 있어요.</Empty>;
+
+/** 낱말/구 보기 (기본: 구). 여러 창이 같은 값을 쓰고 브라우저에 기억한다. */
+type TermView = "phrase" | "word";
+const viewSubs = new Set<() => void>();
+const readView = (): TermView => {
+  try {
+    return window.localStorage.getItem("iwl.termView") === "word" ? "word" : "phrase";
+  } catch {
+    return "phrase";
+  }
+};
+function useTermView(): [TermView, (v: TermView) => void] {
+  const v = useSyncExternalStore((f) => (viewSubs.add(f), () => viewSubs.delete(f)), readView, () => "phrase" as TermView);
+  const set = (next: TermView) => {
+    try {
+      window.localStorage.setItem("iwl.termView", next);
+    } catch {
+      /* 저장이 막혀도 지금 화면에서는 바뀐다 */
+    }
+    viewSubs.forEach((f) => f());
+  };
+  return [v, set];
+}
+function TermViewSwitch({ view, onChange, hasPhrases }: { view: TermView; onChange: (v: TermView) => void; hasPhrases: boolean }) {
+  return (
+    <div className="mb-2 flex items-center gap-2 text-[12px]">
+      <div role="radiogroup" aria-label="낱말 또는 구로 보기" className="inline-flex rounded-full bg-paper-2 p-0.5">
+        {([["phrase", "구(의미 덩어리)"], ["word", "낱말(형태소)"]] as const).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={view === k}
+            disabled={k === "phrase" && !hasPhrases}
+            onClick={() => onChange(k)}
+            className={clsx("cursor-pointer rounded-full px-3 py-1 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40", view === k ? "bg-surface text-ink shadow-sm" : "text-ink-3 hover:text-ink-2")}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {!hasPhrases ? <span className="text-ink-3">이 결과에는 구가 없어요. 다시 분석하면 생겨요.</span> : null}
+    </div>
+  );
+}
 
 /** 문서-낱말 행렬 (TF-IDF 또는 낱말 빈도) */
 export function MatrixWindow({ result, selected, onSelect }: { result: RunResult } & Sel) {
@@ -622,12 +669,15 @@ export function MatrixWindow({ result, selected, onSelect }: { result: RunResult
 /** 자료별 상위 낱말 (TF-IDF 점수 또는 빈도) */
 export function TermsWindow({ result, selected, onSelect }: { result: RunResult } & Sel) {
   const [local, setLocal] = useState(result.docs[0]?.id);
+  const [view, setView] = useTermView();
   const id = selected && result.docs.some((d) => d.id === selected) ? selected : local;
   const d = result.docs.find((x) => x.id === id) ?? result.docs[0];
   if (!d) return null;
   const tfidf = result.method === "tfidf_kmeans";
+  const phrases = view === "phrase" && d.topPhrases?.length ? d.topPhrases : null;
   return (
     <div>
+      <TermViewSwitch view={phrases ? "phrase" : "word"} onChange={setView} hasPhrases={!!d.topPhrases?.length} />
       <div className="mb-1 flex flex-wrap gap-1.5">
         {result.docs.map((x) => (
           <button
@@ -639,6 +689,18 @@ export function TermsWindow({ result, selected, onSelect }: { result: RunResult 
           </button>
         ))}
       </div>
+      {phrases ? (
+        <>
+          <NbOut n={1} note={phraseNote(result)}>
+            <BarH title={`${cut(d.title, 18)} — 핵심 구`} xlabel="구 점수" items={phrases.map((t) => ({ label: t.term, value: t.weight }))} color={clusterColor(d.cluster)} />
+          </NbOut>
+          <NbOut n={2}>
+            <DataFrame indexName="구" index={phrases.map((t) => t.term)} columns={["나온 횟수", "구 점수"]} rows={phrases.map((t) => [String(t.count ?? ""), t.weight.toFixed(3)])} />
+          </NbOut>
+          <Think>낱말 하나보다 구가 이 자료의 핵심을 더 잘 말해 주나요? 내 글의 근거로 쓸 구를 골라 보세요.</Think>
+        </>
+      ) : (
+      <>
       <NbOut n={1}>
         <BarH
           title={`${cut(d.title, 18)} — ${tfidf ? "TF-IDF 상위 낱말" : "자주 나온 낱말"}`}
@@ -660,6 +722,8 @@ export function TermsWindow({ result, selected, onSelect }: { result: RunResult 
       <Think>
         {tfidf ? "TF는 이 자료에 낱말이 나온 횟수, IDF는 다른 자료에 드물수록 커지는 값이에요. TF-IDF가 높은 낱말이 이 자료의 특징을 잘 보여 주나요?" : "자주 나온 낱말이 곧 그 자료의 핵심일까요?"}
       </Think>
+      </>
+      )}
     </div>
   );
 }
@@ -716,8 +780,23 @@ export function KChoiceWindow({ result }: { result: RunResult }) {
 
 /** 묶음(주제)마다 대표 낱말 */
 export function ClusterTermsWindow({ result, onAddStopword }: { result: RunResult; onAddStopword?: (w: string) => void }) {
+  const [view, setView] = useTermView();
+  const has = result.clusters.some((c) => c.phrases?.length);
+  if (view === "phrase" && has)
+    return (
+      <div>
+        <TermViewSwitch view="phrase" onChange={setView} hasPhrases />
+        {result.clusters.map((c, i) => (
+          <NbOut key={c.id} n={i + 1} note={`자료 ${c.size}개 · ${phraseNote(result)}`}>
+            <BarH title={`${groupName(result, c.id)} — 묶음을 대표하는 구`} xlabel="구 점수" items={(c.phrases ?? []).slice(0, 8).map((t) => ({ label: t.term, value: t.weight }))} color={clusterColor(c.id)} />
+          </NbOut>
+        ))}
+        <p className="pl-[60px] text-[12px] text-ink-3">불용어를 넣으려면 「낱말(형태소)」 보기로 바꿔 낱말 이름을 눌러요.</p>
+      </div>
+    );
   return (
     <div>
+      <TermViewSwitch view="word" onChange={setView} hasPhrases={has} />
       {result.clusters.map((c, i) => (
         <NbOut key={c.id} n={i + 1} note={`자료 ${c.size}개`}>
           <BarH

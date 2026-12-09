@@ -36,7 +36,7 @@ export type Me = {
   groups: { id: string; name: string; roomId: string; students: number; materials: number }[];
 };
 
-export type Term = { term: string; weight: number; tf?: number; idf?: number };
+export type Term = { term: string; weight: number; tf?: number; idf?: number; count?: number };
 
 export type RunResult = {
   method: "tfidf_kmeans" | "lda" | "bertopic";
@@ -49,11 +49,15 @@ export type RunResult = {
     fit: number;
     tokenCount: number;
     topTerms: Term[];
+    /** 의미 있는 구(명사구) — 2026-12-09 이전 결과에는 없음 */
+    topPhrases?: Term[];
     coords: [number, number];
     topicDist?: number[];
   }[];
   /** center: k-평균 묶음 중심을 자료 지도(PCA)와 같은 축에 투영한 좌표 */
-  clusters: { id: number; size: number; terms: Term[]; docIds: string[]; center?: [number, number] | null }[];
+  clusters: { id: number; size: number; terms: Term[]; phrases?: Term[]; docIds: string[]; center?: [number, number] | null }[];
+  /** 구 점수 방식: keybert(c-TF-IDF + 뜻 임베딩) 또는 ctfidf(임베딩 없음) */
+  phraseMethod?: "keybert" | "ctfidf" | "none";
   similarity: number[][];
   metrics: { silhouette?: number; inertia?: number; perplexity?: number };
   /** k-평균: 묶음 수별 관성·실루엣, LDA: 주제 수별 혼란도 */

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { useDialog } from "../../dialogs";
-import { Badge, Button, Collapse, Empty, Notice, SectionTitle, Spinner, clsx } from "../../ui";
+import { Badge, Button, Empty, Notice, SectionTitle, Spinner, clsx } from "../../ui";
 import { ClusterSettings, StopwordEditor } from "../analysis/Conditions";
 import { ClusterTermsWindow, KChoiceWindow, LabelsWindow, MapWindow, MatrixWindow, SimilarityWindow, TermsWindow, TopicDistWindow, TopicMapWindow } from "../analysis/notebook";
 import { useSharedConditions } from "../analysis/shared";
@@ -132,6 +132,8 @@ function presetFor(name: Preset, W: number, H: number): Layout<Tool> {
 
 /** 창 하나를 처음 열 때의 자리: 기본 배치에 들어 있는 창은 그 자리, 아니면 가운데쯤 계단식 */
 function homeOf(tool: Tool, W: number, H: number, n: number): Win {
+  // 생각 지도는 작업대를 거의 다 쓰는 크기로 연다 (점·라벨을 읽고 누르기 편하게)
+  if (tool === "thoughtMap") return { x: G, y: G, w: Math.max(360, W - G * 2), h: Math.max(320, H - G * 2) };
   for (const p of ["prep", "method", "result", "compare", "name"] as Preset[]) {
     const win = presetFor(p, W, H).wins[tool];
     if (win) return win;
@@ -220,7 +222,7 @@ export function AnalyzeStage() {
   return (
     <AnalyzeWorkbench
       key={groupId}
-      storageKey={`iwl.analyze.layout.${groupId}.${viewer.role}.${viewer.id}`}
+      storageKey={`iwl.analyze.layout.v2.${groupId}.${viewer.role}.${viewer.id}`}
       initialPreset={initialPreset}
       materials={materials}
       defaults={defaults}
@@ -333,7 +335,8 @@ function AnalyzeWorkbench({
   confirm: ReturnType<typeof useDialog>["confirm"];
   children: React.ReactNode;
 }) {
-  const L = useLayout<Tool, Preset>({ storageKey, initialPreset, presetFor, homeOf });
+  // 처음에는 창을 하나도 열지 않는다: 단계나 왼쪽 도구를 눌러야 뜬다. 연 상태는 학생 브라우저에 기억
+  const L = useLayout<Tool, Preset>({ storageKey, initialPreset: null, presetFor, homeOf });
   // 작업대 크게: 위 안내 띠를 접고 작업대를 화면 높이에 맞춘다
   const fullKey = `${storageKey}.full`;
   const [full, setFull] = useState(() => {
@@ -397,7 +400,7 @@ function AnalyzeWorkbench({
             id: nanoid(8),
             name: "",
             note: "",
-            keywords: c.terms.slice(0, 6).map((t) => t.term),
+            keywords: (c.phrases?.length ? c.phrases : c.terms).slice(0, 6).map((t) => t.term),
             origin: "ai" as const,
             materialIds: new LiveList(c.docIds),
           }),
@@ -508,9 +511,8 @@ function AnalyzeWorkbench({
         full ? "-mt-4 -mb-3 ml-[calc(50%-50vw+1rem)] w-[calc(100vw-2rem)] max-w-none" : "mx-auto w-full max-w-[1400px]",
       )}
     >
-      <Collapse open={!full}>
-        <SectionTitle title="자료 분석하기" desc="자료를 낱말로 바꾸고, 묶고, 결과를 읽고 비교한 뒤, 묶음에 이름을 붙이고 자료를 골라요." />
-      </Collapse>
+      {/* 제목 띠 대신 맨 위 미션 한 줄이 이 단계 목표를 알려 준다. 작업대(단계 막대)가 바로 위에 오게 한다 */}
+      <h2 className="sr-only">자료 분석하기</h2>
       {offline ? (
         <Notice tone="warn" className="mb-3">
           분석 서버에 연결할 수 없어요. 지난 분석 결과 보기, 묶음 이름 붙이기, 자료 판단은 그대로 할 수 있어요. 새로 분석하기와 형태소 미리보기는 서버가 다시 켜지면 돼요.
@@ -522,7 +524,7 @@ function AnalyzeWorkbench({
         </Notice>
       ) : null}
 
-      <div className={clsx("card flex min-h-[560px] flex-col overflow-clip transition-[height] duration-300 ease-out motion-reduce:transition-none", full ? "h-[calc(100dvh-84px)]" : "h-[calc(100dvh-236px)]")}>
+      <div className={clsx("card flex min-h-[560px] flex-col overflow-clip transition-[height] duration-300 ease-out motion-reduce:transition-none", full ? "h-[calc(100dvh-84px)]" : "h-[calc(100dvh-190px)]")}>
         <StepBar
           step={step}
           done={{ prep: cond.materialIds.length >= 2, method: runs.length > 0, result: !!adoptedId, compare: runs.length >= 2, name: sortedAll }}
@@ -579,7 +581,7 @@ function AnalyzeWorkbench({
           />
           <Canvas canvasRef={L.canvasRef} extent={layout && !layout.max && !narrow ? extentOf(layout.wins) : { w: 0, h: 0 }}>
             {layout && !layout.order.length ? (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-ink-3">위 단계를 누르면 그 단계에 쓰는 창이 열려요. 왼쪽 도구로 창을 하나씩 열 수도 있어요.</div>
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-ink-3">왼쪽 도구를 눌러 필요한 창만 열어요. 위 단계를 누르면 그 단계에 쓰는 창이 한 번에 열려요.</div>
             ) : null}
             {/* DOM 순서는 고정하고 겹침 순서는 z-index로만 바꾼다: 누르는 도중 노드가 옮겨지면 click이 사라진다 */}
             {(Object.keys(TOOLS) as Tool[]).map((t) => {
@@ -646,14 +648,15 @@ function StepBar({
   runPicker: React.ReactNode;
 }) {
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-line bg-surface-2/60 px-3 py-2">
+    <div className="shrink-0 border-b border-line bg-surface-2/60 px-3 pt-2.5 pb-2">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <ol className="flex items-center" aria-label="분석 단계">
         {STEPS.map((x, i) => {
           const active = x.key === step;
           const isLocked = !!locked[x.key];
           return (
             <li key={x.key} className="group/step relative flex items-center">
-              {i ? <span className={clsx("mx-1 h-px w-3 sm:w-5", done[STEPS[i - 1].key] ? "bg-accent/50" : "bg-line")} aria-hidden /> : null}
+              {i ? <span className={clsx("mx-1 h-0.5 w-4 rounded-full sm:w-7", done[STEPS[i - 1].key] ? "bg-accent/60" : "bg-line")} aria-hidden /> : null}
               <button
                 type="button"
                 onClick={() => onStep(x.key)}
@@ -661,17 +664,17 @@ function StepBar({
                 aria-current={active ? "step" : undefined}
                 aria-describedby={`step-tip-${x.key}`}
                 className={clsx(
-                  "pressable flex h-8 items-center gap-1.5 rounded-full pl-1 pr-3 text-[13px] font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45",
-                  active ? "bg-accent text-on-accent shadow-sm" : "text-ink-2 hover:bg-paper-2 hover:text-ink",
+                  "pressable flex h-11 items-center gap-2 rounded-full pl-1.5 pr-4 text-[16px] font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+                  active ? "bg-accent text-on-accent shadow-md ring-4 ring-accent/20" : "text-ink-2 hover:bg-paper-2 hover:text-ink",
                 )}
               >
                 <span
                   className={clsx(
-                    "flex h-6 w-6 items-center justify-center rounded-full text-[12px] tabular-nums",
+                    "flex h-8 w-8 items-center justify-center rounded-full text-[14px] tabular-nums",
                     active ? "bg-on-accent/20" : done[x.key] ? "bg-accent-soft text-accent" : "bg-paper-2 text-ink-3",
                   )}
                 >
-                  {done[x.key] && !active ? <Check size={13} strokeWidth={3} aria-label="마침" /> : x.n}
+                  {done[x.key] && !active ? <Check size={15} strokeWidth={3} aria-label="마침" /> : x.n}
                 </span>
                 {x.label}
               </button>
@@ -694,19 +697,24 @@ function StepBar({
       <span className="flex-1" />
       {runPicker}
       {prev ? (
-        <Button size="sm" variant="secondary" onClick={prev.onClick} className="h-8 shrink-0">
+        <Button size="sm" variant="secondary" onClick={prev.onClick} className="h-11 shrink-0">
           <ArrowLeft size={13} />
           이전: {prev.label}
         </Button>
       ) : null}
       {next ? (
-        <Button size="sm" variant="primary" onClick={next.onClick} disabled={next.disabled} loading={next.loading} className="h-8 shrink-0">
-          {next.icon === "play" && !next.loading ? <Play size={13} /> : null}
+        <Button variant="primary" onClick={next.onClick} disabled={next.disabled} loading={next.loading} className="h-11 shrink-0 px-5 text-[15.5px] font-semibold shadow-md">
+          {next.icon === "play" && !next.loading ? <Play size={17} /> : null}
           {next.label}
-          {next.icon ? null : <ArrowRight size={13} />}
+          {next.icon ? null : <ArrowRight size={17} />}
         </Button>
       ) : null}
-      <button
+    </div>
+      {/* 지금 단계에서 할 일: 마우스를 올리지 않아도 늘 보인다 */}
+      <p className="mt-2 flex items-center gap-2 text-[14px] text-ink-2">
+        <span className="shrink-0 rounded-full bg-accent-soft px-2.5 py-0.5 text-[12.5px] font-semibold text-accent">지금 {STEPS.find((x) => x.key === step)?.n}단계</span>
+        <span className="min-w-0 flex-1">{STEPS.find((x) => x.key === step)?.guide}</span>
+        <button
         type="button"
         onClick={onToggleFull}
         aria-pressed={full}
@@ -717,6 +725,7 @@ function StepBar({
         {full ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
         <span className="hidden lg:inline">{full ? "원래대로" : "작업대 크게"}</span>
       </button>
+      </p>
     </div>
   );
 }
