@@ -56,7 +56,7 @@ const BODY_HINT = /(article[_-]?body|articlebody|article[_-]?view|article[_-]?tx
 
 /** HTML 조각을 문단 글로: 스크립트·그림 설명을 빼고 <p>·<br> 를 줄바꿈으로. */
 function toText(html: string) {
-  return html
+  const t = html
     .replace(/<(script|style|noscript|figure|figcaption|iframe|button|aside)[\s\S]*?<\/\1>/gi, " ")
     .replace(/<br\s*\/?>|<\/(p|div|h\d|li)>/gi, "\n")
     .split("\n")
@@ -64,6 +64,40 @@ function toText(html: string) {
     .filter((l) => l.length > 1)
     .join("\n")
     .trim();
+  return trimTail(t);
+}
+
+/** 꼬리 표지: 관련·추천 기사, 저작권, 댓글 칸 같은 줄. */
+const TAIL_MARK = /^(\[?관련\s*기사|추천\s*기사|많이\s*본|인기\s*기사|최신\s*기사|다른\s*기사|기자의\s*다른|함께\s*보면|주요\s*뉴스|기획\s*[·ㆍ]\s*연재|독자\s*의견|이\s*기사가|100자평|댓글|갤러리|이\s*시각|핫\s*클릭|\(끝\)|-->|<?\s*저작권|copyright|[ⓒ©])|무단\s*전재|재배포\s*금지|^\d+\s*\/\s*\d+$/i;
+/** 문장으로 끝나는 줄(…다. …요. 마침표·물음표). 기사 제목·바이라인·「…」로 잘린 미리보기는 아니다. */
+const isSentence = (l: string) => /([.!?。]|[다요죠])["”'’)]*$/.test(l) && !/(…|\.\.\.)["”'’]*$/.test(l) && !TAIL_MARK.test(l);
+const endsWithStop = (l: string) => /[.!?。]["”'’)]*$/.test(l);
+/** 제목 같은 줄: 짧고 마침표로 끝나지 않는다(「…올려준다」처럼 마침표 없는 제목도 포함). */
+const isTitleish = (l: string) => l.length < 60 && !endsWithStop(l);
+
+/**
+ * 본문 앞뒤·사이에 섞여 오는 관련 기사 제목·저작권·댓글 칸을 잘라낸다(언론사별 규칙 없이).
+ * ① 문장으로 끝나지 않는 짧은 줄이 4줄 이상 이어지면 제목 목록·메뉴로 보고 뺀다(소제목 한두 줄은 남는다).
+ * ② 마지막 「긴 문장 줄」(60자 이상) 뒤로는, 마침표로 끝나는 짧은 줄(꼬리 표지 제외)만 이어서 남기고 나머지를 버린다(제목은 「…다」처럼 마침표 없이 끝난다).
+ * ponytail: 줄 모양만 보는 규칙이라 「문장 없이 짧은 항목 4줄 이상」 목록은 본문이어도 빠진다. 그런 기사가 나오면 문턱을 올린다.
+ */
+export function trimTail(text: string): string {
+  const src = text.split("\n").map((l) => l.trim());
+  const lines: string[] = [];
+  for (let i = 0; i < src.length; ) {
+    let j = i;
+    while (j < src.length && isTitleish(src[j])) j++;
+    if (j - i >= 4) i = j;
+    else lines.push(src[i++]);
+  }
+  let last = -1;
+  lines.forEach((l, i) => {
+    if (l.length >= 60 && isSentence(l)) last = i;
+  });
+  if (last < 0) return lines.join("\n").trim();
+  let end = last + 1;
+  while (end < lines.length && lines[end].length < 80 && isSentence(lines[end]) && endsWithStop(lines[end])) end++;
+  return lines.slice(0, end).join("\n").trim();
 }
 
 /** 여는 태그 위치에서 짝이 맞는 닫는 태그까지 자른다(같은 이름 태그 깊이를 센다). */
@@ -80,7 +114,7 @@ function element(html: string, start: number): string {
   return html.slice(start);
 }
 
-/** 기사 본문 추출: ① JSON-LD articleBody ② 본문 같은 id/class 상자 중 가장 긴 것 ③ <article> ④ 모든 <p>. 200자 미만이면 실패(""). */
+/** 기사 본문 추출: ① JSON-LD articleBody ② 본문 같은 id/class 상자 중 가장 긴 것 ③ <article> ④ 모든 <p>. ②~④는 꼬리(trimTail)를 자른 뒤 잰다. 200자 미만이면 실패(""). */
 export function extractArticle(html: string): string {
   for (const [, j] of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
     const m = j.match(/"articleBody"\s*:\s*"((?:\\.|[^"\\])*)"/);
@@ -96,7 +130,7 @@ export function extractArticle(html: string): string {
   if (art >= 0) boxes.push(toText(element(html, art)));
   const best = boxes.sort((a, b) => b.length - a.length)[0] ?? "";
   if (best.length >= 200) return best;
-  const ps = [...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)].map((m) => plain(m[1])).filter((t) => t.length >= 40).join("\n");
+  const ps = trimTail([...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)].map((m) => plain(m[1])).filter((t) => t.length >= 40).join("\n"));
   return ps.length >= 200 ? ps : "";
 }
 

@@ -1,6 +1,6 @@
 // 「🔎 뉴스 검색」 순수 함수 시험 (네트워크 없이)
 import assert from "node:assert/strict";
-import { decodeHtml, extractArticle, parseBingRss, robotsAllows } from "../src/lib/news-search";
+import { decodeHtml, extractArticle, parseBingRss, robotsAllows, trimTail } from "../src/lib/news-search";
 
 const rss = `<rss><channel><item><title>필터버블 &apos;네&apos;</title><link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fwww.ajunews.com%2fview%2f1&amp;c=1</link><description>요약 &amp; 설명</description><pubDate>Wed, 26 Jan 2022 07:48:00 GMT</pubDate><News:Source>아주경제</News:Source></item><item><title>x</title><link>javascript:1</link></item></channel></rss>`;
 const hits = parseBingRss(rss);
@@ -17,10 +17,27 @@ assert.equal(robotsAllows("User-agent: *\nDisallow: /\n", "/x"), false);
 
 const long = "필터버블은 알고리즘이 이용자가 좋아할 만한 정보만 골라 보여 주면서 생기는 현상이다. ".repeat(6);
 assert.equal(extractArticle(`<script type="application/ld+json">{"articleBody":"${long}"}</script>`), long.trim());
-const box = `<div class="nav">메뉴</div><div id="article_body"><p>${long}</p><figure><figcaption>사진 설명</figcaption></figure><div>둘째 줄</div></div><footer>저작권</footer>`;
+const box = `<div class="nav">메뉴</div><div id="article_body"><p>${long}</p><figure><figcaption>사진 설명</figcaption></figure><div>둘째 줄도 본문이다.</div></div><footer>저작권</footer>`;
 const got = extractArticle(box);
 assert.ok(got.startsWith("필터버블은") && got.includes("둘째 줄") && !got.includes("사진 설명") && !got.includes("저작권"), got);
 assert.equal(extractArticle("<p>짧다</p>"), "");
+
+// 꼬리 정리: 실제 필터버블 기사(아주경제·주간동아·아시아경제·연합) 끝 모양을 줄인 것
+const para = (n: number) => `${n}번째 문단은 필터버블이 이용자의 시야를 좁힌다는 점을 여러 신문 기사와 연구 자료로 차근차근 보여 주며 마지막에 이렇게 끝난다.`;
+const body = [para(1), "소제목 한 줄", para(2), para(3)];
+const tails: [string, string[]][] = [
+  ["아주경제", ["0 / 300", "추천 기사", "시한 지났는데 전공의 복귀 '미미한 수준'...271명 추가돼 누적 565명", "한동훈 \"함께 정치하고 싶다\"…김영주 \"늦지 않게 답할 것\""]],
+  ["주간동아", ["투(投)벤저스", "연말에 해외 주식 손익 점검하면 인당 55만 원 아낀다", "한국예탁결제원에 따르면 국내 투자자의 미국 주식 보유액은 11월 26일 기준 1590억 달러(약 214조 원)다. 해외 주식 …"]],
+  ["아시아경제", ["최일권 기자 igchoi@asiae.co.kr", "함께 보면 좋은 기사", "어딘가 낯선 12월…우리가 알던 겨울이 아니다", "정청래 \"김민석과 갈등, 나도 갑갑하다…빨리 해결됐으면 좋겠다\""]],
+  ["연합", ["[email protected]", "(끝)", "<저작권자(c) 연합뉴스, 무단 전재-재배포, AI 학습 및 활용 금지>"]],
+  ["오마이뉴스", ["이 기사가 마음에 드시나요?", "독자의견0"]],
+];
+for (const [name, tail] of tails) assert.equal(trimTail([...body, ...tail].join("\n")), body.join("\n"), name);
+// 본문 사이에 끼어든 제목 목록(짧은 줄 4개 이상)은 빼고, 마침표로 끝나는 짧은 마지막 문장은 남긴다
+const mid = [para(1), "꼭 봐야 할 주요 뉴스", "\"스타벅스, 그렇게 늘리더니 결국\"…남 좋은 일", "\"내일 0시30분부터 풀립니다\"…200만원어치", "'이 자격증' 연봉 10% 올려준다", para(2), "그는 이렇게 말했다."];
+assert.equal(trimTail(mid.join("\n")), [para(1), para(2), "그는 이렇게 말했다."].join("\n"));
+// 상자 추출에도 적용된다
+assert.ok(!extractArticle(`<div id="article_body"><p>${long}</p><p>관련기사</p><p>다른 기사 제목</p></div>`).includes("관련기사"));
 
 const euc = new Uint8Array([0xc7, 0xca]); // "필" in EUC-KR
 assert.equal(decodeHtml(euc.buffer, "text/html; charset=euc-kr"), "필");

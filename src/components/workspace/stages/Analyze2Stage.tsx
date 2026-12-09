@@ -2,16 +2,18 @@
 
 import { LiveObject } from "@liveblocks/client";
 import { useMutation } from "@liveblocks/react/suspense";
-import { ChevronDown, FileSpreadsheet, Search, Undo2, X } from "lucide-react";
+import { ChevronDown, Search, Undo2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { useToast } from "../../toast";
-import { Button, Collapse, Modal, Notice, Spinner, StepNum, clsx } from "../../ui";
+import { Button, Collapse, Modal, Notice, Segmented, Spinner, StepNum, clsx } from "../../ui";
 import { userKey, useRoomCtx } from "../context";
 import { DraggableItem, useDragToDrop } from "../dnd";
 import { KeywordImport } from "../KeywordImport";
+import { NewsSearch } from "../NewsSearch";
+import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { useMatchSettings, type MatchHit } from "../MatchDisplay";
 import { useScopedMaterials, useSource } from "../Space";
 import type { Material } from "../types";
@@ -152,6 +154,7 @@ export function Analyze2Stage() {
   const found = useSentences(question, list, CARDS);
   const baskets = useBaskets(editable);
   const [importing, setImporting] = useState(false);
+  const [importFrom, setImportFrom] = useState<"news" | "keyword">(SCAFFOLD_CONFIG.newsSearch ? "news" : "keyword");
   const [deep, setDeep] = useState(false);
   const toast = useToast();
 
@@ -258,7 +261,7 @@ export function Analyze2Stage() {
         {list.length < 10 ? <span className="text-sm text-warn">자료가 많을수록 잘 찾아요</span> : null}
         {editable ? (
           <Button className="ml-auto cursor-pointer" onClick={() => setImporting(true)}>
-            <FileSpreadsheet size={15} /> 빅카인즈 엑셀 올리기
+            <Search size={15} /> 자료 불러오기
           </Button>
         ) : null}
       </section>
@@ -346,8 +349,30 @@ export function Analyze2Stage() {
         <Collapse open={deep}>{deep ? <div className="border-t border-line p-3"><AnalyzeStage /></div> : null}</Collapse>
       </section>
 
-      <Modal open={importing} onClose={() => setImporting(false)} title="빅카인즈 엑셀로 자료 넣기" wide>
-        {importing ? (
+      <Modal open={importing} onClose={() => setImporting(false)} title="🔎 자료 불러오기" wide>
+        {importing && SCAFFOLD_CONFIG.newsSearch ? (
+          <div className="mb-4">
+            <Segmented
+              value={importFrom}
+              onChange={setImportFrom}
+              options={[
+                { value: "news", label: "🔎 뉴스 검색" },
+                { value: "keyword", label: "📄 빅카인즈 엑셀" },
+              ]}
+            />
+          </div>
+        ) : null}
+        {importing && importFrom === "news" ? (
+          <NewsSearch
+            existing={list}
+            onDone={(created, skipped, results) => {
+              setImporting(false);
+              notify();
+              const full = results.filter((r) => r.full).length;
+              toast({ message: `기사 ${created}건을 넣었어요(본문 ${full}건, 요약만 ${created - full}건).${skipped ? ` 이미 있던 ${skipped}건은 건너뛰었어요.` : ""}` });
+            }}
+          />
+        ) : importing ? (
           <KeywordImport
             existing={list}
             onDone={(created, skipped) => {
