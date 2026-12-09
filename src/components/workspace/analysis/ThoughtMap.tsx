@@ -68,7 +68,7 @@ function Graph({ data, selected, select }: { data: MapData; selected: string | n
     }
     const links: SimLink[] = data.links.filter((l) => byId.has(l.source) && byId.has(l.target)).map((l) => ({ source: l.source, target: l.target }));
     model.current = { points, byId, opacity: new Map(points.map((p) => [p.id, 1])), links: data.links.map(() => 1), label: new Map() };
-    const simulation = forceSimulation<Point>(points).force("x", forceX<Point>(0).strength(0.1)).force("y", forceY<Point>(0).strength(0.1)).force("link", forceLink<Point, SimLink>(links).id((p) => p.id).distance(250)).force("charge", forceManyBody<Point>().strength(-1000).distanceMin(30)).force("collide", forceCollide<Point>(60).strength(0.5)).alpha(previous ? 0.3 : 1).alphaMin(0.001).alphaDecay(1 - Math.pow(0.001, 1 / 300)).alphaTarget(0).velocityDecay(0.4).stop();
+    const simulation = forceSimulation<Point>(points).force("x", forceX<Point>(0).strength(0.1)).force("y", forceY<Point>(0).strength(0.1)).force("link", forceLink<Point, SimLink>(links).id((p) => p.id).distance(340)).force("charge", forceManyBody<Point>().strength(-1800).distanceMin(30)).force("collide", forceCollide<Point>(80).strength(0.5)).alpha(previous ? 0.3 : 1).alphaMin(0.001).alphaDecay(1 - Math.pow(0.001, 1 / 300)).alphaTarget(0).velocityDecay(0.4).stop();
     sim.current = simulation;
     if (reduced.current) simulation.tick(300);
     let raf = 0;
@@ -82,7 +82,7 @@ function Graph({ data, selected, select }: { data: MapData; selected: string | n
         let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
         for (const p of m.points) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
         const { width, height } = sizeRef.current;
-        const padX = LABEL_W + 40, padTop = 50, padBottom = 40 + LABEL_PX * 1.2 * 5;
+        const padX = LABEL_W + 40, padTop = 50, padBottom = 40 + LABEL_PX * 1.2 * 2;
         const fit = clamp(Math.min(Math.max(width - padX, width * 0.35) / Math.max(x1 - x0, 1), Math.max(height - padTop - padBottom, height * 0.35) / Math.max(y1 - y0, 1)), 1 / 128, 2);
         v.scale = v.target = fit; v.x = -((x0 + x1) / 2) * fit; v.y = -((y0 + y1) / 2) * fit - (padBottom - padTop) / 2;
       }
@@ -134,20 +134,30 @@ function Graph({ data, selected, select }: { data: MapData; selected: string | n
     }
     return lines;
   };
-  // 라벨끼리 겹치면 강조 점 → 연결 많은 점 순서로 하나만 보이고, 나머지는 마우스를 올렸을 때만 보인다.
+  // 기본 라벨은 앞 14자 한 줄. 다른 라벨이나 점과 겹치면 숨긴다.
+  // 우선순위: 질문 점 > 묶음마다 연결이 가장 많은 대표 점 > 나머지(연결 많은 순). 마우스를 올리거나 누른 점은 아래 말풍선에 전체 문장.
+  const shortLabel = (p: Point) => (p.text.length > 14 ? `${p.text.slice(0, 14)}…` : p.text);
   const shownLabels = new Set<string>();
   if (m) {
+    const rep = new Map<number, Point>();
+    for (const p of m.points) if (p.type === "s" && (!rep.has(p.cluster ?? 0) || p.degree > rep.get(p.cluster ?? 0)!.degree)) rep.set(p.cluster ?? 0, p);
+    const reps = new Set([...rep.values()].map((p) => p.id));
+    const rank = (p: Point) => (p.type === "q" ? 0 : reps.has(p.id) ? 1 : 2);
+    const order = [...m.points].sort((a, b) => rank(a) - rank(b) || b.degree - a.degree);
+    const circles = m.points.map((p) => ({ id: p.id, x: p.x * v.scale, y: p.y * v.scale, r: radiusPx(p) * boost + 2 }));
     const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
-    const order = [...m.points].sort((a, b) => Number(b.id === emphasized) - Number(a.id === emphasized) || b.degree - a.degree);
     for (const p of order) {
-      const font = labelFont(p) * boost, lines = labelLines(p);
-      const w = Math.max(...lines.map((line) => line.length), 1) * font * 0.95, h = lines.length * font * 1.2;
-      const r = radiusPx(p);
-      const cx = p.x * v.scale, top = (p.y + (r + 5) * nodeScale) * v.scale;
+      if (p.id === emphasized) continue;
+      const font = labelFont(p) * boost, text = shortLabel(p);
+      const w = text.length * font + 6, h = font * 1.25;
+      const cx = p.x * v.scale, top = p.y * v.scale + (radiusPx(p) + 5) * boost;
       const box = { x0: cx - w / 2, x1: cx + w / 2, y0: top, y1: top + h };
-      if (p.id === emphasized || !placed.some((o) => box.x0 < o.x1 && o.x0 < box.x1 && box.y0 < o.y1 && o.y0 < box.y1)) { placed.push(box); shownLabels.add(p.id); }
+      const hitsLabel = placed.some((o) => box.x0 < o.x1 && o.x0 < box.x1 && box.y0 < o.y1 && o.y0 < box.y1);
+      const hitsPoint = circles.some((c) => c.id !== p.id && c.x + c.r > box.x0 && c.x - c.r < box.x1 && c.y + c.r > box.y0 && c.y - c.r < box.y1);
+      if (!hitsLabel && !hitsPoint) { placed.push(box); shownLabels.add(p.id); }
     }
   }
+  const bubble = emphasized ? m?.byId.get(emphasized) : undefined;
   const visible = (p: Point, margin = 30) => Math.abs(p.x * v.scale + v.x) < size.width / 2 + margin && Math.abs(p.y * v.scale + v.y) < size.height / 2 + margin;
   const zoomBy = (f: number) => { autoFit.current = false; const vv = view.current; vv.anchorX = 0; vv.anchorY = 0; vv.target = clamp(vv.target * f, 1 / 128, 8); };
   const fitAll = () => { autoFit.current = true; };
@@ -170,8 +180,18 @@ function Graph({ data, selected, select }: { data: MapData; selected: string | n
       {m?.points.map((p) => { if (!visible(p, 300)) return null; const radius = radiusPx(p), emphasis = (hover ?? selected) === p.id; return <g key={p.id} role="button" tabIndex={0} aria-label={`${p.type === "q" ? "질문" : "자료 문장"}: ${p.text}`} className="cursor-pointer outline-none" onPointerEnter={() => setHover(p.id)} onPointerLeave={() => { if (gesture.current?.id !== p.id) setHover(null); }} onFocus={() => setHover(p.id)} onBlur={() => setHover(null)} onPointerDown={(e) => { e.stopPropagation(); gesture.current = { id: p.id, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; svg.current?.setPointerCapture(e.pointerId); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(p); } }}>
         <circle cx={p.x} cy={p.y} r={(radius + 12) * nodeScale} fill="transparent" />
         <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={p.degree === 0 ? "#9a9aa5" : p.type === "q" ? "#D97757" : colors[(((p.cluster ?? 0) % colors.length) + colors.length) % colors.length]} style={p.type === "s" && p.degree ? { filter: "saturate(0.65)" } : undefined} fillOpacity={p.degree === 0 ? 0.5 : 1} opacity={m.opacity.get(p.id)} stroke={emphasis ? "#ffffff" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : 1.5) / v.scale} />
-        <text x={p.x} y={p.y + (radius + 5 + (m.label.get(p.id) ?? 0)) * nodeScale} textAnchor="middle" dominantBaseline="hanging" fontSize={labelFont(p) * nodeScale} fill="#dcddde" opacity={(emphasis || shownLabels.has(p.id) ? 1 : 0) * (m.opacity.get(p.id) ?? 1)} pointerEvents="none">{labelLines(p).map((line, i) => <tspan key={i} x={p.x} dy={i ? "1.2em" : 0}>{line}</tspan>)}</text>
+        {shownLabels.has(p.id) && !emphasis ? <text data-label={p.id} x={p.x} y={p.y + (radius + 5) * nodeScale} textAnchor="middle" dominantBaseline="hanging" fontSize={labelFont(p) * nodeScale} fill="#dcddde" opacity={m.opacity.get(p.id) ?? 1} pointerEvents="none">{shortLabel(p)}</text> : null}
       </g>; })}
+      {/* 마우스를 올리거나 누른 점: 전체 문장 말풍선(맨 위에 그린다) */}
+      {bubble ? (() => {
+        const lines = labelLines(bubble), font = labelFont(bubble), pad = 10;
+        const w = Math.max(...lines.map((l) => l.length), 1) * font + pad * 2, h = lines.length * font * 1.35 + pad * 2;
+        const x = bubble.x - (w / 2) * nodeScale, y = bubble.y + (radiusPx(bubble) + 8) * nodeScale;
+        return <g data-bubble={bubble.id} pointerEvents="none">
+          <rect x={x} y={y} width={w * nodeScale} height={h * nodeScale} rx={10 * nodeScale} fill="#343440" stroke="#D97757" strokeWidth={1.5 * nodeScale} opacity={0.97} />
+          <text x={bubble.x} y={y + pad * nodeScale} textAnchor="middle" dominantBaseline="hanging" fontSize={font * nodeScale} fill="#ffffff">{lines.map((line, i) => <tspan key={i} x={bubble.x} dy={i ? "1.35em" : 0}>{line}</tspan>)}</text>
+        </g>;
+      })() : null}
     </g>
   </svg>
   </>;
