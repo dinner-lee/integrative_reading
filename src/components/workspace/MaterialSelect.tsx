@@ -9,10 +9,13 @@ import type { Material } from "./types";
 
 type Menu = { x: number; y: number; m: Material } | null;
 
+/** 끌어 고르기: 카드 넓이 중 네모와 겹친 넓이가 이 비율 이상일 때만 선택 */
+export const MARQUEE_MIN_OVERLAP = 0.4;
+
 /**
  * 자료 목록 여러 개 고르기·지우기 (자료 모으기 카드 · 2.0 자료 목록이 함께 쓴다).
  * 체크 ⇧클릭 = 범위, ⌘클릭 = 하나 켜고 끄기. 오른쪽 클릭 = 열기·고치기·고르기·지우기.
- * 빈 곳에서 끌면 네모 영역에 닿는 것 전부 선택(⌘ 누르고 끌면 기존 선택에 더하기·빼기), 가장자리에서 자동 스크롤.
+ * 빈 곳에서 끌면 네모가 카드 넓이의 40% 이상 덮은 것만 선택(⌘ 누르고 끌면 기존 선택에 더하기·빼기), 가장자리에서 자동 스크롤.
  * 지우기는 서버의 되살릴 수 있는 지우기(deletedAt) + 몇 초 동안 「되돌리기」.
  */
 export function useMaterialSelect({
@@ -117,7 +120,9 @@ export function useMaterialSelect({
         const q = n.getBoundingClientRect();
         const x = q.left - r.left + el.scrollLeft;
         const y = q.top - r.top + el.scrollTop;
-        if (x < b.x + b.w && x + q.width > b.x && y < b.y + b.h && y + q.height > b.y) hit.add(id);
+        const ow = Math.min(x + q.width, b.x + b.w) - Math.max(x, b.x);
+        const oh = Math.min(y + q.height, b.y + b.h) - Math.max(y, b.y);
+        if (ow > 0 && oh > 0 && ow * oh >= MARQUEE_MIN_OVERLAP * q.width * q.height) hit.add(id);
       });
       const next = add ? new Set(base) : new Set<string>();
       hit.forEach((id) => (add && base.has(id) ? next.delete(id) : next.add(id)));
