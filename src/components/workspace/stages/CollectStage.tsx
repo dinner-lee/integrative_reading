@@ -11,6 +11,8 @@ import { useRoomCtx } from "../context";
 import { MaterialDetail, MaterialMeta } from "../MaterialDetail";
 import { MaterialForm } from "../MaterialForm";
 import { KeywordImport } from "../KeywordImport";
+import { NewsSearch } from "../NewsSearch";
+import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { useScopedMaterials } from "../Space";
 import type { Material } from "../types";
 
@@ -23,6 +25,7 @@ export function CollectStage() {
   const [viewing, setViewing] = useState<Material | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [importFrom, setImportFrom] = useState<"news" | "keyword">(SCAFFOLD_CONFIG.newsSearch ? "news" : "keyword");
   const toast = useToast();
 
   const list = useMemo(
@@ -157,7 +160,29 @@ export function CollectStage() {
         ) : null}
       </Modal>
       <Modal open={importing} onClose={() => setImporting(false)} title="🔎 키워드로 한꺼번에 불러오기" wide>
-        {importing ? (
+        {importing && SCAFFOLD_CONFIG.newsSearch ? (
+          <div className="mb-4">
+            <Segmented
+              value={importFrom}
+              onChange={setImportFrom}
+              options={[
+                { value: "news", label: "🔎 뉴스 검색" },
+                { value: "keyword", label: "📄 빅카인즈 엑셀" },
+              ]}
+            />
+          </div>
+        ) : null}
+        {importing && importFrom === "news" ? (
+          <NewsSearch
+            existing={materials ?? []}
+            onDone={(created, skipped, results) => {
+              setImporting(false);
+              notify();
+              const full = results.filter((r) => r.full).length;
+              toast({ message: `기사 ${created}건을 추가했어요(본문 ${full}건, 요약만 ${created - full}건).${skipped ? ` 이미 있던 ${skipped}건은 건너뛰었어요.` : ""}` });
+            }}
+          />
+        ) : importing ? (
           <KeywordImport
             existing={materials ?? []}
             onDone={(created, skipped) => {
