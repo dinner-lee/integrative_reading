@@ -104,3 +104,17 @@ assert.deepEqual(Array.from(qft.get("selectedIds")), ["", "e", "a"]);
 cards("rank2")[0].props.handlers.onDragEnd("rank0");
 assert.deepEqual(Array.from(qft.get("selectedIds")), ["a", "e", ""]);
 console.log("QFT: 빈칸, 자리 바꾸기와 다른 순위 유지 검사 통과.");
+
+// 닫힌 질문 카드도 버튼과 끌어놓기로 순위에 올린다.
+button(cards("closed").find((c) => c.props.id === "b")!, "3위").props.onClick();
+assert.deepEqual(Array.from(qft.get("selectedIds")), ["a", "e", "b"]);
+assert.ok(!cards("closed").some((c) => c.props.id === "b"));
+cards("rank2")[0].props.handlers.onDragEnd("rank0");
+assert.deepEqual(Array.from(qft.get("selectedIds")), ["b", "e", "a"]);
+cards("rank0")[0].props.handlers.onDragEnd("closed");
+assert.deepEqual(Array.from(qft.get("selectedIds")), ["", "e", "a"]);
+assert.ok(cards("closed").some((c) => c.props.id === "b"));
+cards("closed").find((c) => c.props.id === "b")!.props.handlers.onDragEnd("rank1");
+assert.deepEqual(Array.from(qft.get("selectedIds")), ["", "b", "a"]);
+assert.ok(cards("open").some((c) => c.props.id === "e"));
+console.log("QFT: 닫힌 질문 카드 순위 이동(버튼·끌어놓기) 검사 통과.");

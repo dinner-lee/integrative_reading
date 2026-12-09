@@ -49,10 +49,10 @@ export function QftPanel() {
     } else if (action === "mark") {
       const q = map.get(value); if (!q || (extra !== "open" && extra !== "closed" && extra !== "")) return;
       const from = q.get("mark"); q.set("mark", extra);
-      if (extra !== "open") data.set("selectedIds", data.get("selectedIds").map((id) => id === value ? "" : id));
+      data.set("selectedIds", data.get("selectedIds").map((id) => id === value ? "" : id));
       track("qft.mark", { questionId: value, from, to: extra }, { stage: "plan" });
     } else if (action === "rank") {
-      const q = map.get(value); if (!q || q.get("mark") !== "open") return;
+      const q = map.get(value); if (!q || (q.get("mark") !== "open" && q.get("mark") !== "closed")) return;
       const rank = Number(extra); if (!Number.isInteger(rank) || rank < 0 || rank > 2) return;
       const ids = [...data.get("selectedIds")]; const old = ids.indexOf(value);
       while (ids.length < 3) ids.push("");
@@ -83,8 +83,8 @@ export function QftPanel() {
     else if (target.startsWith("rank")) {
       const rank = Number(target.slice(4));
       const displaced = questions.find((item) => item.id === selected[rank]);
-      if (q.mark === "open" && !selected.includes(id) && displaced) {
-        setRankMessage({ text: `${displaced.text}은(는) 열린 질문으로 돌아갔어요` });
+      if (!selected.includes(id) && displaced) {
+        setRankMessage({ text: `${displaced.text}은(는) ${displaced.mark === "closed" ? "닫힌" : "열린"} 질문으로 돌아갔어요` });
       }
       mutate("rank", id, target.slice(4));
     }
@@ -94,7 +94,7 @@ export function QftPanel() {
   const card = (q: (typeof questions)[number]) => <DraggableItem key={q.id} id={q.id} enabled={editable} handlers={drag.handlers(q.id)} className="my-2 rounded-xl border border-line bg-surface p-3">
     <p>{q.text}</p><p className="text-xs text-ink-3">{q.authorName}{q.parentId ? ` · 원본에서 바꾼 질문: ${questions.find((item) => item.id === q.parentId)?.text ?? ""}` : ""}</p>
     {editable && SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.coachApi && <CoachButton kind="question" getInput={() => ({ text: q.text, context: [qft?.focus ?? ""] })} />}
-    {editable && <div className="mt-2 flex flex-wrap gap-2 text-xs">{([ ["", "질문 모음"], ["closed", "닫힌 칸"], ["open", "열린 칸"] ] as const).map(([id, label]) => <button type="button" key={id} className="rounded border border-line px-2 py-1" onClick={() => move(q.id, id)}>{label}</button>)}{q.mark === "open" && [0, 1, 2].map((i) => <button type="button" key={i} className="rounded border border-line px-2 py-1" onClick={() => move(q.id, `rank${i}`)}>{i + 1}위</button>)}</div>}
+    {editable && <div className="mt-2 flex flex-wrap gap-2 text-xs">{([ ["", "질문 모음"], ["closed", "닫힌 칸"], ["open", "열린 칸"] ] as const).map(([id, label]) => <button type="button" key={id} className="rounded border border-line px-2 py-1" onClick={() => move(q.id, id)}>{label}</button>)}{q.mark !== "" && [0, 1, 2].map((i) => <button type="button" key={i} className="rounded border border-line px-2 py-1" onClick={() => move(q.id, `rank${i}`)}>{i + 1}위</button>)}</div>}
   </DraggableItem>;
   const dragged = questions.find((q) => q.id === drag.dragging);
   const hint = (valid: boolean) => SCAFFOLD_CONFIG.dropPulse && dragged ? (valid ? <p className="text-xs font-semibold text-accent">여기에 놓아요</p> : null) : null;
@@ -110,7 +110,7 @@ export function QftPanel() {
       <div className="flex gap-2"><Input aria-label="새 질문" value={draft} disabled={!editable} onChange={(e) => setDraft(e.target.value)} /><button type="button" disabled={!editable || !draft.trim()} onClick={() => { mutate("add", draft); setDraft(""); }} className="rounded-xl border border-line px-3">질문 추가</button></div>
       <div data-guide="classify"><p>질문 카드를 끌거나 버튼을 눌러 분류해요.</p>{zone("", "질문 모음")}<div className="grid gap-3 sm:grid-cols-2">{zone("closed", "닫힌 질문")}{zone("open", "열린 질문")}</div></div>
       {pending && <div className="rounded-xl bg-paper-2 p-3"><label className="block font-semibold">열린 질문으로 바꿔 써 보세요 <span className="block font-normal">{questions.find((q) => q.id === pending)?.text}</span><Input value={rewrite} onChange={(e) => setRewrite(e.target.value)} /></label><button type="button" disabled={!rewrite.trim()} onClick={() => { mutate("rewrite", rewrite, pending); setPending(null); }} className="mr-3 mt-2 underline">변환본 만들기</button><button type="button" onClick={() => setPending(null)} className="underline">취소</button></div>}
-      <div data-guide="priority"><h3 className="font-semibold">열린 질문의 우선순위 1~3위</h3><div className="grid gap-3 sm:grid-cols-3">{[0, 1, 2].map((i) => { const q = questions.find((item) => item.id === selected[i]); return <div key={i} data-drop={`rank${i}`} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(dragged?.mark === "open", `rank${i}`)}`}><strong>{i + 1}위</strong>{hint(dragged?.mark === "open")}{q && <><ul>{card(q)}</ul>{editable && <button type="button" className="underline" onClick={() => mutate("unpick", q.id)}>순위에서 빼기</button>}</>}</div>; })}</div>
+      <div data-guide="priority"><h3 className="font-semibold">닫힌·열린 질문의 우선순위 1~3위</h3><div className="grid gap-3 sm:grid-cols-3">{[0, 1, 2].map((i) => { const q = questions.find((item) => item.id === selected[i]); return <div key={i} data-drop={`rank${i}`} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(!!dragged?.mark, `rank${i}`)}`}><strong>{i + 1}위</strong>{hint(!!dragged?.mark)}{q && <><ul>{card(q)}</ul>{editable && <button type="button" className="underline" onClick={() => mutate("unpick", q.id)}>순위에서 빼기</button>}</>}</div>; })}</div>
       <p aria-live="polite">{rankMessage?.text}</p></div><label className="block font-semibold">고른 이유<Input value={qft?.reason ?? ""} disabled={!editable} onChange={(e) => mutate("reason", e.target.value)} /></label>
       <button data-guide="apply" type="button" disabled={!editable || !selected.some(Boolean)} onClick={() => { const previous = memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? ""; const addition = selected.map((id) => questions.find((q) => q.id === id)?.text ?? "").filter(Boolean); if ([previous.trimEnd(), ...addition].filter(Boolean).join("\n").length > 1000) { setMessage("질문 칸의 1000자 한도를 넘어 추가하지 못했어요. 기존 내용을 확인해 주세요."); return; } mutate("apply", ""); setMessage("고른 질문을 내 계획에 추가했어요."); }} className="rounded-xl bg-primary px-4 py-2 text-on-primary disabled:opacity-50">고른 질문을 내 계획에 추가</button><p role="status">{message}</p>
     </div>

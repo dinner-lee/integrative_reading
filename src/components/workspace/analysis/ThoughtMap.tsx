@@ -25,6 +25,8 @@ function Graph({ data, selected, select }: { data: MapData; selected: string | n
   const view = useRef({ x: 0, y: 0, scale: 1, target: 1, anchorX: 0, anchorY: 0 });
   const gesture = useRef<{ id: string | null; x: number; y: number; lastX: number; lastY: number; moved: boolean } | null>(null);
   const reduced = useRef(false);
+  const autoFit = useRef(true); // 처음 열 때 그래프 전체를 창에 맞춘다. 학생이 줌·이동하면 멈춘다.
+  const sizeRef = useRef({ width: 600, height: 440 });
   const [hover, setHover] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<{ model: { points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null; view: { x: number; y: number; scale: number } }>({ model: null, view: { x: 0, y: 0, scale: 1 } });
   const [size, setSize] = useState({ width: 600, height: 440 });
@@ -34,7 +36,7 @@ function Graph({ data, selected, select }: { data: MapData; selected: string | n
   useEffect(() => {
     const element = svg.current;
     if (!element) return;
-    const observer = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height }));
+    const observer = new ResizeObserver(([entry]) => { sizeRef.current = { width: entry.contentRect.width, height: entry.contentRect.height }; setSize(sizeRef.current); });
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -69,6 +71,14 @@ function Graph({ data, selected, select }: { data: MapData; selected: string | n
       if (!m) return;
       if (!reduced.current && simulation.alpha() > simulation.alphaMin()) simulation.tick();
       const v = view.current;
+      if (autoFit.current && m.points.length) {
+        // 라벨(줄 폭 300)과 점 크기까지 넣은 테두리가 창에 들어오도록 배율과 가운데를 맞춘다.
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (const p of m.points) { x0 = Math.min(x0, p.x - 150); x1 = Math.max(x1, p.x + 150); y0 = Math.min(y0, p.y - 30); y1 = Math.max(y1, p.y + 120); }
+        const { width, height } = sizeRef.current;
+        const fit = clamp(Math.min(width / (x1 - x0), height / (y1 - y0)) * 0.95, 1 / 128, 1);
+        v.scale = v.target = fit; v.x = -((x0 + x1) / 2) * fit; v.y = -((y0 + y1) / 2) * fit;
+      }
       const next = reduced.current ? v.target : v.scale * 0.85 + v.target * 0.15;
       const ratio = next / v.scale;
       v.x = v.anchorX - (v.anchorX - v.x) * ratio; v.y = v.anchorY - (v.anchorY - v.y) * ratio; v.scale = next;
@@ -90,6 +100,7 @@ function Graph({ data, selected, select }: { data: MapData; selected: string | n
     if (!element) return;
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
+      autoFit.current = false;
       const v = view.current, rect = element.getBoundingClientRect();
       const delta = event.deltaY * (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1);
       v.anchorX = delta < 0 ? event.clientX - rect.left - rect.width / 2 : 0;
@@ -103,19 +114,45 @@ function Graph({ data, selected, select }: { data: MapData; selected: string | n
   const m = snapshot.model, v = snapshot.view;
   const nodeScale = Math.sqrt(1 / v.scale);
   const pos = (event: React.PointerEvent) => { const rect = event.currentTarget.getBoundingClientRect(); return { x: (event.clientX - rect.left - rect.width / 2 - v.x) / v.scale, y: (event.clientY - rect.top - rect.height / 2 - v.y) / v.scale }; };
+  const emphasized = hover ?? selected;
+  const labelFont = (p: Point) => 14 + clamp(Math.sqrt(p.degree + 1) * 3, 8, 30) / 4;
+  const labelLines = (p: Point) => {
+    // 줄 폭 300px(명세): 띄어쓰기 단위로 줄을 나누고, 너무 긴 낱말만 글자 단위로 자른다.
+    const max = Math.max(4, Math.floor(300 / labelFont(p))), lines: string[] = [];
+    for (const word of p.text.split(/\s+/).filter(Boolean)) {
+      const last = lines.length - 1;
+      if (last >= 0 && lines[last].length + 1 + word.length <= max) lines[last] += ` ${word}`;
+      else lines.push(...(word.match(new RegExp(`.{1,${max}}`, "gu")) ?? []));
+    }
+    return lines;
+  };
+  // 라벨끼리 겹치면 강조 점 → 연결 많은 점 순서로 하나만 보이고, 나머지는 마우스를 올렸을 때만 보인다.
+  const shownLabels = new Set<string>();
+  if (m) {
+    const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
+    const order = [...m.points].sort((a, b) => Number(b.id === emphasized) - Number(a.id === emphasized) || b.degree - a.degree);
+    for (const p of order) {
+      const font = labelFont(p) * nodeScale * v.scale, lines = labelLines(p);
+      const w = Math.max(...lines.map((line) => line.length), 1) * font * 0.95, h = lines.length * font * 1.2;
+      const r = clamp(Math.sqrt(p.degree + 1) * 3, 8, 30);
+      const cx = p.x * v.scale, top = (p.y + (r + 5) * nodeScale) * v.scale;
+      const box = { x0: cx - w / 2, x1: cx + w / 2, y0: top, y1: top + h };
+      if (p.id === emphasized || !placed.some((o) => box.x0 < o.x1 && o.x0 < box.x1 && box.y0 < o.y1 && o.y0 < box.y1)) { placed.push(box); shownLabels.add(p.id); }
+    }
+  }
   const visible = (p: Point, margin = 30) => Math.abs(p.x * v.scale + v.x) < size.width / 2 + margin && Math.abs(p.y * v.scale + v.y) < size.height / 2 + margin;
   return <svg ref={svg} className="h-full min-h-[300px] w-full touch-none" aria-label="생각 지도" onPointerDown={(e) => { if (e.target !== e.currentTarget) return; gesture.current = { id: null, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={(e) => {
     const g = gesture.current; if (!g) return;
     if (Math.hypot(e.clientX - g.x, e.clientY - g.y) >= 5) g.moved = true;
     if (g.id && g.moved) { const p = model.current?.byId.get(g.id), point = pos(e); if (p) { p.fx = point.x; p.fy = point.y; if (!reduced.current) sim.current?.alphaTarget(0.3).alpha(Math.max(sim.current.alpha(), 0.3)); else { p.x = point.x; p.y = point.y; } } }
-    else if (!g.id) { view.current.x += e.clientX - g.lastX; view.current.y += e.clientY - g.lastY; }
+    else if (!g.id && g.moved) { autoFit.current = false; view.current.x += e.clientX - g.lastX; view.current.y += e.clientY - g.lastY; }
     g.lastX = e.clientX; g.lastY = e.clientY;
   }} onPointerUp={(e) => { const g = gesture.current; if (!g) return; const p = g.id ? model.current?.byId.get(g.id) : undefined; if (p) { p.fx = null; p.fy = null; sim.current?.alphaTarget(0); if (!g.moved) select(p); } gesture.current = null; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }} onPointerCancel={() => { const p = gesture.current?.id ? model.current?.byId.get(gesture.current.id) : undefined; if (p) { p.fx = null; p.fy = null; } sim.current?.alphaTarget(0); gesture.current = null; }}>
     <g transform={`translate(${size.width / 2 + v.x} ${size.height / 2 + v.y}) scale(${v.scale})`}>
       {data.links.map((l, i) => { const a = m?.byId.get(l.source), b = m?.byId.get(l.target); if (!a || !b || (!visible(a, 300) && !visible(b, 300))) return null; const highlighted = (hover ?? selected) && (l.source === (hover ?? selected) || l.target === (hover ?? selected)); return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={highlighted ? "#D97757" : "rgba(170,170,180,.5)"} style={{ transition: "stroke 160ms" }} pointerEvents="none" strokeWidth={1 / v.scale} opacity={(m?.links[i] ?? 1) * clamp((v.scale - 0.3) * 2, 0, 1)} />; })}
       {m?.points.map((p) => { if (!visible(p, 300)) return null; const radius = clamp(Math.sqrt(p.degree + 1) * 3, 8, 30), emphasis = (hover ?? selected) === p.id; return <g key={p.id} role="button" tabIndex={0} aria-label={`${p.type === "q" ? "질문" : "자료 문장"}: ${p.text}`} className="cursor-pointer outline-none" onPointerEnter={() => setHover(p.id)} onPointerLeave={() => { if (gesture.current?.id !== p.id) setHover(null); }} onFocus={() => setHover(p.id)} onBlur={() => setHover(null)} onPointerDown={(e) => { e.stopPropagation(); gesture.current = { id: p.id, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; svg.current?.setPointerCapture(e.pointerId); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(p); } }}>
         <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={p.degree === 0 ? "#9a9aa5" : p.type === "q" ? "#D97757" : colors[(((p.cluster ?? 0) % colors.length) + colors.length) % colors.length]} style={p.type === "s" && p.degree ? { filter: "saturate(0.65)" } : undefined} fillOpacity={p.degree === 0 ? 0.5 : 1} opacity={m.opacity.get(p.id)} stroke={emphasis ? "#dcddde" : "none"} strokeWidth={2 / v.scale} />
-        <text x={p.x} y={p.y + (radius + 5 + (m.label.get(p.id) ?? 0)) * nodeScale} textAnchor="middle" dominantBaseline="hanging" fontSize={(14 + radius / 4) * nodeScale} fill="#dcddde" opacity={(emphasis ? 1 : clamp(Math.log2(v.scale) + 1, 0, 1)) * (m.opacity.get(p.id) ?? 1)} pointerEvents="none">{(p.text.match(/.{1,30}/gu) ?? []).map((line, i) => <tspan key={i} x={p.x} dy={i ? "1.2em" : 0}>{line}</tspan>)}</text>
+        <text x={p.x} y={p.y + (radius + 5 + (m.label.get(p.id) ?? 0)) * nodeScale} textAnchor="middle" dominantBaseline="hanging" fontSize={(14 + radius / 4) * nodeScale} fill="#dcddde" opacity={(emphasis ? 1 : shownLabels.has(p.id) ? clamp(Math.log2(v.scale) + 1, 0, 1) : 0) * (m.opacity.get(p.id) ?? 1)} pointerEvents="none">{labelLines(p).map((line, i) => <tspan key={i} x={p.x} dy={i ? "1.2em" : 0}>{line}</tspan>)}</text>
       </g>; })}
     </g>
   </svg>;
