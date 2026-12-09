@@ -28,18 +28,18 @@ import { AnalyzeStage } from "./AnalyzeStage";
  * 바구니는 학생 기록 장치(/api/reflection, 보낸 키만 합치기)에 「basket2:자료id:문장번호」 키로 한 장씩 저장한다.
  */
 
-type BasketKey = "use" | "other" | "more";
-const BASKETS: { key: BasketKey; label: string; desc: string; tone: string }[] = [
+export type BasketKey = "use" | "other" | "more";
+export const BASKETS: { key: BasketKey; label: string; desc: string; tone: string }[] = [
   { key: "use", label: "✅ 쓸 근거", desc: "내 생각을 받쳐 주는 문장", tone: "border-ok/50" },
   { key: "other", label: "↔ 다른 관점", desc: "반대되거나 다르게 보는 문장", tone: "border-accent/50" },
   { key: "more", label: "❓ 더 알아볼 것", desc: "궁금하거나 확인이 필요한 문장", tone: "border-warn/50" },
 ];
-type Item = { basket: BasketKey; materialId: string; sentenceNumber: number; sentence: string; question: string; why: string; at: number };
-const PREFIX = "basket2:";
+export type Item = { basket: BasketKey; materialId: string; sentenceNumber: number; sentence: string; question: string; why: string; at: number };
+export const PREFIX = "basket2:";
 const keyOf = (h: { materialId: string; sentenceNumber: number }) => `${PREFIX}${h.materialId}:${h.sentenceNumber}`;
 const CARDS = 8;
 
-function parse(v: string | undefined): Item | null {
+export function parse(v: string | undefined): Item | null {
   if (!v) return null;
   try {
     const x = JSON.parse(v) as Item;

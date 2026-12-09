@@ -16,6 +16,9 @@ import { MenuItem, MenuSection, PopMenu } from "../../SettingsMenu";
 import { Button, Collapse, Empty, SectionTitle, Segmented, Spinner, StepNum, Textarea, clsx, clusterColor } from "../../ui";
 import { useRoomCtx } from "../context";
 import { Discussion } from "../Discussion";
+import { OutlineEvidence } from "../write/OutlineEvidence";
+import { BasketCards, useBasketItems } from "./BasketEvidence";
+import { PREFIX, type Item } from "./Analyze2Stage";
 import { DraggableItem, dropClass, useDragToDrop } from "../dnd";
 import { mergeClusters, mergeDecisions, useScopedMaterials, useSource, type ClusterImm } from "../Space";
 import { MaterialDetail } from "../MaterialDetail";
@@ -28,7 +31,7 @@ type Role = keyof typeof ROLES;
 
 /** 조직하기: 왼쪽은 선정한 자료 목록, 오른쪽은 처음·가운데·끝 개요 칸 */
 export function OrganizeStage() {
-  const { canEdit } = useRoomCtx();
+  const { canEdit, viewer } = useRoomCtx();
   // 선정한 자료·묶음은 생성 단계를 한 곳에서 이어 받는다 (개별 생성 → 모둠 조직이면 모둠원 것을 모음)
   const { materials } = useScopedMaterials();
   const gen = useSource("generate");
@@ -40,6 +43,8 @@ export function OrganizeStage() {
   const [filter, setFilter] = useState<"selected" | "hold">("selected");
   const [viewing, setViewing] = useState<Material | null>(null);
   const byId = useMemo(() => new Map((materials ?? []).map((m) => [m.id, m])), [materials]);
+  // 분석하기 2.0: 바구니 문장 카드를 그대로 왼쪽에 (1.0이면 빈 목록 → 지금처럼 묶음별 자료)
+  const basket = useBasketItems(SCAFFOLD_CONFIG.analyzeV2 && viewer.role === "student");
 
   const placedCount = useMemo(() => {
     const m = new Map<string, number>();
@@ -70,7 +75,21 @@ export function OrganizeStage() {
     track("outline.place", { sectionId, materialId, via: "drag" }, { stage: "organize" });
   }, []);
 
-  const onDrop = useCallback((materialId: string, sectionId: string) => place(sectionId, materialId), [place]);
+  // 문장 카드: 자료를 칸에 넣고 그 문장을 칸의 근거(evidence)로 담는다 → 표현하기 개요 탭에 그대로 이어짐
+  const placeSentence = useMutation(({ storage }, sectionId: string, it: Item) => {
+    const s = storage.get("outline").find((x) => x.get("id") === sectionId);
+    if (!s) return;
+    if (s.get("materialIds").indexOf(it.materialId) < 0) s.get("materialIds").push(it.materialId);
+    const ev = s.get("evidence") ?? [];
+    if (!ev.some((e) => e.materialId === it.materialId && e.sentenceNo === it.sentenceNumber)) s.set("evidence", [...ev, { materialId: it.materialId, sentenceNo: it.sentenceNumber }]);
+    track("outline.place", { sectionId, materialId: it.materialId, sentenceNo: it.sentenceNumber, basket: it.basket, via: "basket" }, { stage: "organize" });
+  }, []);
+
+  const onDrop = useCallback((id: string, sectionId: string) => {
+    if (!id.startsWith(PREFIX)) return place(sectionId, id);
+    const it = basket.find(([k]) => k === id)?.[1];
+    if (it) placeSentence(sectionId, it);
+  }, [place, placeSentence, basket]);
   const dnd = useDragToDrop(onDrop);
 
   if (!materials || !gen.ready) {
@@ -85,6 +104,17 @@ export function OrganizeStage() {
   const visible = (id: string) => status(id) === "selected" || (filter === "hold" && status(id) === "hold");
   const selectedTotal = materials.filter((m) => status(m.id) === "selected").length;
   const unplacedSelected = materials.filter((m) => status(m.id) === "selected" && !placedCount.get(m.id)).length;
+  const useCards = basket.filter(([, it]) => it.basket === "use" && byId.has(it.materialId));
+  const sentencePlaced = (key: string) => {
+    const it = basket.find(([k]) => k === key)?.[1];
+    return !!it && outline.some((s) => s.evidence?.some((e) => e.materialId === it.materialId && e.sentenceNo === it.sentenceNumber));
+  };
+  const unplacedCards = useCards.filter(([k]) => !sentencePlaced(k)).length;
+  // 묶음에 안 든 선정 자료도 보여 준다 (문장 카드로 이미 보이는 자료는 빼고)
+  const inCluster = new Set(clusters.flatMap((c) => c.materialIds));
+  const asCard = new Set(useCards.map(([, it]) => it.materialId));
+  const loose = materials.filter((m) => !inCluster.has(m.id) && !asCard.has(m.id)).map((m) => m.id);
+  const groups = loose.length ? [...clusters, { id: "_loose", name: "묶음에 넣지 않은 자료", keywords: [], materialIds: loose }] : clusters;
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -106,13 +136,18 @@ export function OrganizeStage() {
             />
           </div>
           <p className="mb-4 text-sm text-ink-3">
-            선정 {selectedTotal}개 중 아직 넣지 않은 자료 <b className={unplacedSelected ? "text-warn" : "text-ink"}>{unplacedSelected}</b>개
+            {useCards.length ? (
+              <>쓸 근거 {useCards.length}개 중 아직 넣지 않은 문장 <b className={unplacedCards ? "text-warn" : "text-ink"}>{unplacedCards}</b>개</>
+            ) : (
+              <>선정 {selectedTotal}개 중 아직 넣지 않은 자료 <b className={unplacedSelected ? "text-warn" : "text-ink"}>{unplacedSelected}</b>개</>
+            )}
           </p>
-          {selectedTotal === 0 && filter === "selected" ? (
+          {selectedTotal === 0 && !basket.length && filter === "selected" ? (
             <Empty title="선정한 자료가 없어요">자료 분석하기의 <StepNum n={5} stage="analyze" /> 이름·선별에서 자료를 ‘선정’해 주세요.</Empty>
           ) : (
             <div className="max-h-[65vh] space-y-5 overflow-y-auto pr-1">
-              {clusters.map((c, i) => {
+              <BasketCards items={basket} byId={byId} placed={sentencePlaced} canEdit={canEdit} dnd={dnd} onOpen={setViewing} />
+              {groups.map((c, i) => {
                 const ids = c.materialIds.filter(visible);
                 if (!ids.length) return null;
                 return (
@@ -243,6 +278,10 @@ function SectionCard({
     const ids = storage.get("outline").find((x) => x.get("id") === s.id)?.get("materialIds");
     const idx = ids?.indexOf(materialId) ?? -1;
     if (ids && idx >= 0) ids.delete(idx);
+    // 칸에서 자료를 빼면 그 자료에서 담은 근거 문장도 같이 뺀다
+    const section = storage.get("outline").find((x) => x.get("id") === s.id);
+    const ev = section?.get("evidence");
+    if (section && ev?.some((e) => e.materialId === materialId)) section.set("evidence", ev.filter((e) => e.materialId !== materialId));
     track("outline.unplace", { sectionId: s.id, materialId }, { stage: "organize" });
   }, [s.id]);
 
@@ -369,6 +408,7 @@ function SectionCard({
           </label>
         ) : null}
         {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.evidenceScaffold && s.evidenceClusterId && clusters.find((c) => c.id === s.evidenceClusterId) ? <EvidenceCandidates cluster={clusters.find((c) => c.id === s.evidenceClusterId)!} sectionId={s.id} materials={byId} selectedIds={selectedIds} evidence={s.evidence ?? []} canEdit={canEdit} /> : null}
+        {s.evidence?.length ? <div className="mb-2"><OutlineEvidence refs={s.evidence} materials={[...byId.values()]} /></div> : null}
         <AnimatePresence initial={false}>
           {order.length ? (
             <Reorder.Group as="ol" axis="y" values={order} onReorder={setLocalOrder} className="space-y-1.5">
