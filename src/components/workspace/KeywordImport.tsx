@@ -15,14 +15,18 @@ import {
   type ImportItem,
   type Provider,
 } from "@/lib/keyword-import";
+import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { Badge, Button, Field, Input, Notice, Spinner, clsx } from "../ui";
 import type { Material } from "./types";
+
+/** scaffold-config 에서 켠 출처만 칩으로 보인다 */
+const SOURCES = (Object.keys(PROVIDERS) as Provider[]).filter((p) => SCAFFOLD_CONFIG.importSources.includes(p));
 
 const COL_LABEL: Record<BigkindsKey, string> = { title: "제목", content: "본문", date: "일자", press: "언론사", writer: "기고자", url: "URL" };
 
 /** 자료 모으기 › 키워드로 한꺼번에 불러오기 (네이버 뉴스 · KCI · RISS · 빅카인즈 엑셀) */
 export function KeywordImport({ existing, onDone }: { existing: Material[]; onDone: (created: number, skipped: number) => void }) {
-  const [provider, setProvider] = useState<Provider>("naver");
+  const [provider, setProvider] = useState<Provider>(SOURCES[0] ?? "bigkinds");
   const [available, setAvailable] = useState<Record<string, boolean> | null>(null);
   const [q, setQ] = useState("");
   const [n, setN] = useState(50);
@@ -115,7 +119,7 @@ export function KeywordImport({ existing, onDone }: { existing: Material[]; onDo
   return (
     <div className="relative space-y-4" data-testid="keyword-import">
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="출처">
-        {(Object.keys(PROVIDERS) as Provider[]).map((p) => {
+        {SOURCES.map((p) => {
           const off = p !== "bigkinds" && available !== null && !available[p];
           return (
             <button

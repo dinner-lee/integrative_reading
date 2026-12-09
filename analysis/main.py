@@ -68,6 +68,7 @@ class MatchIn(BaseModel):
     mode: Literal["tfidf", "emb", "hybrid"] = "tfidf"
     questions: list[str] = Field(max_length=100)
     docs: list[DocIn] = Field(max_length=200)
+    top: int = Field(default=3, ge=1, le=30)
 
 
 class ThoughtMapIn(BaseModel):
@@ -144,7 +145,7 @@ def analyze(body: AnalyzeIn):
 
 @app.post("/match", dependencies=[Depends(check_secret)])
 def match(body: MatchIn):
-    return match_questions(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs], body.mode)
+    return match_questions(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs], body.mode, body.top)
 
 
 @app.post("/thought-map", dependencies=[Depends(check_secret)])

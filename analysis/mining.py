@@ -378,7 +378,7 @@ def get_embedding_model():
     return _embedding_model
 
 
-def match_questions(questions: list[str], docs: list[Doc], mode: str = "tfidf") -> dict:
+def match_questions(questions: list[str], docs: list[Doc], mode: str = "tfidf", top: int = 3) -> dict:
     """질문과 문장의 낱말 및 선택한 임베딩 유사도를 비교한다."""
     sentences = [(doc.id, number, sentence) for doc in docs
                  for number, sentence in enumerate(get_kiwi_sentences(doc.text), 1)]
@@ -407,12 +407,12 @@ def match_questions(questions: list[str], docs: list[Doc], mode: str = "tfidf") 
                     "sentence": sentences[i][2], "score": float(row[i]), "sharedWords": words,
                     "tfidfScore": float(tfidf[q, i]),
                     "embeddingScore": float(embedding[q, i]) if embedding is not None else None}
-        top = [hit(i) for i in ranked[:3]]
+        best_hits = [hit(i) for i in ranked[:top]]
         best = {}
         for i in ranked:
             if sentences[i][0] not in best:
                 best[sentences[i][0]] = hit(i)
-        results.append({"top": top, "materials": best})
+        results.append({"top": best_hits, "materials": best})
     return {"results": results, "fallback": fallback}
 
 

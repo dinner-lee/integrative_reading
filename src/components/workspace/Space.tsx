@@ -154,6 +154,7 @@ export type Board = {
   clusters?: readonly ClusterImm[];
   decisions?: Record<string, DecisionImm>;
   outline?: readonly SectionImm[];
+  qft?: { questions?: Record<string, { id: string; text: string; mark: string }>; selectedIds?: string[] };
 };
 export type BoardPart = { owner: Owner | null; board: Board };
 

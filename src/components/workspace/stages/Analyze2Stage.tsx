@@ -1,0 +1,493 @@
+"use client";
+
+import { LiveObject } from "@liveblocks/client";
+import { useMutation } from "@liveblocks/react/suspense";
+import { ChevronDown, FileSpreadsheet, Search, Undo2, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, ClientApiError } from "@/lib/client/api";
+import { track } from "@/lib/client/logger";
+import { useToast } from "../../toast";
+import { Button, Collapse, Modal, Notice, Spinner, clsx } from "../../ui";
+import { userKey, useRoomCtx } from "../context";
+import { DraggableItem, useDragToDrop } from "../dnd";
+import { KeywordImport } from "../KeywordImport";
+import { useMatchSettings, type MatchHit } from "../MatchDisplay";
+import { useScopedMaterials, useSource } from "../Space";
+import type { Material } from "../types";
+import { AnalyzeStage } from "./AnalyzeStage";
+
+/*
+ * ③ 자료 분석하기 2.0 — 내 질문에서 시작해 실제 문장을 고르고 바구니 3개에 나눠 담는다.
+ * 학생 화면에는 도구 이름(TF-IDF 등)을 쓰지 않는다. 문장 찾기는 로컬 분석 서버(/api/match, KR-SBERT)만 쓴다.
+ * 바구니는 학생 기록 장치(/api/reflection, 보낸 키만 합치기)에 「basket2:자료id:문장번호」 키로 한 장씩 저장한다.
+ */
+
+type BasketKey = "use" | "other" | "more";
+const BASKETS: { key: BasketKey; label: string; desc: string; tone: string }[] = [
+  { key: "use", label: "✅ 쓸 근거", desc: "내 생각을 받쳐 주는 문장", tone: "border-ok/50" },
+  { key: "other", label: "↔ 다른 관점", desc: "반대되거나 다르게 보는 문장", tone: "border-accent/50" },
+  { key: "more", label: "❓ 더 알아볼 것", desc: "궁금하거나 확인이 필요한 문장", tone: "border-warn/50" },
+];
+type Item = { basket: BasketKey; materialId: string; sentenceNumber: number; sentence: string; question: string; why: string; at: number };
+const PREFIX = "basket2:";
+const keyOf = (h: { materialId: string; sentenceNumber: number }) => `${PREFIX}${h.materialId}:${h.sentenceNumber}`;
+const CARDS = 8;
+
+function parse(v: string | undefined): Item | null {
+  if (!v) return null;
+  try {
+    const x = JSON.parse(v) as Item;
+    return BASKETS.some((b) => b.key === x.basket) ? x : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 계획하기에서 1~3위로 고른 질문, 없으면 계획 칸에 쓴 질문 */
+function useMyQuestions() {
+  const ctx = useRoomCtx();
+  const source = useSource("plan");
+  const questions = useMemo(() => {
+    const ranked = source.parts.flatMap(({ board }) => (board.qft?.selectedIds ?? []).map((id) => board.qft?.questions?.[id]?.text?.trim() ?? "")).filter(Boolean);
+    if (ranked.length) return [...new Set(ranked)];
+    const lines = source.parts.flatMap(({ owner, board }) => {
+      const id = owner?.id ?? (ctx.space.kind === "personal" ? ctx.space.owner.id : ctx.viewer.id);
+      return (board.memberPlans?.[userKey("student", id)]?.questions ?? "").split(/\r?\n/).map((q) => q.trim()).filter(Boolean);
+    });
+    return [...new Set(lines)];
+  }, [source.parts, ctx.space, ctx.viewer.id]);
+  return { questions, ready: source.ready };
+}
+
+/** 문장 찾기: 질문(또는 문장) 하나와 뜻이 가까운 실제 문장 */
+function useSentences(query: string | null, materials: Material[], top: number) {
+  const ctx = useRoomCtx();
+  const { mode } = useMatchSettings();
+  const request = query && materials.length ? JSON.stringify({ questions: [query], materialIds: materials.map((m) => m.id), personal: ctx.space.kind === "personal", mode, top }) : "";
+  const [state, setState] = useState<{ key: string; hits?: MatchHit[]; error?: string }>({ key: "" });
+  useEffect(() => {
+    if (!request || !ctx.canEdit) return;
+    const controller = new AbortController();
+    api<{ results: { top: MatchHit[] }[] }>("/api/match", { method: "POST", json: JSON.parse(request), signal: controller.signal })
+      .then(({ results }) => setState({ key: request, hits: results[0]?.top ?? [] }))
+      .catch((err) => {
+        if (!controller.signal.aborted) setState({ key: request, error: err instanceof ClientApiError && err.status < 500 ? err.message : "문장 찾기 서버가 쉬고 있어요. 잠시 뒤 다시 열어 주세요." });
+      });
+    return () => controller.abort();
+  }, [request, ctx.canEdit]);
+  return { loading: !!request && state.key !== request, hits: state.key === request ? state.hits : undefined, error: state.key === request ? state.error : undefined };
+}
+
+/** 바구니 저장: 처음에 한 번 읽고, 바뀐 카드 한 장만 보낸다. ⌘Z로 직전 동작 되돌리기 */
+function useBaskets(enabled: boolean) {
+  const [items, setItems] = useState<Record<string, Item> | null>(null);
+  const [status, setStatus] = useState<"" | "saving" | "saved" | "error">("");
+  const undo = useRef<{ key: string; prev: Item | null }[]>([]);
+  useEffect(() => {
+    if (!enabled) return;
+    api<{ answers: Record<string, string> }>("/api/reflection")
+      .then((r) => setItems(Object.fromEntries(Object.entries(r.answers ?? {}).flatMap(([k, v]) => (k.startsWith(PREFIX) && parse(v) ? [[k, parse(v)!]] : [])))))
+      .catch(() => {
+        setItems({});
+        setStatus("error");
+      });
+  }, [enabled]);
+  const write = useCallback(async (key: string, next: Item | null, record = true) => {
+    setItems((cur) => {
+      if (!cur) return cur;
+      if (record) undo.current.push({ key, prev: cur[key] ?? null });
+      const copy = { ...cur };
+      if (next) copy[key] = next;
+      else delete copy[key];
+      return copy;
+    });
+    setStatus("saving");
+    try {
+      // 빈 값 = 바구니에서 뺌 (다른 기록은 건드리지 않음)
+      await api("/api/reflection", { method: "PUT", json: { answers: { [key]: next ? JSON.stringify(next) : "" } } });
+      setStatus("saved");
+    } catch {
+      setStatus("error");
+    }
+  }, []);
+  const back = useCallback(() => {
+    const last = undo.current.pop();
+    if (!last) return false;
+    write(last.key, last.prev, false);
+    track("analyze2.undo", {}, { stage: "analyze" });
+    return true;
+  }, [write]);
+  return { items, status, write, back, canUndo: () => undo.current.length > 0 };
+}
+
+function Highlight({ text, words }: { text: string; words: string[] }) {
+  const parts = useMemo(() => {
+    const ws = words.filter((w) => w.length > 0).sort((a, b) => b.length - a.length);
+    if (!ws.length) return [text];
+    const re = new RegExp(`(${ws.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
+    return text.split(re);
+  }, [text, words]);
+  return <>{parts.map((p, i) => (i % 2 ? <mark key={i} className="rounded bg-warn-soft px-0.5 text-ink">{p}</mark> : <span key={i}>{p}</span>))}</>;
+}
+
+/** 원문에서 그 문장 바로 앞뒤 */
+function around(content: string, sentence: string) {
+  const at = content.indexOf(sentence.trim());
+  if (at < 0) return null;
+  const before = content.slice(Math.max(0, at - 220), at).split(/(?<=[.!?。])\s+/).filter(Boolean).pop() ?? "";
+  const after = content.slice(at + sentence.trim().length, at + sentence.trim().length + 220).split(/(?<=[.!?。])\s+/).filter((s) => s.trim())[0] ?? "";
+  return { before: before.trim(), after: after.trim() };
+}
+
+export function Analyze2Stage() {
+  const ctx = useRoomCtx();
+  const editable = ctx.canEdit && ctx.viewer.role === "student";
+  const { materials, notify } = useScopedMaterials();
+  const { questions, ready } = useMyQuestions();
+  const [picked, setPicked] = useState<string | null>(null);
+  const question = picked && questions.includes(picked) ? picked : (questions[0] ?? null);
+  const list = useMemo(() => materials ?? [], [materials]);
+  const byId = useMemo(() => new Map(list.map((m) => [m.id, m])), [list]);
+  const found = useSentences(question, list, CARDS);
+  const baskets = useBaskets(editable);
+  const [importing, setImporting] = useState(false);
+  const [deep, setDeep] = useState(false);
+  const toast = useToast();
+
+  // 쓸 근거에 담으면 1.0의 「선정」 자리에도 표시한다 (이미 정한 판단은 덮지 않음)
+  const markSelected = useMutation(({ storage }, materialId: string, why: string) => {
+    const decisions = storage.get("decisions");
+    const cur = decisions.get(materialId);
+    if (cur && cur.get("status") !== "undecided") return;
+    decisions.set(materialId, new LiveObject({ status: "selected" as const, reason: why || "2.0 쓸 근거", updatedBy: ctx.viewer.name, updatedAt: Date.now() }));
+  }, [ctx.viewer.name]);
+
+  const put = useCallback(
+    (hit: MatchHit, basket: BasketKey) => {
+      const key = keyOf(hit);
+      const prev = baskets.items?.[key];
+      baskets.write(key, { basket, materialId: hit.materialId, sentenceNumber: hit.sentenceNumber, sentence: hit.sentence, question: prev?.question ?? question ?? "", why: prev?.why ?? "", at: Date.now() });
+      if (basket === "use") markSelected(hit.materialId, prev?.why ?? "");
+      track("analyze2.put", { materialId: hit.materialId, sentenceNumber: hit.sentenceNumber, basket, from: prev?.basket ?? null }, { stage: "analyze" });
+    },
+    [baskets, question, markSelected],
+  );
+
+  // 끌어 놓기: 카드 id = 「basket2:자료:문장」, 놓을 자리 = 바구니 key
+  const [hitsByKey] = useState(() => new Map<string, MatchHit>());
+  const drag = useDragToDrop((id, target) => {
+    const hit = hitsByKey.get(id);
+    if (hit && BASKETS.some((b) => b.key === target)) put(hit, target as BasketKey);
+  });
+
+  // ⌘Z: 입력칸 밖에서 누르면 직전 바구니 동작을 되돌린다
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || e.shiftKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (baskets.back()) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [baskets]);
+
+  const items = Object.entries(baskets.items ?? {});
+  const useCount = items.filter(([, it]) => it.basket === "use").length;
+
+  if (!materials || !ready) {
+    return (
+      <div className="flex items-center gap-2 py-10 text-sm text-ink-3">
+        <Spinner /> 불러오는 중…
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5" data-testid="analyze2">
+      {/* ⑤ 미션 줄 */}
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-paper-2 px-4 py-3" role="status" aria-label="미션">
+        <span className="text-[15px] font-semibold">🎯 미션: 쓸 근거 2~3개 고르기</span>
+        <span className="flex gap-1" aria-hidden>
+          {[0, 1, 2].map((i) => (
+            <span key={i} className={clsx("h-2.5 w-8 rounded-full transition-colors duration-200", i < useCount ? "bg-ok" : "bg-line")} />
+          ))}
+        </span>
+        <span className="text-sm text-ink-2">
+          {useCount}개 골랐어요{useCount >= 2 ? " · 좋아요! 담은 근거는 ④ 조직하기·⑤ 표현하기에서 「선정」 자료로 이어져요." : ""}
+        </span>
+      </div>
+
+      {/* ① 내 질문 */}
+      <section aria-labelledby="a2-q" className="rounded-2xl border border-line p-4">
+        <h2 id="a2-q" className="text-[17px] font-bold">① 내 질문</h2>
+        {questions.length ? (
+          <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="질문 고르기">
+            {questions.map((q, i) => (
+              <button
+                key={q}
+                type="button"
+                role="radio"
+                aria-checked={q === question}
+                onClick={() => {
+                  setPicked(q);
+                  track("analyze2.question", { index: i }, { stage: "analyze" });
+                }}
+                className={clsx(
+                  "pressable cursor-pointer rounded-2xl border px-3.5 py-2 text-left text-[14px] transition-colors duration-200",
+                  q === question ? "border-accent bg-accent/10 font-semibold text-ink" : "border-line text-ink-2 hover:text-ink",
+                )}
+              >
+                <span className="mr-1.5 text-ink-3">{i + 1}</span>
+                {q}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <Notice className="mt-2">
+            아직 고른 질문이 없어요. 위쪽 단계 막대의 <b>① 계획하기</b>에서 「질문 만들기」로 질문을 1~3위로 골라 오면 여기서 바로 문장을 찾아 줘요.
+          </Notice>
+        )}
+      </section>
+
+      {/* ② 자료 넣기 */}
+      <section aria-labelledby="a2-m" className="flex flex-wrap items-center gap-3 rounded-2xl border border-line p-4">
+        <h2 id="a2-m" className="text-[17px] font-bold">② 자료</h2>
+        <span className="text-sm text-ink-2">모둠 자료 {list.length}개</span>
+        {list.length < 10 ? <span className="text-sm text-warn">자료가 많을수록 잘 찾아요</span> : null}
+        {editable ? (
+          <Button className="ml-auto cursor-pointer" onClick={() => setImporting(true)}>
+            <FileSpreadsheet size={15} /> 빅카인즈 엑셀 올리기
+          </Button>
+        ) : null}
+      </section>
+
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+        {/* ③ 질문별 문장 카드 */}
+        <section aria-labelledby="a2-c">
+          <h2 id="a2-c" className="text-[17px] font-bold">③ 내 질문과 뜻이 가까운 문장</h2>
+          <p className="mt-0.5 text-[13px] text-ink-3">정말 답이 되는지는 내가 읽고 판단해요. 카드를 오른쪽 바구니로 끌거나 아래 단추를 눌러 담아요.</p>
+          {!editable ? (
+            <Notice className="mt-3">내 활동 공간에서 문장을 찾고 바구니에 담을 수 있어요.</Notice>
+          ) : !question ? null : !list.length ? (
+            <Notice className="mt-3">자료가 아직 없어요. 「빅카인즈 엑셀 올리기」로 자료를 넣어 주세요.</Notice>
+          ) : found.loading ? (
+            <p className="mt-4 flex items-center gap-2 text-sm text-ink-3"><Spinner /> 뜻이 가까운 문장을 찾는 중…</p>
+          ) : found.error ? (
+            <Notice tone="bad" className="mt-3">{found.error}</Notice>
+          ) : (
+            <ul className="mt-3 space-y-3">
+              {(found.hits ?? []).map((hit) => {
+                hitsByKey.set(keyOf(hit), hit);
+                return <SentenceCard key={keyOf(hit)} hit={hit} material={byId.get(hit.materialId)} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} drag={drag} byId={byId} list={list} hitsByKey={hitsByKey} />;
+              })}
+            </ul>
+          )}
+        </section>
+
+        {/* ④ 바구니 3개 */}
+        <aside aria-label="바구니" className="space-y-3 lg:sticky lg:top-24 lg:self-start">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[17px] font-bold">④ 바구니</h2>
+            <span className="flex items-center gap-2 text-[12px] text-ink-3" role="status">
+              {baskets.status === "saving" ? "저장하는 중…" : baskets.status === "saved" ? "내 기록에 저장했어요" : baskets.status === "error" ? <span className="text-bad">저장하지 못했어요. 다시 해 주세요</span> : null}
+              <button type="button" onClick={() => baskets.back()} className="pressable flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 hover:bg-paper-2" title="직전 동작 되돌리기 (⌘Z)" aria-label="되돌리기">
+                <Undo2 size={13} /> ⌘Z
+              </button>
+            </span>
+          </div>
+          {BASKETS.map((b) => {
+            const mine = items.filter(([, it]) => it.basket === b.key).sort((x, y) => x[1].at - y[1].at);
+            return (
+              <div
+                key={b.key}
+                data-drop={b.key}
+                className={clsx("rounded-2xl border-2 border-dashed p-3 transition-[box-shadow,transform] duration-200", b.tone, drag.dragging && "drop-pulse", drag.over === b.key && "drop-over")}
+              >
+                <p className="font-semibold">
+                  {b.label} <span className="text-ink-3">{mine.length}</span>
+                </p>
+                <p className="text-[12.5px] text-ink-3">{b.desc}</p>
+                <ul className="mt-2 space-y-2">
+                  <AnimatePresence initial={false}>
+                    {mine.map(([key, it]) => (
+                      <motion.li key={key} layout initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.2 }} className="relative rounded-xl bg-surface p-2.5 pr-8 text-[13px] shadow-sm">
+                        <button type="button" aria-label="바구니에서 빼기" title="바구니에서 빼기" onClick={() => baskets.write(key, null)} className="pressable absolute right-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-paper-2 hover:text-ink">
+                          <X size={13} />
+                        </button>
+                        <p className="leading-snug">{it.sentence}</p>
+                        <p className="mt-1 text-[11.5px] text-ink-3">{byId.get(it.materialId)?.title ?? "지운 자료"}</p>
+                        <WhyInput value={it.why} onSave={(why) => baskets.write(key, { ...it, why })} />
+                        <div className="mt-1.5 flex gap-1">
+                          {BASKETS.filter((o) => o.key !== b.key).map((o) => (
+                            <button key={o.key} type="button" onClick={() => baskets.write(key, { ...it, basket: o.key, at: Date.now() })} className="pressable cursor-pointer rounded-full border border-line px-2 py-0.5 text-[11.5px] text-ink-2 hover:text-ink">
+                              {o.label}로
+                            </button>
+                          ))}
+                        </div>
+                      </motion.li>
+                    ))}
+                  </AnimatePresence>
+                </ul>
+              </div>
+            );
+          })}
+        </aside>
+      </div>
+
+      {/* ⑥ 더 깊이 보기: 1.0 작업대(묶음·연결 관계·생각 지도)를 그대로 펼친다 */}
+      <section className="rounded-2xl border border-line">
+        <button type="button" onClick={() => setDeep((v) => !v)} aria-expanded={deep} className="pressable flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left">
+          <ChevronDown size={16} className={clsx("transition-transform duration-200", deep && "rotate-180")} />
+          <span className="font-semibold">더 깊이 보기</span>
+          <span className="text-[13px] text-ink-3">자료를 묶어 보고, 말과 말의 연결·생각 지도를 살펴봐요</span>
+        </button>
+        <Collapse open={deep}>{deep ? <div className="border-t border-line p-3"><AnalyzeStage /></div> : null}</Collapse>
+      </section>
+
+      <Modal open={importing} onClose={() => setImporting(false)} title="빅카인즈 엑셀로 자료 넣기" wide>
+        {importing ? (
+          <KeywordImport
+            existing={list}
+            onDone={(created, skipped) => {
+              setImporting(false);
+              notify();
+              toast({ message: `자료 ${created}개를 넣었어요.${skipped ? ` 이미 있던 ${skipped}개는 건너뛰었어요.` : ""}` });
+            }}
+          />
+        ) : null}
+      </Modal>
+    </div>
+  );
+}
+
+function WhyInput({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  const save = () => text !== value && onSave(text.trim());
+  return (
+    <input
+      aria-label="왜 골랐는지 한 줄"
+      value={text}
+      maxLength={200}
+      placeholder="왜 골랐는지 한 줄 (⌘Enter 저장)"
+      onChange={(e) => setText(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && save()}
+      className="mt-1.5 w-full rounded-lg border border-line bg-paper px-2 py-1 text-[12.5px]"
+    />
+  );
+}
+
+function SentenceCard({
+  hit,
+  material,
+  placedOf,
+  onPut,
+  drag,
+  byId,
+  list,
+  hitsByKey,
+  nested,
+}: {
+  hit: MatchHit;
+  material?: Material;
+  placedOf: (h: MatchHit) => BasketKey | undefined;
+  onPut: (hit: MatchHit, b: BasketKey) => void;
+  drag: ReturnType<typeof useDragToDrop>;
+  byId: Map<string, Material>;
+  list: Material[];
+  hitsByKey: Map<string, MatchHit>;
+  nested?: boolean;
+}) {
+  const [ctxOpen, setCtxOpen] = useState(false);
+  const [similar, setSimilar] = useState(false);
+  const near = useMemo(() => (ctxOpen && material ? around(material.content, hit.sentence) : null), [ctxOpen, material, hit.sentence]);
+  const key = keyOf(hit);
+  const placed = placedOf(hit);
+  const pct = Math.round(Math.max(0, Math.min(1, hit.score)) * 100);
+  return (
+    <DraggableItem id={key} enabled handlers={drag.handlers(key)} className={clsx("cursor-grab list-none rounded-2xl border bg-surface p-3.5 active:cursor-grabbing", placed ? "border-ok/60" : "border-line", nested && "bg-paper")}>
+      <p className="text-[15px] leading-relaxed">
+        <Highlight text={hit.sentence} words={hit.sharedWords ?? []} />
+      </p>
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-ink-3">
+        <span className="font-medium text-ink-2">{material?.title ?? "자료"}</span>
+        {material?.source ? <span>{material.source}</span> : null}
+        {material?.publishedAt ? <span>{material.publishedAt.slice(0, 10)}</span> : null}
+        <span className="flex items-center gap-1.5" title="내 질문(또는 고른 문장)과 뜻이 얼마나 가까운지예요. 근거로 맞는지는 내가 판단해요.">
+          뜻 가까움
+          <span className="h-1.5 w-16 overflow-hidden rounded-full bg-line" aria-hidden>
+            <span className="block h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
+          </span>
+          <b className="tabular-nums text-ink-2">{pct}%</b>
+        </span>
+        {placed ? <span className="text-ok">{BASKETS.find((b) => b.key === placed)?.label}에 담음</span> : null}
+      </div>
+      <Collapse open={ctxOpen}>
+        {near ? (
+          <p className="mt-2 rounded-xl bg-paper-2 p-2.5 text-[13.5px] leading-relaxed text-ink-2">
+            <span className="text-ink-3">{near.before} </span>
+            <mark className="rounded bg-accent/15 px-0.5 text-ink">{hit.sentence}</mark>
+            <span className="text-ink-3"> {near.after}</span>
+          </p>
+        ) : ctxOpen ? (
+          <p className="mt-2 text-[13px] text-ink-3">원문에서 앞뒤 문장을 찾지 못했어요.</p>
+        ) : null}
+      </Collapse>
+      <div className="mt-2.5 flex flex-wrap gap-1.5" onPointerDownCapture={(e) => e.stopPropagation()}>
+        {BASKETS.map((b) => (
+          <button key={b.key} type="button" onClick={() => onPut(hit, b.key)} aria-pressed={placed === b.key} className={clsx("pressable cursor-pointer rounded-full border px-2.5 py-1 text-[12.5px]", placed === b.key ? "border-ok bg-ok/10 font-semibold" : "border-line text-ink-2 hover:text-ink")}>
+            {b.label}
+          </button>
+        ))}
+        <span className="mx-1 w-px bg-line" />
+        <button type="button" onClick={() => setCtxOpen((v) => !v)} aria-expanded={ctxOpen} className="pressable cursor-pointer rounded-full px-2.5 py-1 text-[12.5px] text-ink-2 hover:bg-paper-2 hover:text-ink">
+          앞뒤 문장 보기
+        </button>
+        {!nested ? (
+          <button
+            type="button"
+            onClick={() => {
+              setSimilar((v) => !v);
+              if (!similar) track("analyze2.similar", { materialId: hit.materialId, sentenceNumber: hit.sentenceNumber }, { stage: "analyze" });
+            }}
+            aria-expanded={similar}
+            className="pressable flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[12.5px] text-ink-2 hover:bg-paper-2 hover:text-ink"
+          >
+            <Search size={12} /> 비슷한 문장 더 찾기
+          </button>
+        ) : null}
+      </div>
+      {!nested ? (
+        <Collapse open={similar}>
+          {similar ? <Similar hit={hit} placedOf={placedOf} onPut={onPut} drag={drag} byId={byId} list={list} hitsByKey={hitsByKey} /> : null}
+        </Collapse>
+      ) : null}
+    </DraggableItem>
+  );
+}
+
+function Similar({ hit, placedOf, onPut, drag, byId, list, hitsByKey }: { hit: MatchHit; placedOf: (h: MatchHit) => BasketKey | undefined; onPut: (hit: MatchHit, b: BasketKey) => void; drag: ReturnType<typeof useDragToDrop>; byId: Map<string, Material>; list: Material[]; hitsByKey: Map<string, MatchHit> }) {
+  const found = useSentences(hit.sentence, list, 6);
+  const hits = (found.hits ?? []).filter((h) => !(h.materialId === hit.materialId && h.sentenceNumber === hit.sentenceNumber)).slice(0, 4);
+  return (
+    <div className="mt-3 border-l-2 border-accent/40 pl-3" onPointerDownCapture={(e) => e.stopPropagation()}>
+      <p className="text-[13px] font-semibold text-ink-2">이 문장과 뜻이 비슷한 다른 문장</p>
+      {found.loading ? (
+        <p className="mt-2 flex items-center gap-2 text-[13px] text-ink-3"><Spinner /> 찾는 중…</p>
+      ) : found.error ? (
+        <p className="mt-2 text-[13px] text-bad">{found.error}</p>
+      ) : !hits.length ? (
+        <p className="mt-2 text-[13px] text-ink-3">비슷한 문장을 더 찾지 못했어요.</p>
+      ) : (
+        <ul className="mt-2 space-y-2">
+          {hits.map((h) => {
+            hitsByKey.set(keyOf(h), h);
+            return <SentenceCard key={keyOf(h)} hit={h} material={byId.get(h.materialId)} placedOf={placedOf} onPut={onPut} drag={drag} byId={byId} list={list} hitsByKey={hitsByKey} nested />;
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

@@ -36,3 +36,9 @@ def test_modes_and_fallback(monkeypatch):
     for mode in ("emb", "hybrid"):
         result = mining.match_questions(["사과"], docs, mode)
         assert result["fallback"] and result["results"] == tf["results"]
+
+
+def test_top_count():
+    docs = [{"id": "a", "title": "기후", "text": "기후가 바뀐다. 바다가 높아진다. 비가 많이 온다. 눈이 적게 온다."}]
+    assert len(match(MatchIn(questions=["기후"], docs=docs))["results"][0]["top"]) == 3
+    assert len(match(MatchIn(questions=["기후"], docs=docs, top=4))["results"][0]["top"]) == 4

@@ -16,6 +16,8 @@ import { prefetchGroup } from "./hooks";
 import { ScaffoldGuide } from "./ScaffoldGuide";
 import { StageSpace } from "./Space";
 import { AnalyzeStage } from "./stages/AnalyzeStage";
+import { Analyze2Stage } from "./stages/Analyze2Stage";
+import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { CollectStage } from "./stages/CollectStage";
 import { OrganizeStage } from "./stages/OrganizeStage";
 import { PlanStage } from "./stages/PlanStage";
@@ -137,8 +139,8 @@ export function StageShell({
                         >
                           {i + 1}
                         </span>
-                        <span className="relative hidden lg:inline">{s.label}</span>
-                        <span className="relative lg:hidden">{s.short}</span>
+                        <span className="relative hidden lg:inline">{s.label}{v2(s.key)}</span>
+                        <span className="relative lg:hidden">{s.short}{v2(s.key)}</span>
                         {!open ? <Lock size={13} className="relative" /> : null}
                       </button>
                     </li>
@@ -161,12 +163,13 @@ export function StageShell({
             <p className="sr-only">
               {current?.label}. {current?.desc}
             </p>
-            <ScaffoldGuide stage={stage} />
+            {/* 2.0은 자기 미션 줄(쓸 근거 문장 수)을 쓴다 */}
+            {stage === "analyze" && SCAFFOLD_CONFIG.analyzeV2 ? null : <ScaffoldGuide stage={stage} />}
             {/* 개별 단계는 개인 공간(개인 방)에서 연다 */}
             <div data-guide={stage === "plan" ? undefined : stage}><StageSpace stage={stage}>
               {stage === "plan" && <PlanStage />}
               {stage === "collect" && <CollectStage />}
-              {stage === "analyze" && <AnalyzeStage />}
+              {stage === "analyze" && (SCAFFOLD_CONFIG.analyzeV2 ? <Analyze2Stage /> : <AnalyzeStage />)}
               {stage === "organize" && <OrganizeStage />}
               {stage === "write" && <WriteStage />}
               {stage === "reflect" && <ReflectStage />}
@@ -179,6 +182,9 @@ export function StageShell({
 }
 
 export { Badge as HeaderBadge };
+
+/** 분석 2.0을 켠 동안 ③ 탭 이름 뒤에 「2.0」 */
+const v2 = (k: StageKey) => (k === "analyze" && SCAFFOLD_CONFIG.analyzeV2 ? " 2.0" : "");
 
 /** 내용이 크롬 아래로 들어갔을 때만 재질을 켠다 */
 function useScrolled() {
