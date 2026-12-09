@@ -14,7 +14,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from mining import METHODS, Doc, MiningOptions, match_questions, evidence_candidates, get_kiwi_sentences
+from mining import METHODS, Doc, MiningOptions, match_questions, evidence_candidates, get_kiwi_sentences, thought_map
 from preprocess import DEFAULT_STOPWORDS, POS_PRESETS, PreprocessOptions, tokenize
 
 app = FastAPI(title="integrative-writing-lab analysis")
@@ -68,6 +68,12 @@ class MatchIn(BaseModel):
     mode: Literal["tfidf", "emb", "hybrid"] = "tfidf"
     questions: list[str] = Field(max_length=100)
     docs: list[DocIn] = Field(max_length=200)
+
+
+class ThoughtMapIn(BaseModel):
+    questions: list[str] = Field(max_length=100)
+    docs: list[DocIn] = Field(max_length=200)
+    k: int | None = Field(default=None, ge=1, le=12)
 
 
 class EvidenceRefIn(BaseModel):
@@ -139,6 +145,11 @@ def analyze(body: AnalyzeIn):
 @app.post("/match", dependencies=[Depends(check_secret)])
 def match(body: MatchIn):
     return match_questions(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs], body.mode)
+
+
+@app.post("/thought-map", dependencies=[Depends(check_secret)])
+def map_thoughts(body: ThoughtMapIn):
+    return thought_map(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs], body.k)
 
 
 @app.post("/evidence", dependencies=[Depends(check_secret)])

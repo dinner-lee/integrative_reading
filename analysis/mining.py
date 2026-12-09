@@ -446,3 +446,65 @@ def evidence_candidates(clusters: list[dict]) -> dict:
         resolved = [{"materialId": doc_id, "sentenceNo": number, "sentence": sentence} for doc_id, number, sentence in sentences if (doc_id, number) in refs]
         results.append({"id": cluster["id"], "sentences": hits, "resolved": resolved})
     return {"clusters": results}
+
+
+def thought_map(questions: list[str], docs: list[Doc], k: int | None = None) -> dict:
+    """질문에 가까운 문장을 모아 의미와 낱말로 연결한다."""
+    from preprocess import DEFAULT_STOPWORDS
+
+    sentences = [(d, number, s.strip()) for d in docs
+                 for number, s in enumerate(get_kiwi_sentences(d.text), 1)
+                 if 15 <= len(s.strip()) <= 220]
+    nodes = [{"id": f"q{i}", "type": "q", "text": q} for i, q in enumerate(questions)]
+    if not questions or not sentences:
+        return {"nodes": nodes, "links": [], "clusters": [], "fallback": False}
+    texts = questions + [s for _, _, s in sentences]
+    content = [tokenize(t, PreprocessOptions(pos="content"))["tokens"] for t in texts]
+    fallback = False
+    try:
+        vectors = np.asarray(get_embedding_model().encode(texts))
+        sim = cosine_similarity(vectors)
+    except Exception:
+        fallback = True
+        if any(content):
+            vectors = TfidfVectorizer(analyzer=_identity).fit_transform(content)
+            sim = cosine_similarity(vectors)
+        else:
+            vectors = np.zeros((len(texts), 1))
+            sim = np.zeros((len(texts), len(texts)))
+    nq = len(questions)
+    selected = sorted({int(j) for row in sim[:nq, nq:] for j in np.argsort(-row, kind="stable")[:8]})
+    n = len(selected)
+    # KMeans also accepts sparse TF-IDF vectors; identical vectors can yield fewer labels.
+    count = min(n, max(1, k if k is not None else min(6, max(2, n // 6))))
+    selected_vectors = vectors[[nq + j for j in selected]] if any(content) or not fallback else np.zeros((n, 1))
+    labels = KMeans(n_clusters=count, n_init=10, random_state=0).fit_predict(selected_vectors) if n > 1 else np.zeros(n, dtype=int)
+    opts = PreprocessOptions(pos="nouns", min_length=2, stopwords=list(DEFAULT_STOPWORDS) + ["최근", "당해", "경우", "관련", "때문"])
+    nouns = [tokenize(sentences[j][2], opts)["tokens"] for j in selected]
+    clusters = []
+    for c in sorted(set(int(x) for x in labels)):
+        inside = [w for ts, label in zip(nouns, labels) if label == c for w in ts]
+        outside = [w for ts, label in zip(nouns, labels) if label != c for w in ts]
+        if inside:
+            v = TfidfVectorizer(analyzer=_identity)
+            weights = v.fit_transform([inside, outside]).toarray()[0]
+            names = [str(v.get_feature_names_out()[i]) for i in np.argsort(-weights, kind="stable")[:3] if weights[i] > 0]
+        else:
+            names = []
+        clusters.append({"id": c, "name": " · ".join(names) or "이름 없는 묶음"})
+    for j, label in zip(selected, labels):
+        doc, number, sentence = sentences[j]
+        nodes.append({"id": f"s{j}", "type": "s", "text": sentence, "materialId": doc.id, "title": doc.title, "sentenceNumber": number, "cluster": int(label)})
+    links = []
+    for i in range(nq):
+        for j in sorted(selected, key=lambda j: -sim[i, nq + j])[:4]:
+            words = list(dict.fromkeys(w for w in content[i] if w in set(content[nq + j])))[:5]
+            links.append({"source": f"q{i}", "target": f"s{j}", "w": _round(sim[i, nq + j], 3), "words": words})
+    pairs = set()
+    for a in selected:
+        for b in sorted((j for j in selected if j != a), key=lambda j: -sim[nq + a, nq + j])[:2]:
+            pair = tuple(sorted((a, b)))
+            if pair not in pairs:
+                pairs.add(pair)
+                links.append({"source": f"s{pair[0]}", "target": f"s{pair[1]}", "w": _round(sim[nq + a, nq + b], 3), "words": []})
+    return {"nodes": nodes, "links": links, "clusters": clusters, "fallback": fallback}

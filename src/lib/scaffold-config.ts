@@ -7,6 +7,7 @@ export const SCAFFOLD_CONFIG = {
   evidenceScaffold: true,
   writeCheck: true,
   facetMap: true,
+  thoughtMap: true,
   qftPanel: true,
   dropPulse: true,
   exampleGuide: true,
