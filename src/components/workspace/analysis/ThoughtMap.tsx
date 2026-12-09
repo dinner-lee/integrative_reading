@@ -1,7 +1,7 @@
 "use client";
 
 import { useStorage } from "@liveblocks/react/suspense";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { userKey, useRoomCtx } from "../context";
@@ -11,7 +11,7 @@ import type { Material } from "../types";
 type Node = { id: string; type: "q" | "s"; text: string; title?: string; cluster?: number };
 type Link = { source: string; target: string; w: number; words: string[] };
 type MapData = { nodes: Node[]; links: Link[]; clusters: { id: number; name: string }[]; fallback: boolean };
-const colors = ["#4185c5", "#8e68bb", "#51a476", "#d5778c", "#b3963c", "#4a9da5"];
+const colors = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc949", "#af7aa1", "#ff9da7", "#9c755f", "#bab0ac"];
 
 function layout(data: MapData) {
   const points = data.nodes.map((node, i) => ({ id: node.id, x: 300 + 170 * Math.cos(i * 2.4), y: 220 + 150 * Math.sin(i * 2.4), vx: 0, vy: 0 }));
@@ -27,10 +27,6 @@ function layout(data: MapData) {
     }
     for (const p of points) { p.vx = (p.vx + (300 - p.x) * 0.002) * 0.8; p.vy = (p.vy + (220 - p.y) * 0.002) * 0.8; p.x += p.vx; p.y += p.vy; }
   }
-  const minX = Math.min(...points.map((p) => p.x)), maxX = Math.max(...points.map((p) => p.x));
-  const minY = Math.min(...points.map((p) => p.y)), maxY = Math.max(...points.map((p) => p.y));
-  const scale = Math.min(440 / (maxX - minX || 1), 300 / (maxY - minY || 1), 1);
-  for (const p of points) { p.x = 300 + (p.x - (minX + maxX) / 2) * scale; p.y = 220 + (p.y - (minY + maxY) / 2) * scale; }
   return byId;
 }
 
@@ -46,8 +42,6 @@ export function ThoughtMap({ materials }: { materials: Material[] }) {
   const request = JSON.stringify({ questions, materialIds: eligible.map((m) => m.id), personal: ctx.space.kind === "personal" });
   const [state, setState] = useState<{ key: string; data?: MapData; error?: string }>({ key: "" });
   const [selected, setSelected] = useState<string | null>(null);
-  const [view, setView] = useState({ x: 0, y: 0, scale: 1 });
-  const drag = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
     if (!source.ready || !questions.length || eligible.length < 2 || !ctx.canEdit) return;
     const controller = new AbortController();
@@ -66,20 +60,44 @@ export function ThoughtMap({ materials }: { materials: Material[] }) {
   if (state.key !== request) return <p>생각 지도를 만드는 중…</p>;
   if (state.error || !data) return <p>{state.error}</p>;
   const node = data.nodes.find((n) => n.id === selected);
-  const linked = node?.type === "q" ? data.links.filter((l) => l.source === node.id) : [];
+  const linked = node ? data.links.filter((l) => l.source === node.id || l.target === node.id) : [];
+  const connected = new Set(linked.flatMap((l) => [l.source, l.target]));
+  const labels: { x: number; y: number; width: number }[] = [];
+  const labelPositions = new Map<string, number>();
+  for (const n of data.nodes.filter((item) => item.type === "q")) {
+    const p = points.get(n.id)!;
+    const label = { x: p.x + 20, y: p.y + 4, width: n.text.length * 13 };
+    while (labels.some((other) => label.x < other.x + other.width && label.x + label.width > other.x && Math.abs(label.y - other.y) < 16)) label.y += 16;
+    labels.push(label);
+    labelPositions.set(n.id, label.y);
+  }
+  const bounds = data.nodes.length ? {
+    minX: Math.min(...data.nodes.map((n) => points.get(n.id)!.x - (n.type === "q" ? 14 : 6))) - 40,
+    minY: Math.min(...data.nodes.map((n) => points.get(n.id)!.y - (n.type === "q" ? 14 : 6))) - 40,
+    maxX: Math.max(...data.nodes.map((n) => points.get(n.id)!.x + (n.type === "q" ? 14 : 6)), ...labels.map((l) => l.x + l.width)) + 40,
+    maxY: Math.max(...data.nodes.map((n) => points.get(n.id)!.y + (n.type === "q" ? 14 : 6)), ...labels.map((l) => l.y + 4)) + 40,
+  } : { minX: 0, minY: 0, maxX: 600, maxY: 440 };
   return <div className="flex h-full min-h-[320px] flex-col gap-2 text-sm">
     <p>질문과 가까운 문장을 이어요. 연결이 답이나 근거로 적절한지는 직접 확인해요. {data.fallback && "뜻 임베딩을 사용할 수 없어 낱말 유사도로 표시해요."}</p>
-    <div className="flex min-h-0 flex-1 flex-wrap gap-2">
-      <div className="relative min-h-[300px] min-w-[250px] flex-[2] overflow-hidden rounded border border-line">
-        <div className="pointer-events-none absolute left-2 top-2 z-10 rounded bg-white/90 p-2 text-xs">{data.clusters.map((c) => <div key={c.id}><span style={{ color: colors[c.id % colors.length] }}>●</span> {c.name}</div>)}</div>
-        <svg viewBox="0 0 600 440" className="h-full min-h-[300px] w-full touch-none" aria-label="생각 지도" onWheel={(e) => { e.preventDefault(); setView((v) => ({ ...v, scale: Math.max(0.5, Math.min(3, v.scale * (e.deltaY < 0 ? 1.1 : 0.9))) })); }} onPointerDown={(e) => { if (e.target !== e.currentTarget) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY }; }} onPointerMove={(e) => { if (!drag.current) return; const rect = e.currentTarget.getBoundingClientRect(); const dx = (e.clientX - drag.current.x) * 600 / rect.width, dy = (e.clientY - drag.current.y) * 440 / rect.height; drag.current = { x: e.clientX, y: e.clientY }; setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy })); }} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-          <g transform={`translate(${view.x} ${view.y}) translate(300 220) scale(${view.scale}) translate(-300 -220)`}>
-            {data.links.map((l, i) => { const a = points.get(l.source)!, b = points.get(l.target)!; return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#b7c0c9" strokeWidth="1" />; })}
-            {data.nodes.map((n) => { const p = points.get(n.id)!; return <g key={n.id} role="button" tabIndex={0} aria-label={n.type === "q" ? `질문: ${n.text}` : `자료 문장: ${n.text}`} onClick={() => { setSelected(n.id); track("map.node_click", { kind: n.type === "q" ? "question" : "sentence" }, { stage: "analyze" }); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelected(n.id); track("map.node_click", { kind: n.type === "q" ? "question" : "sentence" }, { stage: "analyze" }); } }} className="cursor-pointer"><circle cx={p.x} cy={p.y} r={n.type === "q" ? 10 : 5} fill={n.type === "q" ? "#e68135" : colors[(n.cluster ?? 0) % colors.length]} stroke={selected === n.id ? "#222" : "white"} strokeWidth="2" />{n.type === "q" && <text x={p.x + 12} y={p.y - 8} fontSize="11" fill="#333">{n.text.length > 24 ? `${n.text.slice(0, 24)}…` : n.text}</text>}</g>; })}
-          </g>
+    <div className="flex min-h-0 flex-1 overflow-x-auto rounded-[12px]" style={{ background: "#1e1e24" }}>
+      <div className="relative min-h-[300px] min-w-[250px] flex-1 overflow-hidden">
+        <div className="absolute left-2 top-2 z-10 max-h-[45%] max-w-[min(280px,80%)] overflow-auto rounded-[12px] bg-[#292933]/90 p-2 text-xs text-white">
+          {data.clusters.map((c) => <div key={c.id} className="flex items-start gap-1 break-words"><span style={{ color: colors[((c.id % colors.length) + colors.length) % colors.length] }}>●</span><span>묶음 {c.id + 1}: {c.name}</span></div>)}
+        </div>
+        <svg viewBox={`${bounds.minX} ${bounds.minY} ${bounds.maxX - bounds.minX} ${bounds.maxY - bounds.minY}`} className="h-full min-h-[300px] w-full" aria-label="생각 지도">
+          {data.links.map((l, i) => {
+            const a = points.get(l.source), b = points.get(l.target);
+            if (!a || !b) return null;
+            const questionLink = data.nodes.some((n) => n.type === "q" && (n.id === l.source || n.id === l.target));
+            const active = !node || l.source === node.id || l.target === node.id;
+            return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={questionLink ? "#f2ca62" : "#aeb2bc"} strokeWidth={questionLink ? 1 + Math.max(0, Math.min(1, l.w)) * 3 : 0.8} opacity={active ? (questionLink ? 0.85 : 0.4) : 0.07} />;
+          })}
+          {data.nodes.map((n) => { const p = points.get(n.id)!; return <g key={n.id} role="button" tabIndex={0} aria-label={n.type === "q" ? `질문: ${n.text}` : `자료 문장: ${n.text}`} opacity={!node || connected.has(n.id) || node.id === n.id ? 1 : 0.2} onClick={() => { setSelected(n.id); track("map.node_click", { kind: n.type === "q" ? "question" : "sentence" }, { stage: "analyze" }); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelected(n.id); track("map.node_click", { kind: n.type === "q" ? "question" : "sentence" }, { stage: "analyze" }); } }} className="cursor-pointer"><circle cx={p.x} cy={p.y} r={n.type === "q" ? 14 : 6} fill={n.type === "q" ? "#ffa15c" : colors[(((n.cluster ?? 0) % colors.length) + colors.length) % colors.length]} stroke={selected === n.id ? "white" : "none"} strokeWidth="2" />{n.type === "q" && <text x={p.x + 20} y={labelPositions.get(n.id)} fontSize="13" fontWeight="bold" fill="white">{n.text}</text>}</g>; })}
         </svg>
       </div>
-      <aside className="min-w-[180px] flex-1 overflow-auto rounded border border-line p-3">{!node ? "점을 눌러 내용을 확인해요." : node.type === "s" ? <><p className="font-semibold">자료 문장</p><p className="my-2">{node.text}</p><p>자료: {node.title}</p><p>묶음: {data.clusters.find((c) => c.id === node.cluster)?.name}</p></> : <><p className="font-semibold">{node.text}</p>{linked.map((l) => { const target = data.nodes.find((n) => n.id === l.target)!; return <div key={l.target} className="mt-3 border-t border-line pt-2"><p>{target.text}</p><p className="text-ink-3">{target.title} · 뜻 가까움 {Math.round(l.w * 100)}%</p><p>{l.words.length ? l.words.map((w) => <span key={w} className="mr-1 inline-block rounded bg-slate-100 px-2">{w}</span>) : "겹친 낱말 없음 → 뜻이 비슷해서 이어짐"}</p></div>; })}</>}</aside>
+      <aside className="w-[320px] shrink-0 overflow-auto bg-[#292933] p-3 text-white" aria-label="선택한 점의 내용">
+        {!node ? "점을 눌러 보세요" : <><p className="font-semibold">{node.type === "q" ? "❓ " : "자료 문장 · "}{node.text}</p>{node.type === "s" && <p className="mt-2 text-xs text-gray-300">자료: {node.title}</p>}{linked.map((l, i) => { const other = data.nodes.find((n) => n.id === (l.source === node.id ? l.target : l.source)); if (!other) return null; return <div key={`${other.id}-${i}`} className="mt-3 rounded-[12px] border-l-4 border-orange-400 bg-[#343440] p-2"><p>{other.text}</p><p className="mt-1 text-xs text-gray-300">{other.title ? `자료: ${other.title} · ` : ""}뜻 가까움 {Math.round(l.w * 100)}%</p><div className="mt-1 flex flex-wrap gap-1">{l.words.length ? l.words.map((w, j) => <span key={`${w}-${j}`} className="rounded-full bg-[#454552] px-2 py-0.5 text-xs">겹친 낱말: {w}</span>) : <span className="rounded-full bg-violet-700/70 px-2 py-0.5 text-xs">겹친 낱말 없음 → 뜻이 비슷해서 이어짐</span>}</div></div>; })}</>}
+      </aside>
     </div>
   </div>;
 }
