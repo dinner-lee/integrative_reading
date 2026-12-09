@@ -35,6 +35,12 @@ const ALL = STAGES.map((s) => s.key);
  */
 export function ExampleWorkspace({ initialStage }: { initialStage: StageKey }) {
   const [example, setExample] = useState(0);
+  // 세트를 바꾸면 단계 화면을 새로 띄워(자료·바구니를 그 세트로 다시 읽음) 보던 단계는 이어 간다
+  const [stage, setStage] = useState(initialStage);
+  const pick = (i: number) => {
+    try { setStage((localStorage.getItem(`stage:example-${example}`) as StageKey | null) ?? stage); } catch { /* 저장소가 막히면 처음 단계 */ }
+    setExample(i);
+  };
   const [tutorial, setTutorial] = useState(false);
   return (
     <>
@@ -45,8 +51,9 @@ export function ExampleWorkspace({ initialStage }: { initialStage: StageKey }) {
       <ExampleProvider index={example}>
         {tutorial && SCAFFOLD_CONFIG.stepGuide ? <StepGuide /> : null}
         <StageShell
+          key={example}
           openStages={ALL}
-          initialStage={initialStage}
+          initialStage={stage}
           title="예시 보기"
           settings={null}
           right={
@@ -57,7 +64,7 @@ export function ExampleWorkspace({ initialStage }: { initialStage: StageKey }) {
           top={
             <div className="mb-4 flex flex-wrap items-center gap-2" aria-label="예시 주제">
               {EXAMPLES.map((e, i) => (
-                <button type="button" key={e.title} aria-pressed={example === i} onClick={() => { setExample(i); track("example.step", { example: i + 1 }); }} className={`pressable cursor-pointer rounded-full border border-line px-3 py-1.5 text-sm ${example === i ? "bg-accent-soft font-bold" : ""}`}>
+                <button type="button" key={e.title} aria-pressed={example === i} onClick={() => { pick(i); track("example.step", { example: i + 1 }); }} className={`pressable cursor-pointer rounded-full border border-line px-3 py-1.5 text-sm ${example === i ? "bg-accent-soft font-bold" : ""}`}>
                   {e.title}
                 </button>
               ))}
