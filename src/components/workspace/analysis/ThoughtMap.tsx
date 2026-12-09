@@ -74,7 +74,14 @@ function Graph({ data, selected, select }: { data: MapData; selected: string | n
       if (autoFit.current && m.points.length) {
         // 라벨(줄 폭 300)과 점 크기까지 넣은 테두리가 창에 들어오도록 배율과 가운데를 맞춘다.
         let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-        for (const p of m.points) { x0 = Math.min(x0, p.x - 150); x1 = Math.max(x1, p.x + 150); y0 = Math.min(y0, p.y - 30); y1 = Math.max(y1, p.y + 120); }
+        const ns = Math.sqrt(1 / v.scale);
+        for (const p of m.points) {
+          // 라벨 높이(줄 폭 300px 기준 줄 수 × 1.2em)까지 넣어 맨 아래 라벨이 잘리지 않게 한다.
+          const r = clamp(Math.sqrt(p.degree + 1) * 3, 8, 30), font = 14 + r / 4;
+          const lines = Math.max(1, Math.ceil((p.text.length * font * 0.95) / 300) + 1);
+          x0 = Math.min(x0, p.x - 150 * ns); x1 = Math.max(x1, p.x + 150 * ns);
+          y0 = Math.min(y0, p.y - (r + 10) * ns); y1 = Math.max(y1, p.y + (r + 5 + 15 + lines * font * 1.2) * ns);
+        }
         const { width, height } = sizeRef.current;
         const fit = clamp(Math.min(width / (x1 - x0), height / (y1 - y0)) * 0.95, 1 / 128, 1);
         v.scale = v.target = fit; v.x = -((x0 + x1) / 2) * fit; v.y = -((y0 + y1) / 2) * fit;
