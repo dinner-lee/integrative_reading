@@ -21,7 +21,7 @@ type Settings = { method: "tfidf" | "lda" | "deep"; ratio: number; min: number; 
 type Saved = { settings: Settings; prev: Settings | null; defaults: Settings };
 type Status = "map" | "rank" | "below" | "excluded" | "folded" | "noise";
 type Row = { text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number; status: Status; rank: number | null; into: string | null; topic?: number | null; words?: number };
-type Side = { nodes: { text: string }[]; table: Row[]; top: number; phraseStages?: { all: number; twoPlus: number; kept: number; afterNoise: number; afterFold: number; onMap: number; longAll: number; longTwoPlus: number; longAfterFold: number; longOnMap: number }; threshold: number; docs: number; method: string; methodUsed?: string; notice?: string | null; topics?: { id: number; name: string; size: number; words: { text: string }[]; sentences: { sentence: string }[] }[]; backgroundDocs: number };
+type Side = { nodes: { text: string }[]; table: Row[]; top: number; phraseStages?: { all: number; twoPlus: number; kept: number; afterNoise: number; afterFold: number; onMap: number; longAll: number; longTwoPlus: number; longAfterFold: number; longOnMap: number }; threshold: number; docs: number; method: string; methodUsed?: string; notice?: string | null; sentences?: number; ldaBlocked?: string | null; topics?: { id: number; name: string; size: number; words: { text: string }[]; sentences: { sentence: string }[] }[]; backgroundDocs: number };
 type Preview = { before: Side; after: Side };
 type Tool = "table" | "map" | "excluded";
 type Col = "rank" | "text" | "count" | "distinctiveness" | "influence" | "status";
@@ -170,13 +170,23 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
     const timer = setTimeout(() => {
       const { settings, materialIds, personal, questions } = JSON.parse(request);
       api<Preview>("/api/mining-settings/preview", { method: "POST", json: { settings, materialIds, personal, questions }, signal: controller.signal })
-        .then((data) => setView({ key: request, data }))
+        .then((data) => {
+          setView({ key: request, data });
+          // 이미 LDA 로 돼 있는데 자료가 기준보다 적으면: TF-IDF 로 돌리고 알린다(조용히 바꾸지 않는다. 「적용」을 눌러야 저장)
+          if (data.after.ldaBlocked && settings.method === "lda") {
+            setDraft((d) => (d.method === "lda" ? { ...d, method: "tfidf" } : d));
+            toast({ message: `${data.after.ldaBlocked}. TF-IDF 계열로 바꿨어요(「적용」을 눌러야 저장돼요).`, duration: 8000 });
+          }
+        })
         .catch((e) => { if (!controller.signal.aborted) setView({ key: request, error: errorText(e, "미리보기를 만들지 못했어요. 분석 서버를 확인해 주세요.") }); });
     }, 200);
     return () => { clearTimeout(timer); controller.abort(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- toast 는 알림을 띄우는 데만 쓴다(바뀌어도 다시 받지 않는다)
   }, [request]);
 
   const preview = view.data;
+  // LDA 는 자료가 기준보다 적으면 못 고른다(기준·안내 글은 분석 서버가 정해서 준다). 이미 LDA 로 돼 있으면 TF-IDF 로 돌리고 알린다(적용을 눌러야 저장).
+  const ldaBlocked = preview?.after.ldaBlocked ?? null;
   const need = Math.max(draft.min, Math.ceil(ids.length * draft.ratio - 1e-9));
   const table = useMemo(() => {
     const rows = preview?.after.table ?? [];
@@ -401,14 +411,15 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
       {/* 위 도구 띠 */}
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel py-2.5 pl-4 pr-2">
         <h2 className="text-[15px] font-bold">텍스트 마이닝 설정</h2>
-        <label className={check} title="낱말을 뽑는 방식. LDA·딥러닝은 아직 낱말 지도에 연결되지 않았어요.">
+        <label className={check} title={ldaBlocked ? `${ldaBlocked}. 자료를 더 모으면 고를 수 있어요.` : "낱말을 뽑는 방식. LDA 는 시험판이에요(돌릴 때마다 주제가 조금씩 달라질 수 있어요)."}>
           방식
           <select value={draft.method} disabled={!editable} onChange={(e) => set({ method: e.target.value as Settings["method"] })} aria-label="낱말 뽑는 방식" className="select-pill h-8 cursor-pointer rounded-full bg-paper-2 pl-3 text-[12.5px] font-medium">
             <option value="tfidf">TF-IDF 계열 — 자주 나오고 다른 글엔 드문 말</option>
-            <option value="lda">LDA — 숨은 주제별로 고루 (시험판)</option>
+            <option value="lda" disabled={!!ldaBlocked}>LDA — 숨은 주제별로 고루 (시험판){ldaBlocked ? ` · 문장 ${preview?.after.sentences ?? 0}개라 아직 못 골라요` : ""}</option>
             <option value="deep">딥러닝 — 뜻이 가까운 말</option>
           </select>
         </label>
+        {ldaBlocked ? <span data-testid="ms-lda-blocked" role="note" title={`${ldaBlocked}. 자료를 더 모으면 고를 수 있어요.`} className="cursor-not-allowed rounded-full bg-paper-3 px-2.5 py-1 text-[12px] text-ink-3">🔒 {ldaBlocked}</span> : null}
         {draft.method === "lda" ? (
           <label className={check} title="주제를 몇 개로 나눌지. 자동이면 자료 양에 맞춰 3~6개.">
             주제 수
@@ -453,7 +464,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
       <Collapse open={how} className="shrink-0">
         <p className="border-b border-line bg-paper-2 px-4 py-2.5 text-[12.5px] leading-relaxed text-ink-2" data-testid="ms-method">
           <b>지금:</b> {preview?.after.method ?? "띄어쓰기 묶음 빈도 + 배경 문서 빈도"}.
-          <br />세 방식 모두 후보는 같아요: 글을 형태소로 쪼개기 전에 띄어쓰기 단위로 1~3묶음을 세고(「생성 모델」=「생성모델」, 끝의 조사는 뗌), 기준 횟수·잡음·겹치는 말 접기를 거쳐요. 방식에 따라 달라지는 것은 그 후보의 영향력과 순서예요. TF-IDF 계열의 낱말 개성은 주제가 다른 글 {preview?.after.backgroundDocs ?? 0}편과 흔한 뉴스 말 목록으로 계산해요. LDA 는 자료가 적으면(글 10편 안팎) 주제가 섞일 수 있어요.
+          <br />세 방식 모두 후보는 같아요: 글을 형태소로 쪼개기 전에 띄어쓰기 단위로 1~3묶음을 세고(「생성 모델」=「생성모델」, 끝의 조사는 뗌), 기준 횟수·잡음·겹치는 말 접기를 거쳐요. 방식에 따라 달라지는 것은 그 후보의 영향력과 순서예요. TF-IDF 계열의 낱말 개성은 주제가 다른 글 {preview?.after.backgroundDocs ?? 0}편과 흔한 뉴스 말 목록으로 계산해요. LDA 는 문장 3개씩을 한 문서로 묶어 주제를 찾고, 문장이 기준보다 적으면 고를 수 없어요. 기준을 넘어도 돌릴 때마다 주제가 달라질 수 있는 시험판이에요.
         </p>
       </Collapse>
       {!editable ? <Notice className="m-2 shrink-0">내 활동 공간에서만 바꿀 수 있어요. 지금은 보기만 돼요.</Notice> : null}

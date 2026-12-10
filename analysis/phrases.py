@@ -242,7 +242,18 @@ METHOD_TEXT = {
     "lda": "LDA 주제 모형(scikit-learn, 문장 3개씩 묶어 한 문서로) — 주제마다 대표 낱말을 고루 뽑음. 영향력 = 주제 안 비중×주제 크기, 낱말 개성 = 한 주제에 쏠린 정도 · 선은 같은 문장 동시 출현",
     "deep": "딥러닝 뜻 임베딩(KR-SBERT) — 낱말·구가 자료 전체(또는 내 질문)와 뜻이 가까운 정도로 점수(KeyBERT 방식), 비슷한 말은 덜어 냄(MMR). 영향력 = 뜻 가까움×횟수 보정 · 선은 같은 문장 동시 출현 + 뜻이 가까운 말",
 }
-LDA_MIN_SENTENCES = 30  # 이보다 문장이 적으면 주제 묶기가 불안정해 TF-IDF 계열로 대신한다
+# LDA 를 고를 수 있는 가장 적은 문장 수(이 숫자 한 곳만 고치면 서버·화면이 같이 바뀐다). 이보다 적으면 TF-IDF 계열로 대신하고 알린다.
+# 2026-12-10 측정(공개 뉴스 58건·1,058문장, 씨앗 8개씩): 문장 30~1,058 어디서도 주제 상위 낱말 10개 겹침이 0.6 에 닿지 않았다(0.18~0.40).
+# 그래서 이 값은 「잘 돈다」는 보증이 아니라 하한이다 — 주제 하나에 문서(문장 3개 묶음)가 17개쯤은 돌아가는 양 = 문서 50개 = 문장 150개.
+LDA_MIN_SENTENCES = 150
+NEWS_SENTENCES = 25  # 뉴스 전문 한 건의 문장 수(측정 자료의 가운데값) — 안내 글에서 「뉴스 약 몇 건」으로 바꿔 말할 때만 쓴다
+
+
+def lda_gate(n_sentences: int) -> str | None:
+    """LDA 를 못 쓰는 양이면 그 까닭(화면에 그대로 보여 줄 한 줄), 쓸 수 있으면 None."""
+    if n_sentences >= LDA_MIN_SENTENCES:
+        return None
+    return f"LDA 는 문장 {LDA_MIN_SENTENCES}개(뉴스 약 {math.ceil(LDA_MIN_SENTENCES / NEWS_SENTENCES)}건)부터 쓸 수 있어요 — 지금 문장 {n_sentences}개"
 
 
 def lda_scores(sents, terms: list[str], shape: dict, k: int, seed: int):
@@ -527,7 +538,7 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
         vocab = [k for k in terms if score[k][0] >= 0.5]
         res = lda_scores(sents, vocab, shape, int(cfg["topics"]), int(cfg["seed"]))
         if res is None:
-            used, notice = "tfidf", f"자료가 적어 주제 묶기가 불안정해요(문장 {len(sents)}개). TF-IDF 계열로 대신 뽑았어요."
+            used, notice = "tfidf", f"{lda_gate(len(sents)) or '주제로 묶을 낱말이 모자라요'}. TF-IDF 계열로 대신 뽑았어요."
         else:
             score.update(res[0])
             terms, topic_of, topics = res[1] + [k for k in terms if k not in res[0]], res[2], res[3]
@@ -607,7 +618,7 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
     return {"nodes": nodes, "links": links, "sentences": len(sents), "docs": len(docs), "threshold": need,
             "dropped": [{"text": shape[k], "count": df[k]} for k in dropped], "backgroundDocs": outside,
             "noise": [{"text": shape[k], "count": df[k]} for k in noise[:20]], "table": table, "top": top, "phraseStages": stages,
-            "method": METHOD_TEXT[used], "methodUsed": used, "notice": notice, "topics": topics, "settings": cfg}
+            "method": METHOD_TEXT[used], "methodUsed": used, "notice": notice, "ldaMinSentences": LDA_MIN_SENTENCES, "ldaBlocked": lda_gate(len(sents)), "topics": topics, "settings": cfg}
 
 
 def default_encoder():
