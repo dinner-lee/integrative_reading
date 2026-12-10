@@ -7,14 +7,13 @@ import { useMutation, useStorage, useUpdateMyPresence } from "../live";
 import { ArrowDown, ArrowUp, Check, Ellipsis, GripVertical, MessageCircle, Plus, Trash2, X } from "lucide-react";
 import { AnimatePresence, Reorder, motion } from "motion/react";
 import { nanoid } from "nanoid";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EvidenceCandidates } from "../analysis/EvidenceCandidates";
 import { dropRef, putRef, textHas, type EvidenceRef } from "@/lib/evidence-refs";
 import { GROUP_DRAFT_FIELD, studentDraftField } from "@/lib/rooms";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { SCAFFOLD_CONTENT } from "@/lib/scaffold-content";
 import { track, trackDebounced } from "@/lib/client/logger";
-import { useDialog } from "../../dialogs";
 import { springs } from "../../motion";
 import { MenuItem, MenuSection, PopMenu } from "../../SettingsMenu";
 import { Button, Collapse, Empty, SectionTitle, Segmented, Spinner, StepNum, Textarea, clsx, clusterColor } from "../../ui";
@@ -29,7 +28,9 @@ import { MaterialDetail } from "../MaterialDetail";
 import { PlanSummary } from "../PlanSummary";
 import { FocusDots } from "../Presence";
 import type { Material } from "../types";
+import type { SectionData } from "../../../../liveblocks.config";
 import { MissingLink } from "../Missing";
+import { UNDO_BTN, useGone } from "../useGone";
 
 const ROLES = { intro: "처음", body: "가운데", conclusion: "끝" } as const;
 type Role = keyof typeof ROLES;
@@ -104,6 +105,35 @@ export function OrganizeStage() {
     if (!ev.some((e) => e.materialId === it.materialId && e.sentenceNo === it.sentenceNumber)) s.set("evidence", [...ev, { materialId: it.materialId, sentenceNo: it.sentenceNumber }]);
     track("outline.place", { sectionId, materialId: it.materialId, sentenceNo: it.sentenceNumber, basket: it.basket, via: "basket" }, { stage: "organize" });
   }, []);
+
+  // 칸 지우기: 확인 창 없이 바로 지우고, 그 자리에 5초 동안 「↩ 되돌리기」
+  const cutSections = useGone<{ at: number; data: SectionView }>();
+  const removeSection = useMutation(({ storage }, data: SectionView) => {
+    const list = storage.get("outline");
+    const at = list.findIndex((x) => x.get("id") === data.id);
+    if (at >= 0) list.delete(at);
+    track("outline.delete_section", { sectionId: data.id, materials: data.materialIds.length, evidence: data.evidence?.length ?? 0 }, { stage: "organize" });
+  }, []);
+  const restoreSection = useMutation(({ storage }, at: number, data: SectionView) => {
+    const list = storage.get("outline");
+    if (list.some((x) => x.get("id") === data.id)) return;
+    const plain = JSON.parse(JSON.stringify(data)) as Omit<SectionData, "materialIds"> & { materialIds: string[] };
+    list.insert(new LiveObject<SectionData>({ ...plain, materialIds: new LiveList<string>(plain.materialIds) }), Math.min(at, list.length));
+    track("outline.restore_section", { sectionId: data.id, at }, { stage: "organize" });
+  }, []);
+  const onRemoveSection = (id: string) => {
+    const at = outline.findIndex((x) => x.id === id);
+    if (at < 0) return;
+    const data = outline[at] as SectionView;
+    removeSection(data);
+    cutSections.push({ at, data });
+  };
+  const goneSection = (g: (typeof cutSections.gone)[number]) => (
+    <li key={`gone-${g.data.id}`} data-sec-gone={g.data.id} className="flex flex-wrap items-baseline gap-2 rounded-xl border border-dashed border-line px-5 py-3 text-sm text-ink-3" style={{ animation: "enter-fade 0.2s ease-out" }}>
+      <span className="min-w-0 flex-1"><span className="line-through">‘{g.data.title || "이름 없는 칸"}’ 칸</span>을 지웠어요.{g.data.materialIds.length ? ` 넣어 둔 자료 ${g.data.materialIds.length}개는 왼쪽 목록에 그대로 남아요.` : ""}</span>
+      <button type="button" onClick={() => { restoreSection(g.at, g.data); cutSections.drop(g); }} className={UNDO_BTN}>↩ 되돌리기 {g.left}초</button>
+    </li>
+  );
 
   const onDrop = useCallback((id: string, sectionId: string) => {
     if (!id.startsWith(PREFIX)) return place(sectionId, id);
@@ -238,8 +268,9 @@ export function OrganizeStage() {
           </div>
           <ol className="space-y-4">
             {outline.map((s, i) => (
+              <Fragment key={s.id}>
+              {cutSections.gone.filter((g) => g.at === i).map(goneSection)}
               <SectionCard
-                key={s.id}
                 section={s}
                 index={i}
                 total={outline.length}
@@ -253,9 +284,12 @@ export function OrganizeStage() {
                 onPlace={(mid) => place(s.id, mid)}
                 onOpen={setViewing}
                 onFocus={() => updatePresence({ focus: s.id })}
+                onRemove={() => onRemoveSection(s.id)}
                 draftHas={draftHas}
               />
+              </Fragment>
             ))}
+            {cutSections.gone.filter((g) => g.at >= outline.length).map(goneSection)}
           </ol>
         </section>
       </div>
@@ -280,6 +314,7 @@ function SectionCard({
   onPlace,
   onOpen,
   onFocus,
+  onRemove,
   draftHas,
 }: {
   section: SectionView;
@@ -295,10 +330,10 @@ function SectionCard({
   onPlace: (materialId: string) => void;
   onOpen: (m: Material) => void;
   onFocus: () => void;
+  onRemove: () => void;
   draftHas: (sentence: string) => boolean;
 }) {
   const [talk, setTalk] = useState(false);
-  const { confirm } = useDialog();
 
   const update = useMutation(({ storage }, field: "title" | "point" | "role", value: string) => {
     storage.get("outline").find((x) => x.get("id") === s.id)?.set(field, value as never);
@@ -323,6 +358,25 @@ function SectionCard({
     if (section && ev?.some((e) => e.materialId === materialId)) section.set("evidence", ev.filter((e) => e.materialId !== materialId));
     track("outline.unplace", { sectionId: s.id, materialId }, { stage: "organize" });
   }, [s.id]);
+  // 자료 ✕ 빼기 되돌리기: 자료를 원래 자리에, 같이 빠진 근거 문장도 원래 자리에. 그 줄 아래 5초 동안 「↩ 되돌리기」
+  const cutMaterials = useGone<{ materialId: string; at: number; evidence: (EvidenceRef & { at: number })[] }>();
+  const replaceMaterial = useMutation(({ storage }, materialId: string, at: number, evidence: (EvidenceRef & { at: number })[]) => {
+    const section = storage.get("outline").find((x) => x.get("id") === s.id);
+    if (!section) return;
+    const ids = section.get("materialIds");
+    if (ids.indexOf(materialId) < 0) ids.insert(materialId, Math.min(at, ids.length));
+    if (evidence.length) section.set("evidence", evidence.reduce((ev, e) => putRef(ev, e, e.at), [...(section.get("evidence") ?? [])]));
+    track("outline.unplace_undo", { sectionId: s.id, materialId, at, evidence: evidence.length }, { stage: "organize" });
+  }, [s.id]);
+  const onUnplace = (materialId: string) => {
+    const at = s.materialIds.indexOf(materialId);
+    if (!canEdit || at < 0) return;
+    const evidence = (s.evidence ?? []).map((e, i) => ({ materialId: e.materialId, sentenceNo: e.sentenceNo, at: i })).filter((e) => e.materialId === materialId);
+    unplace(materialId);
+    cutMaterials.push({ materialId, at, evidence });
+  };
+  // 다른 길(다시 끌어다 놓기 등)로 이미 돌아온 자료는 되돌리기 줄을 치운다
+  const goneMaterials = cutMaterials.gone.filter((g) => !s.materialIds.includes(g.materialId));
 
   // 담은 근거 문장 하나만 빼기 / 되돌리기 (자료는 칸에 그대로). 지우면 그 줄에 5초 동안 「↩ 되돌리기」
   const [gone, setGone] = useState<(EvidenceRef & { at: number; sentence: string; left: number; note: string })[]>([]);
@@ -376,24 +430,6 @@ function SectionCard({
     list.move(from, to);
     track("outline.reorder", { sectionId: s.id, from, to }, { stage: "organize" });
   }, [s.id]);
-
-  const remove = useMutation(({ storage }) => {
-    const list = storage.get("outline");
-    const idx = list.findIndex((x) => x.get("id") === s.id);
-    if (idx >= 0) list.delete(idx);
-    track("outline.delete_section", { sectionId: s.id }, { stage: "organize" });
-  }, [s.id]);
-
-  async function onRemove() {
-    if (s.materialIds.length === 0) return remove();
-    const ok = await confirm({
-      title: `‘${s.title}’ 칸을 지울까요?`,
-      body: `이 칸에 넣어 둔 자료 ${s.materialIds.length}개는 왼쪽 목록에 그대로 남아요.`,
-      confirmLabel: "지우기",
-      danger: true,
-    });
-    if (ok) remove();
-  }
 
   // 칸 안 자료 순서: 끄는 동안은 로컬 순서, 놓으면 한 번만 저장
   const [localOrder, setLocalOrder] = useState<string[] | null>(null);
@@ -458,7 +494,7 @@ function SectionCard({
                 ))}
               </MenuSection>
               <MenuSection>
-                <MenuItem onClick={onRemove} className="text-bad hover:bg-bad-soft">
+                <MenuItem onClick={onRemove} className="text-bad hover:bg-bad-soft" title="5초 안에 되돌릴 수 있어요">
                   <Trash2 size={15} /> 칸 지우기
                 </MenuItem>
               </MenuSection>
@@ -509,7 +545,7 @@ function SectionCard({
                       {m?.title ?? "지워진 자료"}
                     </button>
                     {canEdit ? (
-                      <button onClick={() => unplace(id)} onPointerDown={(e) => e.stopPropagation()} className="pressable rounded-full p-1 text-ink-3 opacity-0 hover:bg-paper-3 hover:text-bad focus:opacity-100 group-hover:opacity-100" aria-label="칸에서 빼기">
+                      <button onClick={() => onUnplace(id)} onPointerDown={(e) => e.stopPropagation()} className="pressable rounded-full p-1 text-ink-3 opacity-0 hover:bg-paper-3 hover:text-bad focus:opacity-100 group-hover:opacity-100" aria-label="칸에서 빼기">
                         <X size={14} />
                       </button>
                     ) : null}
@@ -523,6 +559,12 @@ function SectionCard({
             </motion.p>
           )}
         </AnimatePresence>
+        {goneMaterials.map((g) => (
+          <p key={g.materialId} data-mat-gone={g.materialId} className="mt-2 flex items-baseline gap-2 px-3 text-xs text-ink-3" style={{ animation: "enter-fade 0.2s ease-out" }}>
+            <span className="min-w-0 flex-1"><span className="line-through">{byId.get(g.materialId)?.title ?? "자료"}</span>{g.evidence.length ? <span className="ml-2">담은 근거 {g.evidence.length}개도 같이 빠졌어요</span> : null}</span>
+            <button type="button" onClick={() => { replaceMaterial(g.materialId, g.at, g.evidence); cutMaterials.drop(g); }} className={UNDO_BTN}>↩ 되돌리기 {g.left}초</button>
+          </p>
+        ))}
         {canEdit && candidates.length ? (
           <label className="mt-2 inline-flex items-center">
             <select value="" onChange={(e) => e.target.value && onPlace(e.target.value)} className="pressable h-8 cursor-pointer appearance-none rounded-full bg-paper-2 pl-3 pr-3 text-[13px] font-medium text-ink-2 hover:bg-paper-3" aria-label="이 칸에 자료 넣기">
