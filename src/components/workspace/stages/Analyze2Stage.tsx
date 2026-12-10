@@ -53,7 +53,7 @@ export function parse(v: string | undefined): Item | null {
 }
 
 /** 계획하기에서 1~3위로 고른 질문, 없으면 계획 칸에 쓴 질문 */
-function useMyQuestions() {
+export function useMyQuestions() {
   const ctx = useRoomCtx();
   const source = useSource("plan");
   const questions = useMemo(() => {

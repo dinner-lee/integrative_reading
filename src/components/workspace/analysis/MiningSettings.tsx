@@ -9,6 +9,7 @@ import { useToast } from "../../toast";
 import { Button, Collapse, Modal, Notice, Spinner, clsx } from "../../ui";
 import { useRoomCtx } from "../context";
 import { useScopedMaterials } from "../Space";
+import { useMyQuestions } from "../stages/Analyze2Stage";
 import { Canvas, LAYOUT_GAP as G, ToolPalette, WindowFrame, extentOf, useLayout, type Layout, type Win } from "./Workspace";
 
 /*
@@ -16,11 +17,11 @@ import { Canvas, LAYOUT_GAP as G, ToolPalette, WindowFrame, extentOf, useLayout,
  * 창: 낱말 표(한 줄 = 낱말 하나, 열 머리로 정렬, 열 머리에서 바로 기준·계수 조정) · 낱말 지도 미리보기(점 그림) · 뺀 낱말.
  * 값을 바꾸면 곧바로 표가 다시 정렬되고 흐려진다(저장 전 미리보기). 「적용」을 눌러야 모둠에 저장된다.
  */
-type Settings = { method: "tfidf"; ratio: number; min: number; a: number; b: number; exclude: string[]; merge: boolean; noise: boolean; top: number; phraseShare: number; phraseBoost: number };
+type Settings = { method: "tfidf" | "lda" | "deep"; ratio: number; min: number; a: number; b: number; exclude: string[]; merge: boolean; noise: boolean; top: number; phraseShare: number; phraseBoost: number; topics: number; seed: number; byQuestion: boolean };
 type Saved = { settings: Settings; prev: Settings | null; defaults: Settings };
 type Status = "map" | "rank" | "below" | "excluded" | "folded" | "noise";
-type Row = { text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number; status: Status; rank: number | null; into: string | null };
-type Side = { nodes: { text: string }[]; table: Row[]; top: number; phraseStages?: { all: number; twoPlus: number; kept: number; afterNoise: number; afterFold: number; onMap: number }; threshold: number; docs: number; method: string; backgroundDocs: number };
+type Row = { text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number; status: Status; rank: number | null; into: string | null; topic?: number | null };
+type Side = { nodes: { text: string }[]; table: Row[]; top: number; phraseStages?: { all: number; twoPlus: number; kept: number; afterNoise: number; afterFold: number; onMap: number }; threshold: number; docs: number; method: string; methodUsed?: string; notice?: string | null; topics?: { id: number; name: string; size: number; words: { text: string }[]; sentences: { sentence: string }[] }[]; backgroundDocs: number };
 type Preview = { before: Side; after: Side };
 type Tool = "table" | "map" | "excluded";
 type Col = "rank" | "text" | "count" | "distinctiveness" | "influence" | "status";
@@ -42,7 +43,7 @@ const same = (a: Settings, b: Settings) => JSON.stringify(a) === JSON.stringify(
 const squash = (s: string) => s.replace(/\s+/g, "");
 const errorText = (e: unknown, fallback: string) => (e instanceof ClientApiError && e.status < 500 ? e.message : fallback);
 /** 설정 값 이름(되돌리기 알림·바뀐 것 세기에 쓴다) */
-const LABELS: Record<keyof Settings, string> = { method: "방식", ratio: "기준 비율", min: "기준 최솟값", a: "횟수 계수 a", b: "개성 계수 b", exclude: "뺀 낱말", merge: "겹치는 말 접기", noise: "잡음 빼기", top: "지도에 올릴 개수", phraseShare: "구 우선", phraseBoost: "구 가산" };
+const LABELS: Record<keyof Settings, string> = { method: "방식", ratio: "기준 비율", min: "기준 최솟값", a: "횟수 계수 a", b: "개성 계수 b", exclude: "뺀 낱말", merge: "겹치는 말 접기", noise: "잡음 빼기", top: "지도에 올릴 개수", phraseShare: "구 우선", phraseBoost: "구 가산", topics: "주제 수", seed: "난수 씨앗", byQuestion: "내 질문 우선" };
 const show = (k: keyof Settings, v: Settings[keyof Settings]) => (k === "ratio" ? `글 ${Math.round(1 / (v as number))}개당 1` : k === "phraseShare" ? `${Math.round((v as number) * 100)}%` : typeof v === "boolean" ? (v ? "켬" : "끔") : Array.isArray(v) ? `${v.length}개` : String(v));
 /** 두 설정 사이에 바뀐 것: [이름, 앞 값, 뒤 값]. 뺀 낱말은 낱말 하나를 하나로 센다. */
 function changes(from: Settings, to: Settings) {
@@ -93,7 +94,8 @@ function Bar({ value, mark, tone = "bg-accent/25" }: { value: number; mark?: num
 }
 
 /** 낱말 지도 축소판(읽기 전용): 영향력 순으로 가운데부터 나선으로 놓는다. 크기 = 영향력, 진하기 = 낱말 개성. 실제 지도의 자리와는 다르다. */
-function MiniMap({ rows, focus, onPick }: { rows: Row[]; focus: string | null; onPick: (t: string) => void }) {
+const TOPIC_COLORS = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#b07aa1", "#76b7b2", "#edc948", "#9c755f"];
+function MiniMap({ rows, focus, onPick, topics }: { rows: Row[]; focus: string | null; onPick: (t: string) => void; topics?: Side["topics"] }) {
   const dots = rows.map((r, i) => {
     const d = 19 * Math.sqrt(i + 0.6), t = i * 2.39996;
     return { r, x: d * Math.cos(t), y: d * Math.sin(t), size: 5 + 11 * r.influence };
@@ -107,7 +109,7 @@ function MiniMap({ rows, focus, onPick }: { rows: Row[]; focus: string | null; o
           const on = focus === r.text;
           return (
             <g key={r.text} onClick={() => onPick(r.text)} className="cursor-pointer">
-              <circle cx={x} cy={y} r={size} fill={r.kind === "predicate" ? "#59a14f" : "var(--accent)"} fillOpacity={0.2 + 0.8 * r.distinctiveness} stroke={on ? "#f59e0b" : "var(--surface)"} strokeWidth={on ? 3 : 1}>
+              <circle cx={x} cy={y} r={size} fill={typeof r.topic === "number" ? TOPIC_COLORS[r.topic % TOPIC_COLORS.length] : r.kind === "predicate" ? "#59a14f" : "var(--accent)"} fillOpacity={0.2 + 0.8 * r.distinctiveness} stroke={on ? "#f59e0b" : "var(--surface)"} strokeWidth={on ? 3 : 1}>
                 <title>{`${r.text} · ${r.count}회 · 개성 ${r.distinctiveness.toFixed(2)} · 영향력 ${r.influence.toFixed(2)}`}</title>
               </circle>
               {on || i < 10 ? <text x={x} y={y + size + 8} textAnchor="middle" fontSize={on ? 11 : 9} fontWeight={on ? 700 : 500} fill="var(--ink)" stroke="var(--surface)" strokeWidth={2.5} paintOrder="stroke">{r.text}</text> : null}
@@ -115,6 +117,11 @@ function MiniMap({ rows, focus, onPick }: { rows: Row[]; focus: string | null; o
           );
         })}
       </svg>
+      {topics?.length ? (
+        <ul className="max-h-[38%] shrink-0 space-y-0.5 overflow-auto px-3 pb-1 text-[11.5px]" data-testid="ms-topics">
+          {topics.map((t) => <li key={t.id} title={t.sentences.map((x) => x.sentence).join("\n\n")}><span style={{ color: TOPIC_COLORS[t.id % TOPIC_COLORS.length] }}>●</span> <b>주제 {t.id + 1}</b> ({Math.round(t.size * 100)}%) {t.words.slice(0, 5).map((w) => w.text).join(" · ")}</li>)}
+        </ul>
+      ) : null}
       <p className="shrink-0 px-3 pb-2 text-[11.5px] text-ink-3">크기 = 영향력 · 진하기 = 낱말 개성 · <span className="text-[#59a14f]">●</span> 서술어. 자리만 간단히 놓은 그림이에요.</p>
     </div>
   );
@@ -136,6 +143,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const ctx = useRoomCtx();
   const editable = ctx.canEdit && ctx.viewer.role === "student";
   const { materials } = useScopedMaterials();
+  const { questions } = useMyQuestions();
   const toast = useToast();
   const [saved, setSaved] = useState<Saved>(initial);
   const [draft, setDraft] = useState<Settings>({ ...initial.defaults, ...initial.settings });
@@ -154,14 +162,14 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const L = useLayout<Tool, "default">({ storageKey: `miningWin3:${ctx.viewer.id}`, initialPreset: "default", presetFor, homeOf });
 
   const ids = useMemo(() => (materials ?? []).map((m) => m.id), [materials]);
-  const request = materials ? JSON.stringify({ settings: draft, materialIds: ids, personal: ctx.space.kind === "personal", applied: saved.settings }) : "";
+  const request = materials ? JSON.stringify({ settings: draft, materialIds: ids, personal: ctx.space.kind === "personal", questions, applied: saved.settings }) : "";
   // 값을 바꾸면 0.2초 뒤 표를 다시 받는다(서버 캐시라 금방 온다). 그동안은 앞의 표를 흐리게 둔다.
   useEffect(() => {
     if (!request) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      const { settings, materialIds, personal } = JSON.parse(request);
-      api<Preview>("/api/mining-settings/preview", { method: "POST", json: { settings, materialIds, personal }, signal: controller.signal })
+      const { settings, materialIds, personal, questions } = JSON.parse(request);
+      api<Preview>("/api/mining-settings/preview", { method: "POST", json: { settings, materialIds, personal, questions }, signal: controller.signal })
         .then((data) => setView({ key: request, data }))
         .catch((e) => { if (!controller.signal.aborted) setView({ key: request, error: errorText(e, "미리보기를 만들지 못했어요. 분석 서버를 확인해 주세요.") }); });
     }, 200);
@@ -361,12 +369,12 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
         </table>
       </div>
     ),
-    map: <MiniMap rows={table.onMap} focus={focus} onPick={(t) => setPicked(t)} />,
+    map: <MiniMap rows={table.onMap} focus={focus} onPick={(t) => setPicked(t)} topics={preview?.after.topics} />,
     excluded: (
       <div className="p-3.5">
         <p className="text-[12.5px] text-ink-3">자동으로 못 거른 말을 손으로 빼요. ✕를 누르면 되살아나요.</p>
         <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); exclude(word); setWord(""); }}>
-          <input value={word} onChange={(e) => setWord(e.target.value)} maxLength={40} disabled={!editable} placeholder="예: 공식" aria-label="뺄 낱말" className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 text-sm disabled:opacity-50" />
+          <input value={word} onChange={(e) => setWord(e.target.value)} maxLength={40} disabled={!editable} placeholder="(예시) 공식" aria-label="뺄 낱말" className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 text-sm disabled:opacity-50" />
           <Button size="sm" type="submit" className="cursor-pointer" disabled={!editable || !word.trim()}>빼기</Button>
         </form>
         <div className="mt-2 flex flex-wrap gap-1.5">
@@ -391,12 +399,23 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
         <h2 className="text-[15px] font-bold">텍스트 마이닝 설정</h2>
         <label className={check} title="낱말을 뽑는 방식. LDA·딥러닝은 아직 낱말 지도에 연결되지 않았어요.">
           방식
-          <select value={draft.method} disabled={!editable} onChange={() => undefined} aria-label="낱말 뽑는 방식" className="select-pill h-8 cursor-pointer rounded-full bg-paper-2 pl-3 text-[12.5px] font-medium">
-            <option value="tfidf">TF-IDF 계열 (지금)</option>
-            <option disabled>LDA — 준비 중</option>
-            <option disabled>딥러닝 — 준비 중</option>
+          <select value={draft.method} disabled={!editable} onChange={(e) => set({ method: e.target.value as Settings["method"] })} aria-label="낱말 뽑는 방식" className="select-pill h-8 cursor-pointer rounded-full bg-paper-2 pl-3 text-[12.5px] font-medium">
+            <option value="tfidf">TF-IDF 계열 — 자주 나오고 다른 글엔 드문 말</option>
+            <option value="lda">LDA — 숨은 주제별로 고루 (시험판)</option>
+            <option value="deep">딥러닝 — 뜻이 가까운 말</option>
           </select>
         </label>
+        {draft.method === "lda" ? (
+          <label className={check} title="주제를 몇 개로 나눌지. 자동이면 자료 양에 맞춰 3~6개.">
+            주제 수
+            <select value={draft.topics} disabled={!editable} onChange={(e) => set({ topics: Number(e.target.value) })} aria-label="주제 수" className="select-pill h-8 cursor-pointer rounded-full bg-paper-2 pl-3 text-[12.5px] font-medium">
+              {[0, 2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n ? `${n}개` : "자동"}</option>)}
+            </select>
+          </label>
+        ) : null}
+        {draft.method === "deep" ? (
+          <label className={check} title={questions.length ? "켜면 내 질문과 뜻이 가까운 말을, 끄면 자료 전체와 뜻이 가까운 말을 앞세워요." : "아직 고른 질문이 없어 자료 전체 기준으로 뽑아요."}><input type="checkbox" checked={draft.byQuestion} disabled={!editable} onChange={(e) => set({ byQuestion: e.target.checked })} className="h-4 w-4 cursor-pointer accent-[var(--accent)]" aria-label="내 질문과 뜻이 가까운 말 우선" />내 질문과 가까운 말 우선</label>
+        ) : null}
         <label className={check} title="「인공지능 AI」는 「AI」로 합치고, 같은 낱말을 품은 묶음은 2개만 올려요. 나머지는 그 줄 아래 접힌 말로 들어가요."><input type="checkbox" checked={draft.merge} disabled={!editable} onChange={(e) => set({ merge: e.target.checked })} className="h-4 w-4 cursor-pointer accent-[var(--accent)]" aria-label="겹치는 말 접기" />겹치는 말 접기</label>
         <label className={check} title="기사 틀 말(본문·기자·제공…)과 뜻이 넓은 서술어(맞다·지나다…)를 빼요."><input type="checkbox" checked={draft.noise} disabled={!editable} onChange={(e) => set({ noise: e.target.checked })} className="h-4 w-4 cursor-pointer accent-[var(--accent)]" aria-label="잡음 빼기" />잡음 빼기</label>
         <label className={check} title="영향력이 큰 말부터 이만큼 지도에 올려요.">
@@ -424,10 +443,12 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
       </div>
       <Collapse open={how} className="shrink-0">
         <p className="border-b border-line bg-paper-2 px-4 py-2.5 text-[12.5px] leading-relaxed text-ink-2" data-testid="ms-method">
-          <b>지금:</b> {preview?.after.method ?? "띄어쓰기 묶음 빈도 + 배경 문서 빈도"}. 글을 형태소로 쪼개기 전에 띄어쓰기 단위로 1~3묶음을 세요(「생성 모델」=「생성모델」, 끝의 조사는 뗌). 낱말 개성은 주제가 다른 글 {preview?.after.backgroundDocs ?? 0}편과 흔한 뉴스 말 목록으로 계산해요. LDA·딥러닝으로 낱말을 뽑는 길은 아직 없어요(「뜻이 가까운 문장」 찾기에만 딥러닝 모델을 써요).
+          <b>지금:</b> {preview?.after.method ?? "띄어쓰기 묶음 빈도 + 배경 문서 빈도"}.
+          <br />세 방식 모두 후보는 같아요: 글을 형태소로 쪼개기 전에 띄어쓰기 단위로 1~3묶음을 세고(「생성 모델」=「생성모델」, 끝의 조사는 뗌), 기준 횟수·잡음·겹치는 말 접기를 거쳐요. 방식에 따라 달라지는 것은 그 후보의 영향력과 순서예요. TF-IDF 계열의 낱말 개성은 주제가 다른 글 {preview?.after.backgroundDocs ?? 0}편과 흔한 뉴스 말 목록으로 계산해요. LDA 는 자료가 적으면(글 10편 안팎) 주제가 섞일 수 있어요.
         </p>
       </Collapse>
       {!editable ? <Notice className="m-2 shrink-0">내 활동 공간에서만 바꿀 수 있어요. 지금은 보기만 돼요.</Notice> : null}
+      {preview?.after.notice && !loading ? <Notice tone="warn" className="m-2 shrink-0">{preview.after.notice}</Notice> : null}
       {view.key === request && view.error ? <Notice tone="bad" className="m-2 shrink-0">{view.error}</Notice> : null}
 
       <div className="flex min-h-0 flex-1">

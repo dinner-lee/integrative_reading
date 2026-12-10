@@ -1,0 +1,42 @@
+"""낱말 뽑는 방식 3가지(tfidf·lda·deep): 응답 모양이 같고, LDA 는 씨앗을 고정하면 재현되고, 자료가 적으면 TF-IDF 로 대신한다."""
+import numpy as np
+
+import mining
+from mining import Doc
+from phrases import phrase_map
+
+A = ["철근 배근 검토가 끝났다.", "철근 간격 확인이 남았다.", "거푸집 해체 순서를 정했다.", "철근 배근 도면을 고쳤다.", "콘크리트 타설 일정을 잡았다.", "거푸집 해체 뒤 철근 간격을 쟀다."]
+B = ["김치찌개 양념을 만들었다.", "두부 손질을 먼저 했다.", "김치찌개 양념이 짰다.", "두부 손질 뒤 육수를 냈다.", "육수 맛을 봤다.", "김치찌개 육수가 진했다."]
+DOCS = [Doc(id="a", title="", text=" ".join(A * 4)), Doc(id="b", title="", text=" ".join(B * 4))]
+SHAPE = {"count", "distinctiveness", "influence", "variants", "hits", "forms", "topic"}
+
+
+def test_lda_reproducible_topics_and_fallback():
+    one = phrase_map([], DOCS, settings={"method": "lda", "topics": 2})
+    two = phrase_map([], DOCS, settings={"method": "lda", "topics": 2})
+    assert one["methodUsed"] == "lda" and one == two  # 씨앗 고정 → 같은 결과
+    assert all(SHAPE <= set(n) and 0 <= n["influence"] <= 1 and 0 <= n["distinctiveness"] <= 1 for n in one["nodes"]) and one["table"]
+    topic = {n["id"]: n["topic"] for n in one["nodes"]}
+    assert topic["철근 배근"] == topic["거푸집 해체"] != topic["김치찌개 양념"] == topic["두부 손질"]  # 공사 말과 요리 말이 다른 주제
+    assert len(one["topics"]) == 2 and all(len(t["sentences"]) == 2 and t["name"] for t in one["topics"])
+    assert phrase_map([], DOCS, settings={"method": "lda", "topics": 2, "seed": 7})["methodUsed"] == "lda"
+    small = phrase_map([], [Doc(id="a", title="", text=" ".join(A))], settings={"method": "lda"})
+    assert small["methodUsed"] == "tfidf" and "자료가 적어" in small["notice"] and small["nodes"]  # 문장 6개 → 대신 TF-IDF
+
+
+def test_deep_ranks_by_meaning_and_falls_back(monkeypatch):
+    class Encoder:  # 「철근·거푸집·콘크리트」가 든 글은 [1,0], 나머지는 [0,1] 쪽을 가리키는 가짜 모델
+        def encode(self, texts):
+            return np.array([[1.0, 0.05 * (len(t) % 3)] if any(w in t for w in ("철근", "거푸집", "콘크리트")) else [0.05 * (len(t) % 3), 1.0] for t in texts])
+
+    monkeypatch.setattr(mining, "get_embedding_model", lambda: Encoder())
+    out = phrase_map(["철근 배근은 누가 검토하나?"], DOCS, settings={"method": "deep"})
+    assert out["methodUsed"] == "deep" and all(SHAPE <= set(n) and 0 <= n["influence"] <= 1 for n in out["nodes"]) and out["table"]
+    inf = {n["id"]: n["influence"] for n in out["nodes"]}
+    assert inf["철근 배근"] > inf["김치찌개 양념"]  # 질문과 뜻이 가까운 말이 위
+    assert any(l.get("semantic") for l in out["links"]) and all(0 < l["w"] <= 1 for l in out["links"])
+    whole = phrase_map(["철근 배근은 누가 검토하나?"], DOCS, settings={"method": "deep", "byQuestion": False})
+    assert {n["id"]: n["influence"] for n in whole["nodes"]} != inf  # 질문 우선을 끄면 자료 전체 기준
+    monkeypatch.setattr(mining, "get_embedding_model", lambda: (_ for _ in ()).throw(OSError("모델 없음")))
+    bad = phrase_map([], DOCS, settings={"method": "deep"})
+    assert bad["methodUsed"] == "tfidf" and "뜻 모델" in bad["notice"] and bad["nodes"]

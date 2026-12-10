@@ -215,7 +215,7 @@ GENERIC = set("""공식 사업 관계자 계획 예정 발표 진행 추진 지�
 활용하다 필요하다 가능하다 다양하다 나타나다 나오다 받다 만들다 되다 하다 있다 없다""".split())
 BG_PRIOR_DOCS = 10  # 주제가 다른 배경 글이 이만큼 쌓이면 출발값(GENERIC)과 실제 빈도가 반반
 COMMON_RATE = 0.3  # 지금 자료에서 드문 말(글 10편 중 3편 아래)은 이 비율을 기준으로 견준다
-DEFAULT_SETTINGS = {"method": "tfidf", "ratio": 1 / 30, "min": 2, "a": 0.6, "b": 0.4, "exclude": [], "merge": True, "noise": True, "top": 30, "phraseShare": 0.5, "phraseBoost": 1.3}
+DEFAULT_SETTINGS = {"method": "tfidf", "ratio": 1 / 30, "min": 2, "a": 0.6, "b": 0.4, "exclude": [], "merge": True, "noise": True, "top": 30, "phraseShare": 0.5, "phraseBoost": 1.3, "topics": 0, "seed": 42, "byQuestion": True}
 # 같은 뜻을 다르게 쓴 말(왼쪽 → 오른쪽으로 합침). ponytail: 손으로 적은 작은 표. 더 필요해지면 모둠 설정에서 받게 할 것.
 ALIASES = {"인공지능": "AI", "에이아이": "AI", "챗지피티": "챗GPT", "ChatGPT": "챗GPT"}
 MAX_PER_CORE = 3  # 같은 핵심 낱말을 품은 구는 지도에 이만큼만, 나머지는 대표 점의 variants 로 접는다
@@ -235,6 +235,88 @@ def influence(count: int, most: int, distinct: float, a: float = 0.6, b: float =
     """영향력 = a×(정규화한 횟수) + b×(낱말 개성), 0~1. 횟수는 log로 눌러 가장 많은 낱말 대비 0~1."""
     norm = math.log1p(count) / math.log1p(max(most, 1))
     return round((a * norm + b * distinct) / ((a + b) or 1), 3)
+
+
+METHOD_TEXT = {
+    "tfidf": "띄어쓰기 묶음 빈도(n-gram) + 배경 문서 빈도로 낱말 개성(IDF 계열) · 선은 같은 문장 동시 출현(PMI)",
+    "lda": "LDA 주제 모형(scikit-learn, 문장 3개씩 묶어 한 문서로) — 주제마다 대표 낱말을 고루 뽑음. 영향력 = 주제 안 비중×주제 크기, 낱말 개성 = 한 주제에 쏠린 정도 · 선은 같은 문장 동시 출현",
+    "deep": "딥러닝 뜻 임베딩(KR-SBERT) — 낱말·구가 자료 전체(또는 내 질문)와 뜻이 가까운 정도로 점수(KeyBERT 방식), 비슷한 말은 덜어 냄(MMR). 영향력 = 뜻 가까움×횟수 보정 · 선은 같은 문장 동시 출현 + 뜻이 가까운 말",
+}
+LDA_MIN_SENTENCES = 30  # 이보다 문장이 적으면 주제 묶기가 불안정해 TF-IDF 계열로 대신한다
+
+
+def lda_scores(sents, terms: list[str], shape: dict, k: int, seed: int):
+    """문장 3개씩을 한 문서로 보고 낱말 빈도 행렬에 LDA 를 맞춘다. 자료가 적으면 None.
+    돌려주는 값: (낱말별 (개성, 영향력), 낱말 순서(주제마다 돌아가며), 낱말별 주제 번호, 주제 목록). 난수 씨앗을 고정해 돌릴 때마다 같다."""
+    from sklearn.decomposition import LatentDirichletAllocation
+
+    if len(sents) < LDA_MIN_SENTENCES or len(terms) < 8:
+        return None
+    index = {t: i for i, t in enumerate(terms)}
+    chunks: list[dict] = []
+    for mid, no, s, items in sents:
+        if not chunks or chunks[-1]["materialId"] != mid or len(chunks[-1]["parts"]) >= 3:
+            chunks.append({"materialId": mid, "sentenceNumber": no, "parts": [], "count": Counter()})
+        chunks[-1]["parts"].append(s)
+        chunks[-1]["count"].update(i for i in items if i in index)
+    chunks = [c for c in chunks if c["count"]]
+    k = k or (3 if len(chunks) < 60 else 4 if len(chunks) < 150 else 5 if len(chunks) < 300 else 6)
+    if len(chunks) < k * 3:
+        return None
+    x = np.zeros((len(chunks), len(terms)))
+    for r, c in enumerate(chunks):
+        for t, n in c["count"].items():
+            x[r, index[t]] = n
+    model = LatentDirichletAllocation(n_components=k, random_state=seed, learning_method="batch", max_iter=40)
+    theta = model.fit_transform(x)
+    phi = model.components_ / model.components_.sum(axis=1, keepdims=True)
+    size = theta.sum(axis=0) / theta.sum()
+    joint = phi * size[:, None]  # 주제 크기 × 주제 안 비중
+    post = joint / joint.sum(axis=0, keepdims=True)
+    topic = joint.argmax(axis=0)
+    strength = np.sqrt(joint.max(axis=0) / joint.max())
+    focus = (post.max(axis=0) - 1 / k) / (1 - 1 / k)
+    scores = {t: (round(float(focus[i]), 3), round(float(strength[i]), 3)) for t, i in index.items()}
+    by_size = [int(j) for j in np.argsort(-size)]
+    lists = {j: [terms[i] for i in np.argsort(-phi[j], kind="stable") if topic[i] == j] for j in by_size}
+    order = [lists[j][r] for r in range(max(map(len, lists.values()), default=0)) for j in by_size if r < len(lists[j])]
+    topics = []
+    for n, j in enumerate(by_size):
+        best = [int(r) for r in np.argsort(-theta[:, j], kind="stable")[:2]]
+        topics.append({"id": n, "name": " · ".join(shape[t] for t in lists[j][:3]) or "이름 없는 주제", "size": round(float(size[j]), 3),
+                       "words": [{"text": shape[t], "weight": round(float(phi[j, index[t]]), 4)} for t in lists[j][:10]],
+                       "sentences": [{"materialId": chunks[r]["materialId"], "sentenceNumber": chunks[r]["sentenceNumber"], "sentence": " ".join(chunks[r]["parts"])[:300]} for r in best]})
+    number = {j: n for n, j in enumerate(by_size)}
+    return scores, order, {t: number[int(topic[i])] for t, i in index.items()}, topics
+
+
+def deep_scores(questions: list[str], docs, terms: list[str], shape: dict, df, distinct_of, by_question: bool, limit: int = 150, diversity: float = 0.3):
+    """뜻 임베딩으로 낱말·구를 고른다(KeyBERT 방식 + MMR). 모델을 못 쓰면 예외를 낸다.
+    돌려주는 값: (낱말별 (개성, 영향력), 낱말 순서, 낱말별 벡터). 영향력 = 뜻 가까움(0~1로 맞춤) × (0.5 + 0.5×횟수 0~1)."""
+    import cache
+    from mining import _texts_tokens_vectors, get_embedding_model
+
+    use_q = [q for q in questions if q.strip()] if by_question else []
+    _, _, vectors = _texts_tokens_vectors(use_q, docs, True)  # 질문·자료 문장 벡터는 캐시에서(없는 것만 계산)
+    target = _unit(vectors[: len(use_q)].mean(axis=0) if use_q else vectors.mean(axis=0))
+    pool = terms[:limit]
+    found = [cache.get("emb-term", shape[t]) for t in pool]
+    need = [shape[t] for t, v in zip(pool, found) if v is None]
+    if need:
+        new = iter(np.asarray(get_embedding_model().encode(need)))
+        found = [cache.put("emb-term", shape[t], next(new)) if v is None else v for t, v in zip(pool, found)]
+    mat = _unit(np.asarray(found))
+    sim = mat @ target
+    rel = (sim - sim.min()) / max(float(sim.max() - sim.min()), 1e-9)
+    most = max(df[t] for t in pool)
+    power = rel * (0.5 + 0.5 * np.array([math.log1p(df[t]) / math.log1p(most) for t in pool]))
+    scores = {t: (distinct_of(t), round(float(power[i]), 3)) for i, t in enumerate(pool)}
+    chosen: list[int] = []
+    left = list(range(len(pool)))
+    while left:  # MMR: 점수는 높고, 이미 고른 말과는 덜 비슷한 것부터
+        gain = [power[i] * (1 - diversity) - diversity * (max(float(mat[i] @ mat[j]) for j in chosen) if chosen else 0) for i in left]
+        chosen.append(left.pop(int(np.argmax(gain))))
+    return scores, [pool[i] for i in chosen] + terms[limit:], {t: mat[i] for i, t in enumerate(pool)}
 
 
 def units(sentence: str, stop: set[str], max_words: int = 3) -> list[tuple[int, int, str, tuple[str, ...]]]:
@@ -394,6 +476,24 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
     boost = lambda k: 1 if kind.get(k) == "predicate" or not multi(k) else cfg["phraseBoost"] if shape[k].count(" ") == 1 else 1 + (cfg["phraseBoost"] - 1) * 5 / 3
     score = {k: (distinct(k), influence(min(df[k] * boost(k), most), most, distinct(k), cfg["a"], cfg["b"])) for k in cands}
     terms.sort(key=lambda k: (-score[k][1], -df[k], k))
+    # 방식: tfidf 는 위 순서 그대로. lda·deep 은 지도 후보의 점수와 순서를 바꾼다(못 쓰는 상황이면 이유를 알리고 tfidf 로).
+    used, notice, topic_of, topics, vec_of = cfg["method"], None, {}, [], {}
+    if used == "lda":
+        # 흔한 말(낱말 개성 0.5 미만: 확인·공개·사업…)은 주제를 흐리므로 주제 모형에는 넣지 않고 뒤에 둔다
+        vocab = [k for k in terms if score[k][0] >= 0.5]
+        res = lda_scores(sents, vocab, shape, int(cfg["topics"]), int(cfg["seed"]))
+        if res is None:
+            used, notice = "tfidf", f"자료가 적어 주제 묶기가 불안정해요(문장 {len(sents)}개). TF-IDF 계열로 대신 뽑았어요."
+        else:
+            score.update(res[0])
+            terms, topic_of, topics = res[1] + [k for k in terms if k not in res[0]], res[2], res[3]
+    elif used == "deep":
+        try:
+            res = deep_scores(questions, docs, terms, shape, df, lambda k: score[k][0], bool(cfg["byQuestion"]))
+            score.update(res[0])
+            terms, vec_of = res[1], res[2]
+        except Exception as e:  # 모델 파일이 없거나 메모리가 모자랄 때
+            used, notice = "tfidf", f"뜻 모델을 쓸 수 없어 TF-IDF 계열로 대신 뽑았어요. ({type(e).__name__})"
     # 겹치는 말 접기: 구의 핵심 낱말 = 그 속에서 가장 자주 나온 낱말. 핵심 낱말마다 영향력 순으로 구 MAX_PER_CORE 개를 지도 후보로 남기고
     # 넘치는 구는 남은 첫 구의 variants 로 접는다(구가 대표). 한 낱말은 구 밖에서 따로 쓰인 횟수가 기준을 넘을 때만 따로 오른다.
     is_phrase = lambda k: kind.get(k) != "predicate" and multi(k)
@@ -440,7 +540,7 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
     rank_of = {k: i for i, k in enumerate(terms, 1)}
     rest = sorted((k for k in cands if k not in rank_of), key=lambda k: (k not in excluded, -score[k][1], -df[k], k))  # 뺀 낱말은 되살릴 수 있게 늘 넣는다
     table = [{"text": shape[k], "kind": kind.get(k, "phrase"), "count": df[k], "total": total.get(k, df[k]), "distinctiveness": score[k][0], "influence": score[k][1],
-              "status": why(k), "rank": rank_of.get(k), "into": shape[into[k]] if k in into else None} for k in terms[:150] + rest[:150]]
+              "status": why(k), "rank": rank_of.get(k), "into": shape[into[k]] if k in into else None, "topic": topic_of.get(k)} for k in terms[:150] + rest[:150]]
     keep = set(chosen)
     pair: Counter = Counter()
     hits: dict[str, list[dict]] = {t: [] for t in chosen}
@@ -458,21 +558,30 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
     links = [{"source": shape[a], "target": shape[b], "count": c, "pmi": round(math.log2(c * n / (df[a] * df[b])), 3)} for (a, b), c in pair.items() if c >= floor]
     links.sort(key=lambda r: (-r["count"], -r["pmi"], r["source"], r["target"]))
     links = links[: top * 2]
-    top_count = max((r["count"] for r in links), default=1)
+    if vec_of:  # 딥러닝: 같은 문장에 안 나와도 뜻이 가까운 말끼리 잇는다(말마다 가장 가까운 2개, 코사인 0.6 이상)
+        have = {(r["source"], r["target"]) for r in links} | {(r["target"], r["source"]) for r in links}
+        on = [t for t in chosen if t in vec_of]
+        for a in on:
+            near = sorted(((float(vec_of[a] @ vec_of[b]), b) for b in on if b != a and a not in b and b not in a), reverse=True)[:2]
+            for w, b in near:
+                if w >= 0.6 and (shape[a], shape[b]) not in have:
+                    have |= {(shape[a], shape[b]), (shape[b], shape[a])}
+                    links.append({"source": shape[a], "target": shape[b], "count": 0, "pmi": 0, "semantic": True, "similarity": round(w, 3)})
+    top_count = max((r["count"] for r in links), default=1) or 1
     for r in links:
-        r["w"] = round(r["count"] / top_count, 3)
+        r["w"] = round(max(r["similarity"] - 0.5, 0.05), 3) if r.get("semantic") else round(r["count"] / top_count, 3)
         r["words"] = []
     qwords = {key(w) for q in questions for w in candidates(q, stop)} | {lemma for q in questions for lemma, _ in predicates(q, stop)}
     qwords = {w for w in qwords if len(w) >= 2}
     nodes = [{"id": shape[t], "type": "s", "kind": kind.get(t, "phrase"), "text": shape[t], "count": df[t], "total": total.get(t, df[t]),
               "distinctiveness": score[t][0], "influence": score[t][1], "distinctive": score[t][0] >= 0.5,
-              "cluster": 1 if kind.get(t) == "predicate" else 0,
+              "cluster": 1 if kind.get(t) == "predicate" else 0, "topic": topic_of.get(t),
               "inQuestion": any(w in t or t in w for w in qwords), "forms": forms.get(t, [shape[t]]), "hits": hits[t],
               "variants": sorted(variants[t], key=lambda v: -v["count"])[:12]} for t in chosen]
     return {"nodes": nodes, "links": links, "sentences": len(sents), "docs": len(docs), "threshold": need,
             "dropped": [{"text": shape[k], "count": df[k]} for k in dropped], "backgroundDocs": outside,
             "noise": [{"text": shape[k], "count": df[k]} for k in noise[:20]], "table": table, "top": top, "phraseStages": stages,
-            "method": "띄어쓰기 묶음 빈도(n-gram) + 배경 문서 빈도로 낱말 개성(IDF 계열) · 선은 같은 문장 동시 출현(PMI)", "settings": cfg}
+            "method": METHOD_TEXT[used], "methodUsed": used, "notice": notice, "topics": topics, "settings": cfg}
 
 
 def default_encoder():

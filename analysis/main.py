@@ -166,7 +166,7 @@ def map_thoughts(body: ThoughtMapIn):
 
 class MiningSettingsIn(BaseModel):
     """텍스트 마이닝 설정(모둠별). method 는 지금 실제로 되는 것만 받는다."""
-    method: Literal["tfidf"] = "tfidf"
+    method: Literal["tfidf", "lda", "deep"] = "tfidf"
     ratio: float = Field(default=1 / 30, gt=0, le=1)  # 기준 횟수 = 글 수 × ratio (올림)
     min: int = Field(default=2, ge=1, le=50)
     a: float = Field(default=0.6, ge=0, le=5)  # 영향력 = a×횟수 + b×낱말 개성
@@ -177,6 +177,9 @@ class MiningSettingsIn(BaseModel):
     top: int = Field(default=30, ge=10, le=60)  # 지도에 올릴 낱말 수
     phraseShare: float = Field(default=0.5, ge=0, le=1)  # 지도 자리 중 구(2묶음 이상)가 먼저 차지하는 몫
     phraseBoost: float = Field(default=1.3, ge=1, le=2)  # 구의 횟수 가산(2묶음 기준)
+    topics: int = Field(default=0, ge=0, le=8)  # LDA 주제 수(0 = 자료 양에 맞춰 3~6)
+    seed: int = 42  # LDA 난수 씨앗(고정해야 돌릴 때마다 같다)
+    byQuestion: bool = True  # 딥러닝: 내 질문과 뜻이 가까운 말 우선(질문이 없으면 자료 전체 기준)
 
 
 class PhraseMapIn(BaseModel):
