@@ -14,9 +14,11 @@ export const MiningSettings = z.object({
   a: z.number().min(0).max(5),
   b: z.number().min(0).max(5),
   exclude: z.array(z.string().trim().min(1).max(40)).max(300),
+  merge: z.boolean().default(true), // 같은 뜻·같은 핵심 낱말 묶음 접기 (앞서 저장한 설정에는 없으므로 기본 켬)
+  noise: z.boolean().default(true), // 기사 틀 말·뜻 넓은 서술어 빼기
 });
 export type MiningSettings = z.infer<typeof MiningSettings>;
-export const DEFAULT_MINING: MiningSettings = { method: "tfidf", ratio: 1 / 30, min: 2, a: 0.6, b: 0.4, exclude: [] };
+export const DEFAULT_MINING: MiningSettings = { method: "tfidf", ratio: 1 / 30, min: 2, a: 0.6, b: 0.4, exclude: [], merge: true, noise: true };
 export const MINING_KEY = "mining2";
 
 type Saved = { settings: MiningSettings; prev: MiningSettings | null };

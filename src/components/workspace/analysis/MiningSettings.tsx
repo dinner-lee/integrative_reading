@@ -15,10 +15,10 @@ import { useScopedMaterials } from "../Space";
  * 방식 · 기준 횟수(글 수 × 비율, 올림) · 영향력 계수(a×횟수 + b×낱말 개성) · 뺀 낱말.
  * 값을 바꾸면 저장하기 전에 「지금 → 바꾼 뒤」 낱말 목록을 나란히 보여 주고, 적용을 눌러야 모둠에 저장된다.
  */
-type Settings = { method: "tfidf"; ratio: number; min: number; a: number; b: number; exclude: string[] };
+type Settings = { method: "tfidf"; ratio: number; min: number; a: number; b: number; exclude: string[]; merge: boolean; noise: boolean };
 type Saved = { settings: Settings; prev: Settings | null; defaults: Settings };
-type Word = { text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number };
-type Side = { nodes: Word[]; threshold: number; docs: number; dropped: { text: string; count: number }[]; method: string; backgroundDocs: number };
+type Word = { text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number; variants?: { text: string; count: number }[] };
+type Side = { nodes: Word[]; threshold: number; docs: number; dropped: { text: string; count: number }[]; noise?: { text: string; count: number }[]; method: string; backgroundDocs: number };
 type Preview = { before: Side; after: Side };
 
 const METHODS = [
@@ -54,6 +54,7 @@ function WordList({ side, other, mark, onExclude, excluded = [] }: { side: Side;
               ) : null}
             </div>
             <p className="pl-[26px] text-[11.5px] tabular-nums text-ink-3">{n.count}회 · 개성 {n.distinctiveness.toFixed(2)} · 영향력 {n.influence.toFixed(2)}</p>
+            {n.variants?.length ? <p className="break-keep pl-[26px] text-[11.5px] text-ink-2" title={n.variants.map((v) => `${v.text}(${v.count})`).join(" · ")}>함께 묶인 말 {n.variants.length}개: {n.variants.slice(0, 4).map((v) => v.text).join(" · ")}{n.variants.length > 4 ? " …" : ""}</p> : null}
           </li>
         );
       })}
@@ -185,6 +186,17 @@ export function MiningSettings({ onClose, onSaved }: { onClose: () => void; onSa
             ))}
           </div>
 
+          {/* 정리 */}
+          <div>
+            <h3 className={h3}>비슷한 말·잡음 정리</h3>
+            {([["merge", "겹치는 말 접기", "「인공지능 AI」는 「AI」로 합치고, 같은 낱말을 품은 묶음은 2개만 지도에 올려요. 나머지는 그 점의 「함께 묶인 말」로 들어가요."], ["noise", "잡음 빼기", "기사 틀 말(본문·기자·제공…)과 뜻이 넓은 서술어(맞다·지나다…)를 빼요."]] as const).map(([k, label, desc]) => (
+              <label key={k} className="mt-2 flex cursor-pointer items-start gap-2.5 text-sm">
+                <input type="checkbox" checked={draft[k]} onChange={(e) => set({ [k]: e.target.checked })} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[var(--accent)]" aria-label={label} />
+                <span><span className="font-semibold">{label}</span><span className="block text-[12.5px] text-ink-2">{desc}</span></span>
+              </label>
+            ))}
+          </div>
+
           {/* 뺀 낱말 */}
           <div>
             <h3 className={h3}>뺀 낱말 <span className="font-normal text-ink-3">{draft.exclude.length}개</span></h3>
@@ -219,6 +231,7 @@ export function MiningSettings({ onClose, onSaved }: { onClose: () => void; onSa
                 <p className="text-[13px] font-semibold text-accent">바꾼 뒤 (기준 {preview.after.threshold}회){dirty ? "" : " · 바꾼 값 없음"}</p>
                 <WordList side={preview.after} other={preview.before} mark="new" onExclude={editable ? exclude : undefined} />
                 <p className="mt-2 text-[12.5px] text-ink-3">「30위 밖」은 횟수는 넘지만 영향력 순위가 30위 아래로 밀린 말이에요(계수 a·b를 바꾸면 순위가 달라져요).</p>
+                {preview.after.noise?.length ? <p className="mt-1 text-[12.5px] text-ink-3">잡음으로 뺀 말: {preview.after.noise.slice(0, 10).map((d) => `${d.text}(${d.count})`).join(" · ")}</p> : null}
                 {preview.after.dropped.length ? <p className="mt-2 text-[12.5px] text-ink-3">기준에 못 미쳐 빠진 낱말: {preview.after.dropped.slice(0, 8).map((d) => `${d.text}(${d.count})`).join(" · ")}</p> : null}
               </div>
             </div>

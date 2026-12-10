@@ -21,9 +21,11 @@ def test_cache_hits_and_never_stale(tmp_path, monkeypatch):
     edited = {**a, "text": "철근 배근 검토가 끝났다. 거푸집 설치다. 거푸집 설치가 늦다."}
     assert "거푸집 설치" in ids(map_phrases(PhraseMapIn(questions=[], docs=[edited]))) and len(calls) == 7  # 자료 수정: 낡은 값 아님
     assert ids(map_phrases(PhraseMapIn(questions=[], docs=[a, b], settings={"exclude": ["구조계산"]}))) == {"철근 배근"} and len(calls) == 7  # 설정 변경: 다시 세지 않음
+    assert "맞다" in ids(map_phrases(PhraseMapIn(questions=[], docs=[{"id": "n", "title": "", "text": "답이 맞다. 식이 맞다."}], settings={"noise": False})))
+    assert "맞다" not in ids(map_phrases(PhraseMapIn(questions=[], docs=[{"id": "n", "title": "", "text": "답이 맞다. 식이 맞다."}])))  # 새 설정도 키에 들어간다
     q = map_phrases(PhraseMapIn(questions=["철근 배근은 누가 검토하나?"], docs=[a]))
-    assert [n["inQuestion"] for n in q["nodes"] if n["id"] == "철근 배근"] == [True] and len(calls) == 7  # 질문 수정
-    assert cache.stats["hit:res:phrase-map"] >= 1 and cache.bg_count() == 3  # 배경: 글 a, b, 고친 a
+    assert [n["inQuestion"] for n in q["nodes"] if n["id"] == "철근 배근"] == [True] and len(calls) == 9  # 질문 수정
+    assert cache.stats["hit:res:phrase-map"] >= 1 and cache.bg_count() == 4  # 배경: 글 a, b, 고친 a, n
 
 
 def test_background_lowers_common_words_but_not_topic_words(tmp_path, monkeypatch):

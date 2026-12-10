@@ -47,3 +47,18 @@ def test_common_words_lose_distinctiveness():
     nodes = {n["id"]: n for n in phrase_map([], docs)["nodes"]}
     assert nodes["공식 사업"]["distinctiveness"] < 0.5 < nodes["철근 배근"]["distinctiveness"]
     assert not nodes["공식 사업"]["distinctive"] and nodes["철근 배근"]["influence"] > nodes["공식 사업"]["influence"]
+
+
+def test_merge_overlapping_and_noise():
+    """「인공지능 AI」는 「AI」로 합치고, 「AI ○○」 묶음은 2개만 남기고 나머지는 variants 로. 잡음(본문·맞다)은 뺀다. 끄면 그대로."""
+    text = " ".join(["인공지능 AI다."] * 3 + ["AI 교육 계획이다.", "AI 교육 자료다.", "AI 교육이다.", "AI 기술 발전이다.", "AI 기술이다.", "AI 시대 준비다.", "AI 시대다.",
+                     "인공지능 교육 계획이다.", "본문 내용이 맞다.", "본문 요약이 맞다.", "AI가 왔다.", "AI는 빠르다."])
+    docs = [Doc(id="a", title="", text=text)]
+    on = {n["id"]: n for n in phrase_map([], docs)["nodes"]}
+    off = {n["id"]: n for n in phrase_map([], docs, settings={"merge": False, "noise": False})["nodes"]}
+    assert {"인공지능 AI", "AI 교육", "AI 기술", "AI 시대", "본문", "맞다"} <= set(off) and off["AI 교육"]["count"] == 3
+    assert "인공지능 AI" not in on and "본문" not in on and "맞다" not in on
+    assert on["AI 교육"]["count"] == 4 and {"text": "인공지능 교육", "count": 1} in on["AI 교육"]["variants"]  # 「인공지능 교육」도 같은 말
+    assert len([k for k in on if k.startswith("AI ")]) == 2 and "AI 시대" in {v["text"] for v in on["AI"]["variants"]}
+    assert on["AI"]["count"] == 5 and "인공지능" in on["AI"]["forms"]  # 3(인공지능 AI) + 2(AI 혼자)
+    assert [x["text"] for x in phrase_map([], docs)["noise"]] == ["맞다", "본문"] or {x["text"] for x in phrase_map([], docs)["noise"]} == {"맞다", "본문"}
