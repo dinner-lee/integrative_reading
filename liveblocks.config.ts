@@ -72,6 +72,8 @@ declare global {
       titles?: LiveMap<string, string>;
       /** 분석 조건 (예전 방에는 없을 수 있음) */
       analysis?: LiveObject<{ cond: SharedConditions | null }>;
+      /** 시험용 반(88888): 모둠이 함께 쓰는 SchoolAI 채팅방 주소. src/components/workspace/SchoolAiPanel.tsx */
+      schoolaiUrl?: string;
     };
     UserMeta: {
       id: string;

@@ -10,3 +10,13 @@ export const isSandbox = (c: { inviteCode: string }) => c.inviteCode === SANDBOX
 /** 숨긴(지운) 모둠 표시: order < 0. 원래 순서 n ↔ -(n+1) */
 export const trashOrder = (order: number) => (order < 0 ? order : -(order + 1));
 export const restoreOrder = (order: number) => (order < 0 ? -order - 1 : order);
+/** SchoolAI 채팅방 주소인지(https 이고 schoolai.com 또는 그 하위 도메인). 맞으면 정리한 주소, 아니면 null. 모둠 방에 저장된 값도 그릴 때 다시 검사한다 */
+export function schoolAiUrl(raw: string): string | null {
+  try {
+    const u = new URL(raw.trim());
+    const h = u.hostname.toLowerCase();
+    return u.protocol === "https:" && !u.username && !u.password && (h === "schoolai.com" || h.endsWith(".schoolai.com")) ? u.href : null;
+  } catch {
+    return null;
+  }
+}

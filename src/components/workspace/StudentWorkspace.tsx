@@ -18,6 +18,7 @@ import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { StageShell } from "./StageShell";
 import { resetAllFloats } from "./useFloatDrag";
 import { SandboxGroups } from "./SandboxGroups";
+import { SchoolAiPanel, SchoolAiSetting } from "./SchoolAiPanel";
 import type { Me } from "./types";
 
 export function useMe(pollMs = 20000) {
@@ -103,6 +104,7 @@ export function StudentWorkspace() {
       >
         <ExampleGuide />
         {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.stepGuide && <StepGuide />}
+        {me.classroom.sandbox ? <SchoolAiPanel /> : null}
         <StageShell
           openStages={me.classroom.openStages}
           title={me.classroom.name}
@@ -128,6 +130,7 @@ export function StudentWorkspace() {
               {me.classroom.sandbox ? (
                 <MenuSection title="시험용 반 · 모둠">
                   <SandboxGroups me={me} reload={reload} />
+                  <SchoolAiSetting />
                 </MenuSection>
               ) : null}
               <MenuSection title="떠 있는 창·단추">
