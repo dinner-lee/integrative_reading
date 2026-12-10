@@ -12,6 +12,8 @@ const MAX_BYTES = 20 * 1024 * 1024;
 const norm = (t: string) => t.replace(/\s+/g, "");
 
 type Pdf = { fileName: string; pages: number | null; chars: number };
+type MetaKey = "title" | "authors" | "journal" | "year";
+const META_LABEL: Record<MetaKey, string> = { title: "제목", authors: "저자", journal: "학술지", year: "연도" };
 
 /**
  * 자료 모으기 › 📄 논문 추가.
@@ -43,6 +45,20 @@ export function PaperForm({ material, existing = [], onSaved, onCancel }: { mate
   const [pdfMsg, setPdfMsg] = useState<{ tone: "ok" | "warn" | "bad"; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dupOk, setDupOk] = useState(false);
+  // PDF 첫 쪽에서 읽어 채운 칸(작은 표시로 알리고, 사용자가 고치면 표시를 뗀다) · 제목을 못 읽었는지
+  const [fromPdf, setFromPdf] = useState<string[]>([]);
+  const [titleMiss, setTitleMiss] = useState(false);
+  const pdfMark = (k: string) =>
+    fromPdf.includes(k) ? (
+      <span className="ml-2 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent" data-from-pdf={k} title="올린 PDF 첫 쪽에서 읽어 채웠어요. 틀리면 고쳐 주세요.">
+        PDF 에서 채움
+      </span>
+    ) : null;
+  const typed = (k: string, set: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    set(e.target.value);
+    setFromPdf((v) => v.filter((x) => x !== k));
+    if (k === "title") setTitleMiss(false);
+  };
   const fileRef = useRef<HTMLInputElement>(null);
 
   // KCI 키(.env.local 의 KCI_API_KEY)가 있을 때만 「KCI 에서 찾기」가 보인다
@@ -55,20 +71,24 @@ export function PaperForm({ material, existing = [], onSaved, onCancel }: { mate
       .catch(() => {});
   }, []);
 
-  async function lookup() {
+  /** q·blank 는 PDF 안의 DOI 로 자동으로 한 번 태울 때만: blank = PDF 에서 못 채워 아직 빈 칸 */
+  async function lookup(q = url, blank?: MetaKey[]) {
     setBusy("lookup");
     setLookupMsg(null);
     try {
-      const { paper: p } = await api<{ paper: PaperInfo }>(`/api/materials/paper?q=${encodeURIComponent(url)}`);
+      const { paper: p } = await api<{ paper: PaperInfo }>(`/api/materials/paper?q=${encodeURIComponent(q)}`);
       // 이미 적은 칸은 덮어쓰지 않는다
       setTitle((v) => v || p.title);
       setAuthors((v) => v || p.authors);
       setJournal((v) => v || p.journal);
       setYear((v) => v || p.year);
       if (!pdf) setContent((v) => v || p.abstract);
-      setLookupMsg({ tone: "ok", text: `DOI ${p.doi} 로 제목·저자·학술지·연도를 채웠어요.${p.abstract ? " 초록도 가져왔어요." : " 초록은 등록돼 있지 않아요 — 논문 화면에서 복사해 붙여 넣어 주세요."}${/[가-힣]/.test(p.title) ? "" : " 영어로 등록된 정보라서 제목·저자가 영어예요 — 우리말로 고쳐 적어도 돼요."}` });
+      if (blank) {
+        const got = blank.filter((k) => p[k]);
+        setLookupMsg({ tone: "ok", text: `PDF 안에 적힌 DOI ${p.doi} 를 링크 칸에 넣었어요.${got.length ? ` 비어 있던 ${got.map((k) => META_LABEL[k]).join("·")} 칸은 이 DOI 의 공개 정보로 채웠어요${got.some((k) => !/[가-힣]/.test(p[k])) ? "(영어로 등록된 정보예요 — 우리말로 고쳐 적어도 돼요)" : ""}.` : ""}` });
+      } else setLookupMsg({ tone: "ok", text: `DOI ${p.doi} 로 제목·저자·학술지·연도를 채웠어요.${p.abstract ? " 초록도 가져왔어요." : " 초록은 등록돼 있지 않아요 — 논문 화면에서 복사해 붙여 넣어 주세요."}${/[가-힣]/.test(p.title) ? "" : " 영어로 등록된 정보라서 제목·저자가 영어예요 — 우리말로 고쳐 적어도 돼요."}` });
     } catch (e) {
-      setLookupMsg({ tone: "warn", text: (e as Error).message });
+      setLookupMsg({ tone: "warn", text: blank ? `PDF 안에 적힌 DOI 를 링크 칸에 넣었어요. 다만 그 DOI 로 정보를 더 가져오지는 못했어요 — 빈 칸은 직접 채워 주세요. (${(e as Error).message})` : (e as Error).message });
     } finally {
       setBusy(null);
     }
@@ -102,11 +122,12 @@ export function PaperForm({ material, existing = [], onSaved, onCancel }: { mate
     if (!/\.pdf$/i.test(file.name)) return setPdfMsg({ tone: "bad", text: "PDF 파일만 올릴 수 있어요." });
     if (file.size > MAX_BYTES) return setPdfMsg({ tone: "bad", text: `파일이 너무 커요(${(file.size / 1024 / 1024).toFixed(1)}MB). 20MB까지 올릴 수 있어요.` });
     setBusy("pdf");
+    let auto: { q: string; blank: MetaKey[] } | null = null;
     try {
       const form = new FormData();
       form.append("file", file);
       form.append("only", "pdf");
-      const r = await api<{ text: string; chars: number; pages: number | null; scanned: boolean; title?: string | null; refsChars?: number }>("/api/extract", { method: "POST", body: form });
+      const r = await api<{ text: string; chars: number; pages: number | null; scanned: boolean; refsChars?: number; engChars?: number; abstract?: string; meta?: Partial<Record<MetaKey | "doi", string>> }>("/api/extract", { method: "POST", body: form });
       const pagesText = r.pages ? `${r.pages}쪽` : "쪽수 모름";
       if (r.scanned) {
         setPdfMsg({ tone: "warn", text: `글자를 못 읽었어요 — 초록만 사용해요. (${file.name}, ${pagesText}, 읽힌 글자 ${norm(r.text).length}자. 스캔한 그림 PDF로 보여요.)` });
@@ -114,19 +135,36 @@ export function PaperForm({ material, existing = [], onSaved, onCancel }: { mate
       }
       const text = r.text.trim();
       // 초록이 원문에 없으면 맨 앞에 남긴다(사용자가 적은 글을 버리지 않는다)
-      const abs = content.trim();
+      // 초록 칸이 비어 있으면 PDF 의 국문 초록으로 채운다(서버가 본문에서는 떼어 내 겹치지 않는다)
+      const abs = content.trim() || (r.abstract ?? "").trim();
       const keepAbs = !pdf && abs && !norm(text).includes(norm(abs).slice(0, 40));
-      if (!pdf) abstractBefore.current = content;
+      if (!pdf) abstractBefore.current = content.trim() ? content : abs;
       const body = (keepAbs ? `${abs}\n\n${text}` : text).slice(0, 200_000);
       setContent(body);
       setPdf({ fileName: file.name, pages: r.pages, chars: body.length });
-      setTitle((v) => v || r.title || file.name.replace(/\.pdf$/i, ""));
-      setPdfMsg({ tone: "ok", text: `원문 ${pagesText} · ${body.length.toLocaleString()}자를 본문으로 넣었어요. PDF 파일은 보관하지 않아요(글자만).${r.refsChars ? ` 참고문헌 ${r.refsChars.toLocaleString()}자는 분석에 쓰이지 않아 뺐어요.` : ""}${text.length > 200_000 ? " 20만 자까지만 넣었어요." : ""}` });
+      // 제목·저자·학술지·연도: 비어 있는 칸만 PDF 첫 쪽에서 읽은 값으로 채운다(파일 이름을 제목으로 넣지 않는다)
+      const m = r.meta ?? {};
+      const cur: Record<MetaKey, [string, (v: string) => void]> = { title: [title, setTitle], authors: [authors, setAuthors], journal: [journal, setJournal], year: [year, setYear] };
+      const keys = Object.keys(cur) as MetaKey[];
+      const filled: string[] = keys.filter((k) => !cur[k][0].trim() && (m[k] ?? "").trim());
+      filled.forEach((k) => cur[k as MetaKey][1](m[k as MetaKey]!.trim()));
+      setTitleMiss(!title.trim() && !filled.includes("title"));
+      // PDF 안에 DOI 가 있고 링크 칸이 비었으면 넣고, 「정보 채우기」를 한 번 태워 남은 빈 칸을 채운다
+      if (m.doi && !url.trim()) {
+        const q = `https://doi.org/${m.doi}`;
+        setUrl(q);
+        auto = { q, blank: keys.filter((k) => !cur[k][0].trim() && !filled.includes(k)) };
+        filled.push("url");
+      }
+      setFromPdf((v) => [...new Set([...v, ...filled])]);
+      const cut = [r.engChars ? `영어 초록 ${r.engChars.toLocaleString()}자` : "", r.refsChars ? `참고문헌 ${r.refsChars.toLocaleString()}자` : ""].filter(Boolean).join("·");
+      setPdfMsg({ tone: "ok", text: `원문 ${pagesText} · ${body.length.toLocaleString()}자를 본문으로 넣었어요. PDF 파일은 보관하지 않아요(글자만).${cut ? ` ${cut}는 분석에 쓰이지 않아 뺐어요.` : ""}${text.length > 200_000 ? " 20만 자까지만 넣었어요." : ""}` });
     } catch (e) {
       setPdfMsg({ tone: "bad", text: (e as Error).message });
     } finally {
       setBusy(null);
     }
+    if (auto) await lookup(auto.q, auto.blank);
   }
   function removePdf() {
     setContent(abstractBefore.current ?? "");
@@ -199,28 +237,28 @@ export function PaperForm({ material, existing = [], onSaved, onCancel }: { mate
         </div>
       ) : null}
 
-      <Field label="논문 링크 또는 DOI" hint="DBpia·KCI·RISS 등 논문 화면의 주소. DOI(10.으로 시작)가 들어 있으면 「정보 채우기」로 제목·저자·학술지·연도를 채워요.">
+      <Field label={<>논문 링크 또는 DOI{pdfMark("url")}</>} hint="DBpia·KCI·RISS 등 논문 화면의 주소. DOI(10.으로 시작)가 들어 있으면 「정보 채우기」로 제목·저자·학술지·연도를 채워요.">
         <div className="flex gap-2">
-          <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… 또는 https://doi.org/10.…" maxLength={2000} />
-          <Button type="button" className="shrink-0 cursor-pointer" onClick={lookup} loading={busy === "lookup"} disabled={!u} title="DOI 로 공개 서지 정보(Crossref)에서 채워요">
+          <Input value={url} onChange={typed("url", setUrl)} placeholder="https://… 또는 https://doi.org/10.…" maxLength={2000} />
+          <Button type="button" className="shrink-0 cursor-pointer" onClick={() => lookup()} loading={busy === "lookup"} disabled={!u} title="DOI 로 공개 서지 정보(Crossref)에서 채워요">
             {busy === "lookup" ? null : <Wand2 size={15} />} 정보 채우기
           </Button>
         </div>
       </Field>
       {lookupMsg ? <Notice tone={lookupMsg.tone}>{lookupMsg.text}</Notice> : null}
 
-      <Field label="제목" required>
-        <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required />
+      <Field label={<>제목{pdfMark("title")}</>} required hint={titleMiss ? <span className="font-semibold text-bad" data-title-miss>제목을 못 읽었어요 — 직접 적어 주세요.</span> : undefined}>
+        <Input value={title} onChange={typed("title", setTitle)} maxLength={200} required />
       </Field>
       <div className="grid gap-4 sm:grid-cols-[2fr_2fr_1fr]">
-        <Field label="저자">
-          <Input value={authors} onChange={(e) => setAuthors(e.target.value)} maxLength={150} placeholder="(예시) 김하늘, 이바다" />
+        <Field label={<>저자{pdfMark("authors")}</>}>
+          <Input value={authors} onChange={typed("authors", setAuthors)} maxLength={150} placeholder="(예시) 김하늘, 이바다" />
         </Field>
-        <Field label="학술지">
-          <Input value={journal} onChange={(e) => setJournal(e.target.value)} maxLength={150} placeholder="(예시) 국어교육연구" />
+        <Field label={<>학술지{pdfMark("journal")}</>}>
+          <Input value={journal} onChange={typed("journal", setJournal)} maxLength={150} placeholder="(예시) 국어교육연구" />
         </Field>
-        <Field label="연도">
-          <Input value={year} onChange={(e) => setYear(e.target.value)} maxLength={50} placeholder="2024" />
+        <Field label={<>연도{pdfMark("year")}</>}>
+          <Input value={year} onChange={typed("year", setYear)} maxLength={50} placeholder="2024" />
         </Field>
       </div>
 

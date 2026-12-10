@@ -242,15 +242,22 @@ async def extract(file: UploadFile = File(...)):
         tmp.flush()
         try:
             if suffix.lower() == ".pdf":  # markitdown 은 2단 논문의 좌우 단을 섞는다 → pdftext(pdfminer)
-                from pdftext import pdf_text
+                from pdftext import pdf_meta, pdf_text
 
                 pdf = pdf_text(tmp.name)
+                try:  # 제목·저자·학술지·연도·DOI 는 못 뽑아도 글은 돌려준다
+                    meta = pdf_meta(tmp.name)
+                except Exception:
+                    meta = {}
                 return {
                     "text": pdf["text"],
                     "chars": len(pdf["text"]),
-                    "title": None,
+                    "title": meta.get("title") or None,
+                    "meta": meta,
+                    "abstract": pdf["abstract"],
                     "pages": pdf["pages"],
                     "refsChars": pdf["refs_chars"],
+                    "engChars": pdf["eng_chars"],
                     "warning": None if pdf["text"].strip() else "글자를 찾지 못했어요. 스캔한 이미지 PDF일 수 있어요.",
                 }
             result = MarkItDown().convert(tmp.name)

@@ -113,7 +113,7 @@ export const FloatField = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLI
   },
 );
 
-export function Field({ label, hint, error, children, required }: { label: string; hint?: ReactNode; error?: string | null; children: ReactNode; required?: boolean }) {
+export function Field({ label, hint, error, children, required }: { label: ReactNode; hint?: ReactNode; error?: string | null; children: ReactNode; required?: boolean }) {
   return (
     <label className="block">
       <span className="mb-2 block text-[15px] font-semibold leading-snug text-ink">
