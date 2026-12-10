@@ -28,13 +28,16 @@ export function DocTitle({ field, editable }: { field: string; editable: boolean
     return title ? <h1 className="text-[28px] font-bold leading-tight tracking-tight sm:text-[32px]">{title}</h1> : null;
   }
   return (
-    <input
+    // 한 줄 입력칸이면 긴 제목이 잘려서, 글 길이만큼 줄이 늘어나는 칸(줄바꿈은 막음)
+    <textarea
+      rows={1}
       value={title}
-      onChange={(e) => setTitle(e.target.value)}
+      onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
+      onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.preventDefault()}
       maxLength={80}
       placeholder="제목을 써 주세요"
       aria-label="글 제목"
-      className="doc-title w-full bg-transparent text-[28px] font-bold leading-tight tracking-tight outline-none placeholder:text-ink-3/60 sm:text-[32px]"
+      className="doc-title block w-full resize-none bg-transparent [field-sizing:content] text-[28px] font-bold leading-tight tracking-tight outline-none placeholder:text-ink-3/60 sm:text-[32px]"
     />
   );
 }

@@ -248,13 +248,14 @@ function OutlineStage() {
   const groups = loose.length ? [...clusters, { id: "_loose", name: "묶음에 넣지 않은 자료", keywords: [], materialIds: loose }] : clusters;
 
   return (
-    <div className="mx-auto max-w-6xl">
+    // @container: 왼쪽 안내 칸이 열리면 화면이 넓어도 쓸 폭이 좁아진다 → 화면 폭(lg)이 아니라 실제 폭으로 두 칸/한 칸을 정한다
+    <div className="@container mx-auto max-w-6xl">
       <SectionTitle title="조직하기" desc="선정한 자료를 개요의 어느 칸에 쓸지 정해요. 왼쪽 자료를 오른쪽 칸으로 끌어다 놓아요." />
       <PlanSummary className={gen.merged ? "mb-3" : "mb-8"} />
       {gen.merged ? <p className="mb-8 text-[13px] text-ink-3">자료 모으기·분석하기를 각자 했어요. 모둠원 각자가 선정한 자료를 모아 보여 줘요.</p> : null}
-      <div className="grid gap-10 lg:grid-cols-[300px_1fr]">
+      <div className="grid gap-10 @[760px]:grid-cols-[300px_minmax(0,1fr)]">
         {/* 끄는 카드가 오른쪽 개요 칸 밑으로 숨지 않게, 끄는 동안 이 칸을 위로 올린다 */}
-        <aside className={clsx("panel p-5 lg:sticky lg:top-24 lg:self-start", dnd.dragging && "z-30")}>
+        <aside className={clsx("panel p-5 @[760px]:sticky @[760px]:top-24 @[760px]:self-start", dnd.dragging && "z-30")}>
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="text-lg font-bold tracking-tight">자료</h2>
             <Segmented
@@ -513,28 +514,31 @@ function SectionCard({
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <input
+            {/* 한 줄 입력칸이면 긴 소제목이 잘려서, 글 길이만큼 줄이 늘어나는 칸(줄바꿈은 막음) */}
+            <textarea
+              rows={1}
               value={s.title}
-              onChange={(e) => update("title", e.target.value)}
+              onChange={(e) => update("title", e.target.value.replace(/\n/g, " "))}
+              onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.preventDefault()}
               disabled={!canEdit}
               maxLength={60}
               aria-label="칸 제목"
               placeholder="소제목"
-              className="w-full bg-transparent text-lg font-bold tracking-tight outline-none placeholder:text-ink-3 disabled:text-ink"
+              className="w-full resize-none bg-transparent text-lg font-bold tracking-tight outline-none [field-sizing:content] placeholder:text-ink-3 disabled:text-ink"
             />
             <FocusDots stage="organize" focus={s.id} />
           </div>
           {SCAFFOLD_CONFIG.enabled ? <label htmlFor={`point-${s.id}`} className="mt-2 block text-xs font-semibold text-ink-3">{SCAFFOLD_CONTENT.pointLabel}</label> : null}
           <Textarea
             id={`point-${s.id}`}
-            rows={1}
+            rows={2}
             value={s.point}
             onChange={(e) => update("point", e.target.value)}
             disabled={!canEdit}
             maxLength={800}
             placeholder={SCAFFOLD_CONFIG.enabled ? SCAFFOLD_CONTENT.pointExamples[s.role] : s.role === "intro" ? "화제를 어떻게 소개하고 독자의 관심을 끌까요?" : s.role === "conclusion" ? "무엇을 정리하고 강조할까요?" : "이 부분에서 전할 중심 내용"}
-            // 짝 맞추기에서 보낸 칸(시험용 반)만: 주장 글 길이에 맞춰 칸이 스스로 커진다(다른 반 칸 모양은 그대로)
-            className={clsx("mt-1 !bg-transparent !px-0 py-1 text-sm text-ink-2 !shadow-none focus:!shadow-none", s.pairId && "[field-sizing:content]")}
+            // 모든 반: 글(또는 예시 문장) 길이에 맞춰 칸이 스스로 커진다, 최소 2줄. ponytail: field-sizing 을 모르는 브라우저(Firefox)는 2줄 + 스크롤
+            className="mt-1 block min-h-[3.25rem] !bg-transparent !px-0 py-1 text-sm text-ink-2 !shadow-none [field-sizing:content] focus:!shadow-none"
           />
           {/* 짝 맞추기에서 보낸 칸(시험용 반): 주장 = 위 핵심 문장, 이음말은 여기 보여 주고 짝 맞추기에서 고친다 */}
           {s.pairId ? (
