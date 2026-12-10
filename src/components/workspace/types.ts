@@ -36,7 +36,8 @@ export type Me = {
     sandbox?: boolean;
     enabledMethods: string[];
   };
-  groups: { id: string; name: string; roomId: string; students: number; materials: number }[];
+  /** seed: 시험용 반의 「예시 채우기」 상태(가장 최근 것) */
+  groups: { id: string; name: string; roomId: string; students: number; materials: number; seed?: { status: "running" | "done" | "failed" | "cleared"; step: number; total: number; label: string; set?: number; scope?: "plan" | "collect" | "analyze" | "all"; mode?: "replace" | "fill"; error?: string; skipped?: string[] } }[];
 };
 
 export type Term = { term: string; weight: number; tf?: number; idf?: number; count?: number };

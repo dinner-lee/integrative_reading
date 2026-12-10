@@ -67,6 +67,18 @@ export function StudentWorkspace() {
   }
 
   if (!me.group) return <NoGroup me={me} onChosen={reload} />;
+  // 시험용 반: 내 모둠에 예시를 넣는 동안은 모둠 공간을 닫고 기다린다(다 되면 저절로 들어간다)
+  if (me.groups.some((g) => g.id === me.group!.id && g.seed?.status === "running")) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center px-4">
+        <Card className="w-full max-w-md p-6">
+          <h1 className="text-lg font-bold">⏳ 「{me.group.name}」 모둠에 예시를 넣는 중이에요</h1>
+          <p className="mb-4 mt-1 text-sm text-ink-2">다 되면 저절로 들어가요.</p>
+          <SandboxGroups me={me} reload={reload} />
+        </Card>
+      </main>
+    );
+  }
 
   const others = me.groups.filter((g) => g.id !== me.group!.id);
 
@@ -178,7 +190,7 @@ function NoGroup({ me, onChosen }: { me: Me; onChosen: () => void }) {
             <p className="mb-4 mt-2 text-sm text-ink-2">함께할 모둠을 골라 주세요.</p>
             <div className="grid grid-cols-2 gap-2">
               {me.groups.map((g) => (
-                <Button key={g.id} onClick={() => choose(g.id)} loading={busy === g.id} disabled={!!busy}>
+                <Button key={g.id} onClick={() => choose(g.id)} loading={busy === g.id} disabled={!!busy || g.seed?.status === "running"} title={g.seed?.status === "running" ? "아직 예시를 넣는 중이에요" : undefined}>
                   {g.name} <span className="text-xs text-ink-3">{g.students}명</span>
                 </Button>
               ))}
