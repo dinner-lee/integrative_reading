@@ -27,4 +27,4 @@
 .q-board li { display: flex; gap: 0.5rem; align-items: baseline; min-height: 2.25rem; padding: 0.4rem 0.25rem; border-bottom: 1px dashed var(--line); }
 .q-board li:last-child { border-bottom: 0; }
 .q-board .n { width: 1.5rem; flex-shrink: 0; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-3); }
-.q-board .ph { font-style: italic; color: color-mix(in oklch, var(--ink-3) 70%, transparent); }
+.q-board .ph { font-style: italic; color: color-mix(in oklch, var(--ink-3) 85%, transparent); } /* 흰 바탕 대비 약 3.5:1 (본문 글자는 약 16:1) */

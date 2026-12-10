@@ -88,7 +88,7 @@ function Memo({ label }: { label: string }) {
           value={text ?? ""}
           disabled={text === null}
           maxLength={300}
-          placeholder={text === null ? "불러오는 중…" : "예: 결과를 사람이 다시 확인해야 한다는 뜻"}
+          placeholder={text === null ? "불러오는 중…" : "(예시 문장) 결과를 사람이 다시 확인해야 한다는 뜻"}
           onChange={(e) => {
             setText(e.target.value);
             setStatus("");

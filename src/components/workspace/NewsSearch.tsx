@@ -214,7 +214,7 @@ export function NewsSearch({ existing, onDone, storeKey }: { existing: Material[
   return (
     <div className="relative space-y-4" data-testid="news-search">
       <form onSubmit={search} className="flex gap-2">
-        <Input value={s.q} onChange={(e) => write(storeKey, { q: e.target.value })} placeholder="예: 필터버블" aria-label="검색 키워드" maxLength={100} autoFocus disabled={!!run} />
+        <Input value={s.q} onChange={(e) => write(storeKey, { q: e.target.value })} placeholder="(예시) 필터버블" aria-label="검색 키워드" maxLength={100} autoFocus disabled={!!run} />
         <Button type="submit" variant="primary" className="shrink-0 whitespace-nowrap" disabled={!!busy || !!run || !s.q.trim()}>
           <Search size={15} /> 찾기
         </Button>

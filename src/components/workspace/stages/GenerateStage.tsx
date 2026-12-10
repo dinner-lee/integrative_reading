@@ -332,7 +332,7 @@ function ClusterCard({
             <Input
               value={c.name}
               onChange={(e) => update("name", e.target.value)}
-              placeholder="묶음 이름을 함께 붙여 보세요 (예: 통학로 안전)"
+              placeholder="묶음 이름을 함께 붙여 보세요 (예시: 통학로 안전)"
               disabled={!canEdit}
               maxLength={40}
               className="h-9 font-semibold"

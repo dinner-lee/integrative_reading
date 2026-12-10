@@ -79,7 +79,7 @@ export function PlanStage() {
           desc={personal ? "화제, 형식, 목적, 독자를 각자 정해요." : "화제, 형식, 목적, 독자를 함께 정해요."}
         >
         <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
-          <Field label="화제" hint={<LimitHint value={plan?.topic ?? ""} max={80}>예: 자전거 통학</LimitHint>}>
+          <Field label="화제" hint={<LimitHint value={plan?.topic ?? ""} max={80}>(예시) 자전거 통학</LimitHint>}>
             <Input value={plan?.topic ?? ""} onChange={(e) => setPlan("topic", e.target.value)} disabled={!canEdit} maxLength={80} />
           </Field>
           <div>

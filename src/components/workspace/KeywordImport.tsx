@@ -122,7 +122,7 @@ export function KeywordImport({ existing, onDone }: { existing: Material[]; onDo
         }}
       >
         <Field label="키워드">
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="예: 청소년 스마트폰 사용" disabled={locked} />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="(예시) 청소년 스마트폰 사용" disabled={locked} />
         </Field>
         <Field label={`개수(최대 ${MAX_IMPORT})`}>
           <Input type="number" min={1} max={MAX_IMPORT} value={n} onChange={(e) => setN(Math.min(MAX_IMPORT, Math.max(1, Number(e.target.value) || 1)))} disabled={locked} />

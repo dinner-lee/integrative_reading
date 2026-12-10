@@ -203,10 +203,10 @@ export function MaterialForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={f.isOnline ? "만든 곳·글쓴이" : "지은이·펴낸 곳"} hint="출처 목록에 쓰여요.">
-          <Input value={f.source} onChange={(e) => set("source", e.target.value)} maxLength={200} placeholder={f.isOnline ? "예: 한국교통안전공단" : "예: 김철수, 푸른출판사"} />
+          <Input value={f.source} onChange={(e) => set("source", e.target.value)} maxLength={200} placeholder={f.isOnline ? "(예시) 한국교통안전공단" : "(예시) 김철수, 푸른출판사"} />
         </Field>
         <Field label="발행일·작성일">
-          <Input value={f.publishedAt} onChange={(e) => set("publishedAt", e.target.value)} maxLength={50} placeholder="예: 2025.3.14" />
+          <Input value={f.publishedAt} onChange={(e) => set("publishedAt", e.target.value)} maxLength={50} placeholder="(예시) 2025.3.14" />
         </Field>
       </div>
 

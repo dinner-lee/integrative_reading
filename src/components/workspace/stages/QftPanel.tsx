@@ -212,10 +212,10 @@ export function QftPanel() {
       <ul className="grid gap-2 sm:grid-cols-2"><li><StepNum n={1} className="mr-1.5" />최대한 많이 만들기</li><li><StepNum n={2} className="mr-1.5" />토론·판단·정답 말하기 금지</li><li><StepNum n={3} className="mr-1.5" />말한 그대로 적기</li><li><StepNum n={4} className="mr-1.5" />진술문은 질문으로 바꾸기</li></ul>
       <div className="flex gap-2"><Input aria-label="새 질문" value={draft} disabled={!editable} onChange={(e) => setDraft(e.target.value)} /><button type="button" disabled={!editable || !draft.trim()} onClick={() => { mutate("add", draft); setDraft(""); }} className="shrink-0 whitespace-nowrap rounded-xl border border-line px-3">질문 추가</button></div>
       <div data-qboard className="rounded-xl border border-line bg-surface px-4 py-3">
-        <p className="mb-1 flex flex-wrap items-baseline justify-between gap-2 font-semibold">질문 목록 <span className="text-xs font-normal text-ink-3">{questions.length ? "여기 쌓인 질문이 1-3 질문 모음으로 가요" : "아직 비어 있어요. 흐린 글은 예시예요(저장되지 않아요)."}</span></p>
+        <p className="mb-1 flex flex-wrap items-baseline justify-between gap-2 font-semibold">질문 목록 <span className="text-xs font-normal text-ink-3">{questions.length ? "여기 쌓인 질문이 1-3 질문 모음으로 가요" : "아직 비어 있어요. 흐린 글 「(예시 문장)」은 보기일 뿐, 저장되지 않아요."}</span></p>
         <ol className="q-board">
           {questions.map((q, i) => <li key={q.id}><span className="n">{i + 1}.</span><span>{q.text}</span></li>)}
-          {Array.from({ length: Math.max(0, BOARD_ROWS - questions.length) }, (_, i) => <li key={`blank${i}`} aria-hidden><span className="n">{questions.length + i + 1}.</span>{!questions.length && QUESTION_PLACEHOLDERS[i] ? <span className="ph">예: {QUESTION_PLACEHOLDERS[i]}</span> : null}</li>)}
+          {Array.from({ length: Math.max(0, BOARD_ROWS - questions.length) }, (_, i) => <li key={`blank${i}`} aria-hidden><span className="n">{questions.length + i + 1}.</span>{!questions.length && QUESTION_PLACEHOLDERS[i] ? <span className="ph">(예시 문장) {QUESTION_PLACEHOLDERS[i]}</span> : null}</li>)}
         </ol>
       </div>
     </>, undefined, `만든 질문 ${questions.length}개 → 다음: 1-3 분류`)}

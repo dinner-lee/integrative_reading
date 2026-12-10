@@ -467,7 +467,7 @@ function RunNote({ run, canEdit }: { run: RunFull; canEdit: boolean }) {
   if (!canEdit) return <p className="text-sm text-ink-2">{run.note || "아직 적지 않았어요."}</p>;
   return (
     <div>
-      <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} onBlur={save} maxLength={4000} placeholder="예: 불용어에 '자전거'를 넣었더니 광고 자료가 건강 묶음에서 빠졌다." className="text-sm" />
+      <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} onBlur={save} maxLength={4000} placeholder="(예시 문장) 불용어에 '자전거'를 넣었더니 광고 자료가 건강 묶음에서 빠졌다." className="text-sm" />
       <p className="mt-1 h-4 text-right text-xs text-ink-3">{saved === "saving" ? "저장하는 중…" : saved === "saved" ? "저장했어요" : ""}</p>
     </div>
   );
