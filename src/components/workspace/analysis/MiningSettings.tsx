@@ -85,7 +85,7 @@ function MiniMap({ rows, focus, onPick }: { rows: Row[]; focus: string | null; o
   const ext = Math.max(60, ...dots.map((d) => Math.max(Math.abs(d.x), Math.abs(d.y)) + d.size + 14));
   if (!rows.length) return <p className="p-4 text-[13px] text-ink-3">지도에 올라갈 낱말이 없어요. 기준을 낮추거나 올릴 개수를 늘려 보세요.</p>;
   return (
-    <div className="flex h-full min-h-[180px] flex-col">
+    <div className="flex h-full flex-col">
       <svg viewBox={`${-ext} ${-ext} ${ext * 2} ${ext * 2}`} className="min-h-0 w-full flex-1" role="img" aria-label={`낱말 지도 미리보기: 낱말 ${rows.length}개`} data-testid="ms-minimap">
         {dots.map(({ r, x, y, size }, i) => {
           const on = focus === r.text;
