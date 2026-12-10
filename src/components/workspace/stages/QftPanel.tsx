@@ -6,9 +6,8 @@ import { nanoid } from "nanoid";
 import { useEffect, useRef, useState } from "react";
 import type { QftQuestion } from "../../../../liveblocks.config";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
-import { CoachButton } from "../CoachButton";
-import { TipButton } from "../TipButton";
-import { focusWords, passages, questionTip, reasonTip, type Tip } from "@/lib/tips";
+import { TipBox, TipButton } from "../TipButton";
+import { QUESTION_KINDS, classifyQuestion, focusWords, passages, questionTip, reasonTip, type Tip } from "@/lib/tips";
 import { useMaterials } from "../hooks";
 import { QFT_CONTENT } from "@/lib/qft-content";
 import { SCENARIO_DETAILS } from "@/lib/qft-scenario-details";
@@ -121,6 +120,25 @@ function ChosenScenario({ focus }: { focus: string }) {
   </div>;
 }
 
+/**
+ * 질문 카드마다 달리는 「💡 Tip」: 그 질문이 닫힌·열린 중 어느 쪽에 가까운지와 이유(규칙으로 가늠, AI 없음), 반대 꼴로 바꾸는 방법 한 줄.
+ * 고치라고 하지 않고, 학생이 놓은 칸과 다르면 「한 번 더 생각해 볼까요?」만 덧붙인다. 완성 문장은 쓰지 않는다.
+ */
+function QuestionKindTip({ text, mark }: { text: string; mark: "" | "open" | "closed" }) {
+  const [open, setOpen] = useState(false);
+  const k = classifyQuestion(text);
+  return <div className="mt-2" onPointerDown={(e) => e.stopPropagation()}>
+    <button type="button" data-testid="card-tip" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="cursor-pointer rounded border border-line px-2 py-1 text-xs">💡 Tip</button>
+    {open ? <TipBox className="mt-1.5" >
+      <span style={{ animation: "enter-fade 0.2s ease-out" }}>
+        {k.kind === "either" ? "둘 다 될 수 있어요 — " : <>이 질문은 <strong className="font-extrabold">{QUESTION_KINDS[k.kind].name}</strong>에 가까워요 — </>}{k.reason}
+        {mark && k.kind !== "either" && mark !== k.kind ? <span className="block">지금은 {QUESTION_KINDS[mark].name} 칸에 있어요. 한 번 더 생각해 볼까요?</span> : null}
+        <span className="mt-1 block text-xs font-normal">{k.swap}</span>
+      </span>
+    </TipBox> : null}
+  </div>;
+}
+
 export function QftPanel() {
   const { viewer, canEdit, groupId } = useRoomCtx();
   const { materials } = useMaterials(groupId);
@@ -216,12 +234,12 @@ export function QftPanel() {
   </span>;
   const card = (q: (typeof questions)[number]) => <DraggableItem key={q.id} id={q.id} layoutId={`qft-${q.id}`} enabled={editable} handlers={drag.handlers(q.id)} className="my-2 rounded-xl border border-line bg-surface p-3">
     <p>{q.text}</p><p className="text-xs text-ink-3">{q.authorName}{q.parentId ? ` · 원본에서 바꾼 질문: ${questions.find((item) => item.id === q.parentId)?.text ?? ""}` : ""}</p>
-    {editable && SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.coachApi && <CoachButton kind="question" getInput={() => ({ text: q.text, context: [qft?.focus ?? ""] })} />}
+    <QuestionKindTip text={q.text} mark={q.mark} />
     {editable && <div className="mt-2 flex flex-wrap gap-2 text-xs">{([ ["", "질문 모음"], ["closed", "닫힌 칸"], ["open", "열린 칸"] ] as const).map(([id, label]) => <button type="button" key={id} className="rounded border border-line px-2 py-1" onClick={() => move(q.id, id)}>{label}</button>)}{q.mark !== "" && [0, 1, 2].map((i) => <button type="button" key={i} className="rounded border border-line px-2 py-1" onClick={() => move(q.id, `rank${i}`)}>{i + 1}위</button>)}</div>}
   </DraggableItem>;
   const dragged = questions.find((q) => q.id === drag.dragging);
   const zoneClass = (valid: boolean, target: string) => SCAFFOLD_CONFIG.dropPulse && dragged ? dropClass(drag.over === target, true, valid) : "";
-  const zone = (mark: "" | "closed" | "open", title: string) => <div data-drop={mark || "pool"} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(mark !== dragged?.mark, mark || "pool")}`}><h4 className="font-semibold">{title}</h4><ul>{questions.filter((q) => q.mark === mark && !selected.includes(q.id)).map(card)}</ul>{mark !== "" && !dragged && !questions.some((q) => q.mark === mark && !selected.includes(q.id)) ? emptySlot(mark, "plan.classify", ['[data-drop="pool"]'], `위 질문 모음의 카드를 여기로 끌거나 '${mark === "closed" ? "닫힌" : "열린"} 칸' 단추를 눌러요`) : null}</div>;
+  const zone = (mark: "" | "closed" | "open", title: string) => <div data-drop={mark || "pool"} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(mark !== dragged?.mark, mark || "pool")}`}><h4 className="font-semibold">{title}</h4>{mark ? <p data-kind-def={mark} className="mt-0.5 text-xs leading-relaxed text-ink-2">{QUESTION_KINDS[mark].def}<span className="mt-0.5 block italic text-ink-3">(예시 문장) {QUESTION_KINDS[mark].example}</span></p> : null}<ul>{questions.filter((q) => q.mark === mark && !selected.includes(q.id)).map(card)}</ul>{mark !== "" && !dragged && !questions.some((q) => q.mark === mark && !selected.includes(q.id)) ? emptySlot(mark, "plan.classify", ['[data-drop="pool"]'], `질문 모음의 카드를 여기로 끌거나 '${mark === "closed" ? "닫힌" : "열린"} 칸' 단추를 눌러요`) : null}</div>;
   const focus = qft?.focus ?? "";
   const writing = editing;
   /** 말풍선 단계 배지와 같은 번호·모양으로 하위 단계마다 따로 카드 */
@@ -248,7 +266,8 @@ export function QftPanel() {
     const g = STEP_GUIDE_CONTENT[key];
     return <section data-guide={key} aria-label={`${g.step} 단계 ${title ?? g.title}`} className="panel px-6 py-6 text-sm sm:px-8 sm:py-7">
       <h2 className="mb-4 flex flex-wrap items-center gap-2 text-lg font-bold tracking-tight"><StepNum n={g.step} stage="plan" />{title ?? g.title}{status ? <span data-flow-status className="ml-auto rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-ink-2">{status}</span> : null}</h2>
-      <div className="space-y-4">{children}</div>
+      {/* @container: 1-3 세 칸·1-4 순위 칸은 브라우저 폭이 아니라 이 카드가 실제로 쓰는 폭으로 가로/세로를 정한다 */}
+      <div className="@container space-y-4">{children}</div>
     </section>;
   };
   /** 블록 사이: 질문 카드가 다음 블록으로 흘러간다는 걸 보여 주는 연결선 + 한 줄 */
@@ -291,12 +310,25 @@ export function QftPanel() {
     </>, undefined, `만든 질문 ${questions.length}개 → 다음: 1-3 분류`)}
     {flow("1-2에서 만든 질문이 여기 1-3 질문 모음으로 와요")}
     {block("classify", <>
-      <p>질문 카드를 끌거나 버튼을 눌러 분류해요.</p>{zone("", "질문 모음")}{flow("여기 카드를 아래 닫힌/열린 칸으로 옮겨요")}<div className="grid gap-3 sm:grid-cols-2">{zone("closed", "닫힌 질문")}{zone("open", "열린 질문")}</div>
+      <div><p>질문 카드를 끌거나 버튼을 눌러 분류해요. 카드마다 있는 「💡 Tip」을 누르면 그 질문이 어느 쪽에 가까운지와 이유를 볼 수 있어요.</p>
+        <details data-kind-help className="mt-1.5"><summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs font-semibold"><span aria-hidden className="flex h-4 w-4 items-center justify-center rounded-full bg-ink-3 text-[11px] text-white">?</span>닫힌 질문·열린 질문이 뭐예요</summary>
+          <div className="mt-2 space-y-1.5 rounded-xl bg-paper-2 p-3 leading-relaxed" style={{ animation: "enter-fade 0.2s ease-out" }}>
+            {(["closed", "open"] as const).map((k) => <p key={k}><strong>{QUESTION_KINDS[k].name}</strong>: {QUESTION_KINDS[k].def}. <span className="italic text-ink-3">(예시 문장) {QUESTION_KINDS[k].example}</span></p>)}
+            <p>헷갈리면 이렇게 물어보세요: 「이 질문에 한마디(예/아니오, 이름, 숫자)로 답할 수 있나?」 그렇다면 닫힌 질문, 이유를 풀어 말해야 하면 열린 질문이에요.</p>
+            <p className="text-ink-2">{QUESTION_KINDS.note}</p>
+          </div>
+        </details></div>{/* 카드 안쪽 폭 800px 이상: 질문 모음 | → | 닫힌 | 열린 (4:3:3, 같은 높이). 그보다 좁으면 질문 모음이 위, 닫힌·열린이 아래 */}
+      <div data-zones className="grid gap-3 @[800px]:grid-cols-[4fr_auto_3fr_3fr]">
+        {zone("", "질문 모음")}
+        <div className="@[800px]:hidden">{flow("여기 카드를 아래 닫힌/열린 칸으로 옮겨요")}</div>
+        <div data-flow-side aria-hidden className="hidden flex-col items-center justify-center gap-1 text-xs font-medium text-ink-2 @[800px]:flex"><span className="[writing-mode:vertical-rl]">옆 칸으로 옮겨요</span><span className="text-base leading-none text-accent">→</span></div>
+        <div className="grid gap-3 sm:grid-cols-2 @[800px]:contents">{zone("closed", "닫힌 질문")}{zone("open", "열린 질문")}</div>
+      </div>
       {pending && <div className="rounded-xl bg-paper-2 p-3"><label className="block font-semibold">열린 질문으로 바꿔 써 보세요 <span className="block font-normal">{questions.find((q) => q.id === pending)?.text}</span><Input value={rewrite} onChange={(e) => setRewrite(e.target.value)} /></label><button type="button" disabled={!rewrite.trim()} onClick={() => { mutate("rewrite", rewrite, pending); setPending(null); }} className="mr-3 mt-2 underline">변환본 만들기</button><button type="button" onClick={() => setPending(null)} className="underline">취소</button></div>}
     </>, undefined, `들어온 질문 ${questions.length}개 · 분류 ${sorted}개 → 다음: 1-4`)}
     {flow("1-3에서 닫힌·열린 칸으로 나눈 질문이 1-4 순위 칸으로 와요")}
     {block("priority", <>
-      <p className="font-semibold">닫힌·열린 질문의 우선순위 1~3위</p><div className="grid gap-3 sm:grid-cols-3">{[0, 1, 2].map((i) => { const q = questions.find((item) => item.id === selected[i]); return <div key={i} data-drop={`rank${i}`} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(!!dragged?.mark, `rank${i}`)}`}><strong>{i + 1}위</strong>{q ? <><ul>{card(q)}</ul>{editable && <button type="button" className="underline" onClick={() => mutate("unpick", q.id)}>순위에서 빼기</button>}</> : !dragged ? emptySlot(`rank${i}`, "plan.rank", ['[data-drop="closed"]', '[data-drop="open"]'], `위 닫힌·열린 칸의 카드를 여기로 끌거나 '${i + 1}위' 단추를 눌러요`) : null}</div>; })}</div>
+      <p className="font-semibold">닫힌·열린 질문의 우선순위 1~3위</p><div data-ranks className="grid gap-3 @[800px]:grid-cols-3">{[0, 1, 2].map((i) => { const q = questions.find((item) => item.id === selected[i]); return <div key={i} data-drop={`rank${i}`} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(!!dragged?.mark, `rank${i}`)}`}><strong>{i + 1}위</strong>{q ? <><ul>{card(q)}</ul>{editable && <button type="button" className="underline" onClick={() => mutate("unpick", q.id)}>순위에서 빼기</button>}</> : !dragged ? emptySlot(`rank${i}`, "plan.rank", ['[data-drop="closed"]', '[data-drop="open"]'], `위 닫힌·열린 칸의 카드를 여기로 끌거나 '${i + 1}위' 단추를 눌러요`) : null}</div>; })}</div>
       <p aria-live="polite">{rankMessage?.text}</p><div className="relative flex items-end gap-2"><label className="block min-w-0 flex-1 font-semibold">고른 이유<Input aria-label="고른 이유" value={qft?.reason ?? ""} disabled={!editable} onChange={(e) => mutate("reason", e.target.value)} /></label><TipButton className="mb-1" tip={reasonTip} onHead={editable ? (h) => mutate("reason", h + (qft?.reason ?? "").replace(/^\s+/, "")) : undefined} /></div>
     </>, undefined, `분류된 질문 ${sorted}개 · 고름 ${picked}/3 → 다음: 1-5`)}
     {flow("1-4에서 고른 1~3위 질문이 1-5로 와요")}

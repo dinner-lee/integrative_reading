@@ -1,8 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Tip } from "@/lib/tips";
 import { useFloatDrag } from "./useFloatDrag";
+
+/**
+ * 모든 Tip 글의 공통 모양: 옅은 노란 바탕 + 왼쪽 세로 막대 + 진한 갈색 굵은 글씨(바탕 대비 약 9:1).
+ * 학생 글·화면의 다른 글자와 한눈에 구분되게 Tip 은 어디서나 이 모양만 쓴다(밝은·어두운 화면 모두 같은 색).
+ */
+export const TIP_TONE = "border-l-4 border-[#E0A100] bg-[#FFF7DB] font-medium text-[#4a3800]";
+export function TipBox({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <div data-tip-box role="status" className={`rounded-lg px-3 py-2 text-sm leading-relaxed ${TIP_TONE} ${className}`}><strong className="mr-1.5 font-extrabold">💡 Tip</strong>{children}</div>;
+}
 
 /**
  * 「💡 Tip」 단추 + 작은 말풍선(공용). 누를 때마다 다음 Tip. 말풍선은 머리줄을 끌어 옮길 수 있고 ✕ 는 오른쪽 위.
@@ -24,33 +33,33 @@ export function TipButton({ tip, onHead, ai, className = "" }: { tip: (turn: num
   const bold = (text: string, words: string[] = []) => {
     const ws = words.filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     if (!ws.length) return text;
-    return text.split(new RegExp(`(${ws.join("|")})`, "g")).map((part, i) => (i % 2 ? <strong key={i} className="text-ink">{part}</strong> : part));
+    return text.split(new RegExp(`(${ws.join("|")})`, "g")).map((part, i) => (i % 2 ? <strong key={i} className="font-extrabold">{part}</strong> : part));
   };
   return (
     <span className={`inline-flex shrink-0 sm:relative ${className}`} onPointerDown={(e) => e.stopPropagation()}>
       <button type="button" data-testid="tip-button" aria-expanded={!!shown} onClick={press} title="막막할 때 실마리를 봐요. 누를 때마다 다른 Tip" className="cursor-pointer whitespace-nowrap rounded-xl border border-line px-3 py-1.5 text-sm hover:bg-paper-2">💡 Tip</button>
       {t ? (
-        <span ref={attach} onKeyDown={float.onKeyDown} role="status" data-testid="tip-bubble" className="absolute right-0 top-full z-30 mt-2 block w-[min(320px,calc(100vw-2rem))] max-sm:left-0 max-sm:w-auto rounded-xl border border-line bg-surface text-left text-sm font-normal shadow-lg" style={{ animation: "enter-fade 0.2s ease-out", ...(float.moved ? { position: "fixed", marginTop: 0, ...float.style } : {}) }}>
+        <span ref={attach} onKeyDown={float.onKeyDown} role="status" data-testid="tip-bubble" className={`absolute right-0 top-full z-30 mt-2 block w-[min(320px,calc(100vw-2rem))] max-sm:left-0 max-sm:w-auto rounded-xl text-left text-sm shadow-lg ${TIP_TONE}`} style={{ animation: "enter-fade 0.2s ease-out", ...(float.moved ? { position: "fixed", marginTop: 0, ...float.style } : {}) }}>
           <span {...float.handle} title="끌어서 옮겨요" className={`flex touch-none select-none items-center gap-2 px-3.5 pb-1 pt-3 ${float.dragging ? "cursor-grabbing" : "cursor-grab"}`}>
-            <strong data-testid="tip-title" className="min-w-0 flex-1">💡 {t.title}</strong>
+            <strong data-testid="tip-title" className="min-w-0 flex-1 font-extrabold">💡 Tip · {t.title}</strong>
             <button type="button" aria-label="Tip 닫기" onClick={() => setShown(null)} className="cursor-pointer">✕</button>
           </span>
           <span className="block px-3.5 pb-3.5">
             {t.passage ? (
-              <span data-testid="tip-passage" className="mb-2 block rounded-lg border-l-4 border-accent bg-paper-2 px-3 py-2">
-                <span className="block leading-relaxed text-ink-2">“{bold(t.passage.text, t.words)}”</span>
-                <span className="mt-1 block text-xs text-ink-3">{t.passage.title}{t.passage.meta ? ` · ${t.passage.meta}` : ""}{t.passage.url ? <> · <a href={t.passage.url} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">원문 보기</a></> : null}</span>
+              <span data-testid="tip-passage" className="mb-2 block rounded-lg bg-white/75 px-3 py-2 font-normal text-[#2b2b2b]">
+                <span className="block leading-relaxed">“{bold(t.passage.text, t.words)}”</span>
+                <span className="mt-1 block text-xs text-[#5c5c5c]">{t.passage.title}{t.passage.meta ? ` · ${t.passage.meta}` : ""}{t.passage.url ? <> · <a href={t.passage.url} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">원문 보기</a></> : null}</span>
               </span>
             ) : null}
-            <span className="block leading-relaxed text-ink-2">{t.body}</span>
+            <span className="block leading-relaxed">{t.body}</span>
             {t.heads?.length ? (
               <span className="mt-2 flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-ink-3">질문 머리{onHead ? "(누르면 입력칸에 들어가요)" : ""}</span>
-                {t.heads.map((h) => <button type="button" key={h} data-tip-head={h.trim()} disabled={!onHead} onClick={() => onHead?.(h)} className="cursor-pointer rounded-full border border-line bg-paper-2 px-2.5 py-1 text-xs font-semibold hover:bg-paper-3 disabled:cursor-default">{h.trim()}…</button>)}
+                <span className="text-xs text-[#6b5200]">질문 머리{onHead ? "(누르면 입력칸에 들어가요)" : ""}</span>
+                {t.heads.map((h) => <button type="button" key={h} data-tip-head={h.trim()} disabled={!onHead} onClick={() => onHead?.(h)} className="cursor-pointer rounded-full border border-[#E0A100]/50 bg-white/80 px-2.5 py-1 text-xs font-bold text-[#4a3800] hover:bg-white disabled:cursor-default">{h.trim()}…</button>)}
               </span>
             ) : null}
-            {t.words?.length && !t.passage ? <span className="mt-2 block text-xs text-ink-3">이 낱말로 시작해 볼까요?: <span className="font-semibold text-ink-2">{t.words.join(" · ")}</span></span> : null}
-            <span className="mt-2 flex items-center justify-between text-xs text-ink-3"><span>문장은 내가 직접 써요.</span><button type="button" onClick={press} className="cursor-pointer underline">{t.passage ? "다른 글감 🔀" : "다른 Tip ↻"}</button></span>
+            {t.words?.length && !t.passage ? <span className="mt-2 block text-xs text-[#6b5200]">이 낱말로 시작해 볼까요?: <span className="font-extrabold text-[#4a3800]">{t.words.join(" · ")}</span></span> : null}
+            <span className="mt-2 flex items-center justify-between text-xs text-[#6b5200]"><span>문장은 내가 직접 써요.</span><button type="button" onClick={press} className="cursor-pointer underline">{t.passage ? "다른 글감 🔀" : "다른 Tip ↻"}</button></span>
           </span>
         </span>
       ) : null}

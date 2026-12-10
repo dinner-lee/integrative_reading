@@ -26,3 +26,20 @@ const counts = QFT_CONTENT.slice(0, 3).map((x) => {
   return `${x.id}:${ps.length}`;
 });
 console.log("글감 후보 수(상황 3개):", counts.join(" "));
+
+// 질문 유형 가늠: 대표 문장 20개
+import { classifyQuestion } from "../src/lib/tips";
+const KIND: [string, "open" | "closed" | "either"][] = [
+  ["이 건물은 안전 검사를 받았을까?", "closed"], ["AI가 설계한 건물이 안전한지 어떻게 확인할 수 있을까?", "open"],
+  ["왜 지금 이런 일이 생겼을까?", "open"], ["문제가 생기면 누가 책임져야 할까?", "closed"],
+  ["이 기술은 언제부터 쓰였나요?", "closed"], ["전기 요금은 얼마나 올랐나?", "closed"],
+  ["데이터센터는 어디에 지어졌을까", "closed"], ["주민들은 찬성인가 반대인가", "closed"],
+  ["회사가 책임져야 할까, 아니면 개발자가 책임져야 할까?", "closed"], ["이 약은 안전한가요?", "closed"],
+  ["세포를 부품처럼 써도 되는 이유는 무엇일까?", "open"], ["안전하다고 말하려면 무엇이 필요할까?", "open"],
+  ["사람마다 결과가 다르게 나오면 어떤 점에서 불공평할까", "open"], ["확인을 건너뛰면 무엇이 달라질까?", "open"],
+  ["규칙이 있나?", "closed"], ["AI는 틀릴 수 있습니까?", "closed"],
+  ["몇 명이 피해를 입었을까", "closed"], ["다른 나라에서는 어떻게 하고 있을까?", "open"],
+  ["오가노이드", "either"], ["설계 AI가 배운 자료", "either"],
+];
+for (const [text, want] of KIND) assert.equal(classifyQuestion(text).kind, want, text);
+console.log(`질문 유형 가늠 ${KIND.length}/${KIND.length} 통과`);

@@ -77,3 +77,30 @@ export function passages(sources: PassageSource[], keywords: string[]): Passage[
   }
   return out;
 }
+
+/** 닫힌·열린 질문 정의(화면 곳곳이 같은 말을 쓴다) */
+export const QUESTION_KINDS = {
+  closed: { name: "닫힌 질문", def: "「예/아니오」나 한 낱말, 정해진 보기 중 하나처럼 답이 짧게 정해져 있는 질문", example: "이 건물은 안전 검사를 받았을까?" },
+  open: { name: "열린 질문", def: "한마디로 끝나지 않고 이유나 설명이 필요하고, 사람마다 답이 다를 수 있는 질문", example: "AI가 설계한 건물이 안전한지 어떻게 확인할 수 있을까?" },
+  note: "어느 쪽이 더 좋은 질문은 아니에요. 닫힌 질문은 사실을 확인할 때, 열린 질문은 깊이 따져 볼 때 쓸모가 있어요.",
+} as const;
+
+const OPEN_MARK = /왜|어째서|어떻게|어떤 점|어떤 영향|어떤 일|어떤 문제|무엇이 달라|무엇을 해야|무슨 뜻|하려면|되려면|방법|이유|까닭/;
+const CHOICE = /아니면|또는|혹은|(일까|인가|할까|인지|을까)[,\s]+\S.*(일까|인가|할까|인지|을까)$/;
+const FACT = /누가|누구|언제|어디|몇|얼마|어느/;
+const YESNO = /(인가요|인가|일까요|일까|했나요|했나|있나요|있나|있을까|없을까|맞나요|맞나|맞을까|될까|될까요|할까|할까요|하나요|한가|한가요|는가|을까|을까요|습니까|ㅂ니까|나요|가요|았을까|었을까|였을까)$/;
+/**
+ * 질문 유형을 규칙으로 가늠한다(AI 없음). 틀릴 수 있으므로 「~에 가까워요」로만 말하고, 고치라고 하지 않는다.
+ * 순서: 설명이 필요한 꼴(열린) → 보기 고르기(닫힌) → 사실 하나(닫힌) → 예/아니오 끝(닫힌) → 애매.
+ */
+export function classifyQuestion(text: string): { kind: "open" | "closed" | "either"; reason: string; swap: string } {
+  const t = text.trim().replace(/[?？!.\s]+$/, "");
+  const open = t.match(OPEN_MARK)?.[0];
+  if (open) return { kind: "open", reason: `「${open}」(으)로 물어서 한마디로 끝나지 않고 설명이 필요하기 때문이에요.`, swap: "닫힌 질문으로 바꿔 보려면: 「~인가요?」처럼 예/아니오로 답하게 좁혀 보세요." };
+  const toOpen = "열린 질문으로 바꿔 보려면: 앞에 「왜」나 「어떻게」를 붙이거나, 「~일까?」를 「왜 ~일까?」 꼴로 바꿔 보세요.";
+  if (CHOICE.test(t)) return { kind: "closed", reason: "정해진 보기 중 하나를 고르면 답이 끝나기 때문이에요.", swap: toOpen };
+  const fact = t.match(FACT)?.[0];
+  if (fact) return { kind: "closed", reason: `「${fact}」처럼 사실 하나(사람·때·곳·수)로 답할 수 있기 때문이에요.`, swap: toOpen };
+  if (YESNO.test(t)) return { kind: "closed", reason: "「예/아니오」로 답이 끝날 수 있기 때문이에요.", swap: toOpen };
+  return { kind: "either", reason: "답이 한마디로 끝나는지, 설명이 필요한지 생각해 보세요.", swap: "한마디로 답할 수 있으면 닫힌 질문, 이유를 말해야 하면 열린 질문이에요." };
+}
