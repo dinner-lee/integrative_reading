@@ -124,6 +124,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
               <span className="inline-block h-3 w-3 rounded-full bg-[#56B4E9]/35" /><span className="inline-block h-3 w-3 rounded-full bg-[#56B4E9]" /> 진하기 = 낱말 개성
             </span>
             {question ? <span><span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#ffd166] align-middle" /> 내 질문에 있는 말</span> : null}
+            <span className="basis-full text-[11px] text-gray-300">바탕 끌기 = 돌리기 · ⇧ 누르고 끌기 = 옮기기</span>
           </div>
           <Graph
             data={graph}

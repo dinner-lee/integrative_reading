@@ -25,6 +25,10 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 /** 화면 픽셀 기준 점 반지름(16~38): 창이 작아도 점이 잘 보이고 누르기 쉽게. 확대하면 조금 더 커진다(최대 1.6배). */
 const radiusPx = (p: { degree: number; size?: number; r?: number }) => p.r ?? clamp(Math.sqrt((p.size ?? p.degree) + 1) * 5, 16, 38);
 const zoomBoost = (scale: number) => clamp(Math.pow(scale, 0.3), 1, 1.6);
+// 낱말 지도(구 모양) 바탕 끌기 = 돌리기. 1 = 오른쪽→왼쪽으로 끌면 시계 방향(왼쪽→오른쪽은 반시계). 반대로 하려면 -1
+const ROTATE_DIR = 1;
+const ROTATE_PX_PER_DEG = 3; // 가로 3px ≈ 1도
+const DRAG_PX = 4; // 이보다 많이 움직이면 끌기(클릭 아님)
 const LABEL_PX = 15; // 라벨 글자 크기(화면 픽셀)
 const LABEL_W = 260; // 라벨 줄 폭(화면 픽셀)
 
@@ -34,13 +38,14 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   const svg = useRef<SVGSVGElement>(null);
   const sim = useRef<Simulation<Point, SimLink> | null>(null);
   const model = useRef<{ points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null>(null);
-  const view = useRef({ x: 0, y: 0, scale: 1, target: 1, anchorX: 0, anchorY: 0 });
+  const view = useRef({ x: 0, y: 0, scale: 1, target: 1, anchorX: 0, anchorY: 0, angle: 0 });
+  const [turning, setTurning] = useState(false); // 바탕을 끌어 돌리는 중(커서)
   const gesture = useRef<{ id: string | null; x: number; y: number; lastX: number; lastY: number; moved: boolean } | null>(null);
   const reduced = useRef(false);
   const autoFit = useRef(true); // 처음 열 때 그래프 전체를 창에 맞춘다. 학생이 줌·이동하면 멈춘다.
   const sizeRef = useRef({ width: 600, height: 440 });
   const [hover, setHover] = useState<string | null>(null);
-  const [snapshot, setSnapshot] = useState<{ model: { points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null; view: { x: number; y: number; scale: number } }>({ model: null, view: { x: 0, y: 0, scale: 1 } });
+  const [snapshot, setSnapshot] = useState<{ model: { points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null; view: { x: number; y: number; scale: number; angle: number } }>({ model: null, view: { x: 0, y: 0, scale: 1, angle: 0 } });
   const [size, setSize] = useState({ width: 600, height: 440 });
   // 구는 창이 작으면(떠 있는 작은 창) 같이 줄여서 서로 덜 가린다
   const rpx = (p: { degree: number; size?: number; r?: number }) => radiusPx(p) * (sphere ? clamp(Math.min(size.width, size.height) / 420, 0.5, 1) : 1);
@@ -85,10 +90,13 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       if (!m) return;
       if (!reduced.current && simulation.alpha() > simulation.alphaMin()) simulation.tick();
       const v = view.current;
+      // 돌린 각도만큼 위치만 돌린다(글자·구의 빛 방향은 그대로). 그릴 때는 이 돌린 좌표만 쓴다
+      const cs = Math.cos(v.angle), sn = Math.sin(v.angle);
+      const turned = m.points.map((p) => ({ ...p, x: p.x * cs - p.y * sn, y: p.x * sn + p.y * cs }));
       if (autoFit.current && m.points.length) {
         // 점 위치(세계 좌표)의 테두리 + 화면에서 늘 같은 크기인 점·라벨 여백(픽셀)을 함께 넣어 창에 맞춘다.
         let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-        for (const p of m.points) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+        for (const p of turned) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
         const { width, height } = sizeRef.current;
         const padX = LABEL_W + 40, padTop = 50, padBottom = 40 + LABEL_PX * 1.2 * 2;
         const fit = clamp(Math.min(Math.max(width - padX, width * 0.35) / Math.max(x1 - x0, 1), Math.max(height - padTop - padBottom, height * 0.35) / Math.max(y1 - y0, 1)), 1 / 128, 2);
@@ -102,8 +110,8 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       data.links.forEach((l) => { if (l.source === highlighted) adjacent.add(l.target); if (l.target === highlighted) adjacent.add(l.source); });
       for (const p of m.points) { const target = !highlighted || adjacent.has(p.id) ? 1 : 0.2; const old = m.opacity.get(p.id) ?? 1; m.opacity.set(p.id, reduced.current ? target : old * 0.9 + target * 0.1); const labelTarget = p.id === highlighted ? 15 : 0; m.label.set(p.id, reduced.current ? labelTarget : (m.label.get(p.id) ?? 0) * 0.9 + labelTarget * 0.1); }
       data.links.forEach((l, i) => { const target = !highlighted || l.source === highlighted || l.target === highlighted ? 1 : 0.2; m.links[i] = reduced.current ? target : m.links[i] * 0.9 + target * 0.1; });
-      const copiedPoints = m.points.map((p) => ({ ...p }));
-      setSnapshot({ model: { points: copiedPoints, byId: new Map(copiedPoints.map((p) => [p.id, p])), opacity: new Map(m.opacity), links: [...m.links], label: new Map(m.label) }, view: { x: v.x, y: v.y, scale: v.scale } });
+      const copiedPoints = turned;
+      setSnapshot({ model: { points: copiedPoints, byId: new Map(copiedPoints.map((p) => [p.id, p])), opacity: new Map(m.opacity), links: [...m.links], label: new Map(m.label) }, view: { x: v.x, y: v.y, scale: v.scale, angle: v.angle } });
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -168,7 +176,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   const bubble = emphasized ? m?.byId.get(emphasized) : undefined;
   const visible = (p: Point, margin = 30) => Math.abs(p.x * v.scale + v.x) < size.width / 2 + margin && Math.abs(p.y * v.scale + v.y) < size.height / 2 + margin;
   const zoomBy = (f: number) => { autoFit.current = false; const vv = view.current; vv.anchorX = 0; vv.anchorY = 0; vv.target = clamp(vv.target * f, 1 / 128, 8); };
-  const fitAll = () => { autoFit.current = true; };
+  const fitAll = () => { autoFit.current = true; view.current.angle = 0; };
   const zoomBtn = "flex h-10 min-w-10 cursor-pointer items-center justify-center rounded-full bg-[#343440] px-2 font-semibold text-white shadow-lg hover:bg-[#454552] focus-visible:outline-2 focus-visible:outline-orange-300";
   return <>
   <div className="absolute bottom-3 right-3 z-10 flex flex-col gap-1.5" role="group" aria-label={`${label} 확대·축소`}>
@@ -176,13 +184,18 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     <button type="button" className={clsx(zoomBtn, "text-[20px]")} onClick={() => zoomBy(1 / 1.4)} aria-label="축소" title="축소">−</button>
     <button type="button" className={clsx(zoomBtn, "text-[12px]")} onClick={fitAll} aria-label="전체 맞춤" title="전체가 보이게 맞추기">맞춤</button>
   </div>
-  <svg ref={svg} className="h-full min-h-[300px] w-full touch-none" aria-label={label} onPointerDown={(e) => { if (e.target !== e.currentTarget) return; gesture.current = { id: null, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={(e) => {
+  <svg ref={svg} className={clsx("h-full min-h-[300px] w-full touch-none", turning && "cursor-grabbing")} data-angle={Math.round(v.angle * 1800 / Math.PI) / 10} aria-label={label} onPointerDown={(e) => { if (e.target !== e.currentTarget) return; gesture.current = { id: null, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={(e) => {
     const g = gesture.current; if (!g) return;
-    if (Math.hypot(e.clientX - g.x, e.clientY - g.y) >= 5) g.moved = true;
-    if (g.id && g.moved) { const p = model.current?.byId.get(g.id), point = pos(e); if (p) { p.fx = point.x; p.fy = point.y; if (!reduced.current) sim.current?.alphaTarget(0.3).alpha(Math.max(sim.current.alpha(), 0.3)); else { p.x = point.x; p.y = point.y; } } }
-    else if (!g.id && g.moved) { autoFit.current = false; view.current.x += e.clientX - g.lastX; view.current.y += e.clientY - g.lastY; }
+    if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > DRAG_PX) g.moved = true;
+    if (g.id && g.moved) { const p = model.current?.byId.get(g.id), at = pos(e), a = view.current.angle, point = { x: at.x * Math.cos(a) + at.y * Math.sin(a), y: -at.x * Math.sin(a) + at.y * Math.cos(a) }; if (p) { p.fx = point.x; p.fy = point.y; if (!reduced.current) sim.current?.alphaTarget(0.3).alpha(Math.max(sim.current.alpha(), 0.3)); else { p.x = point.x; p.y = point.y; } } }
+    else if (!g.id && g.moved) {
+      autoFit.current = false;
+      // 낱말 지도: 그냥 끌기 = 돌리기, ⇧ 누르고 끌기 = 옮기기. 생각 지도는 예전처럼 옮기기
+      if (sphere && !e.shiftKey) { view.current.angle += ROTATE_DIR * -(e.clientX - g.lastX) / ROTATE_PX_PER_DEG * Math.PI / 180; if (!turning) setTurning(true); }
+      else { view.current.x += e.clientX - g.lastX; view.current.y += e.clientY - g.lastY; }
+    }
     g.lastX = e.clientX; g.lastY = e.clientY;
-  }} onPointerUp={(e) => { const g = gesture.current; if (!g) return; const p = g.id ? model.current?.byId.get(g.id) : undefined; if (p) { p.fx = null; p.fy = null; sim.current?.alphaTarget(0); if (!g.moved) select(p); } else if (!g.id && !g.moved) onBackground?.(); gesture.current = null; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }} onPointerCancel={() => { const p = gesture.current?.id ? model.current?.byId.get(gesture.current.id) : undefined; if (p) { p.fx = null; p.fy = null; } sim.current?.alphaTarget(0); gesture.current = null; }}>
+  }} onPointerUp={(e) => { const g = gesture.current; if (!g) return; const p = g.id ? model.current?.byId.get(g.id) : undefined; if (p) { p.fx = null; p.fy = null; sim.current?.alphaTarget(0); if (!g.moved) select(p); } else if (!g.id && !g.moved) onBackground?.(); gesture.current = null; setTurning(false); if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }} onPointerCancel={() => { const p = gesture.current?.id ? model.current?.byId.get(gesture.current.id) : undefined; if (p) { p.fx = null; p.fy = null; } sim.current?.alphaTarget(0); gesture.current = null; setTurning(false); }}>
     {sphere ? (
       <defs>
         {/* 왼쪽 위에서 빛을 받는 구: 밝은 점 → 본래 색 → 가장자리 그늘. 어떤 색 위에도 겹쳐 쓴다 */}
