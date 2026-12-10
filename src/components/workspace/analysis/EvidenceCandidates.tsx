@@ -8,7 +8,7 @@ import type { ClusterImm } from "../Space";
 import type { Material } from "../types";
 
 type Hit = { materialId: string; sentenceNo: number; sentence: string; score: number };
-export function EvidenceCandidates({ cluster, sectionId, materials, selectedIds, evidence, canEdit }: { cluster: ClusterImm; sectionId: string; materials: Map<string, Material>; selectedIds: string[]; evidence: readonly { materialId: string; sentenceNo: number }[]; canEdit: boolean }) {
+export function EvidenceCandidates({ cluster, sectionId, materials, selectedIds, evidence, canEdit, onRemove }: { cluster: ClusterImm; sectionId: string; materials: Map<string, Material>; selectedIds: string[]; evidence: readonly { materialId: string; sentenceNo: number }[]; canEdit: boolean; onRemove?: (ref: { materialId: string; sentenceNo: number }, sentence: string) => void }) {
   const ctx = useRoomCtx();
   const request = JSON.stringify({ clusters: [{ id: cluster.id, keywords: cluster.keywords, materialIds: cluster.materialIds.filter((id) => selectedIds.includes(id)) }], personal: ctx.space.kind === "personal" });
   const [state, setState] = useState<{ key: string; hits?: Hit[]; error?: boolean }>({ key: "" });
@@ -27,5 +27,7 @@ export function EvidenceCandidates({ cluster, sectionId, materials, selectedIds,
   }, [sectionId]);
   if (state.key !== request) return <p className="text-xs">근거 후보를 불러오는 중…</p>;
   if (state.error) return <p className="text-xs">분석 서버에 연결할 수 없어 후보를 보여 줄 수 없어요.</p>;
-  return <div className="mb-3 space-y-2 text-sm"><p>근거 후보예요. 읽고 쓸지 내가 판단해요.</p>{state.hits?.length ? state.hits.map((h) => <div key={`${h.materialId}:${h.sentenceNo}`}><p>{materials.get(h.materialId)?.title} · {h.sentenceNo}번 문장: {h.sentence}</p><button type="button" disabled={!canEdit || evidence.some((e) => e.materialId === h.materialId && e.sentenceNo === h.sentenceNo)} onClick={() => take(h)} className="text-accent underline">{evidence.some((e) => e.materialId === h.materialId && e.sentenceNo === h.sentenceNo) ? "담음" : "근거로 담기"}</button></div>) : <p>대표 낱말이 있는 후보 문장을 찾지 못했어요.</p>}</div>;
+  return <div className="mb-3 space-y-2 text-sm"><p>근거 후보예요. 읽고 쓸지 내가 판단해요.</p>{state.hits?.length ? state.hits.map((h) => <div key={`${h.materialId}:${h.sentenceNo}`}><p>{materials.get(h.materialId)?.title} · {h.sentenceNo}번 문장: {h.sentence}</p>{evidence.some((e) => e.materialId === h.materialId && e.sentenceNo === h.sentenceNo)
+    ? <span className="inline-flex items-baseline gap-2"><span className="text-ink-3">✓ 담음</span>{canEdit && onRemove ? <button type="button" data-ev-untake={`${h.materialId}:${h.sentenceNo}`} title="담은 근거 빼기 (5초 안에 되돌릴 수 있어요)" onClick={() => onRemove(h, h.sentence)} className="cursor-pointer text-accent underline">빼기</button> : null}</span>
+    : <button type="button" disabled={!canEdit} onClick={() => take(h)} className="cursor-pointer text-accent underline disabled:cursor-default">근거로 담기</button>}</div>) : <p>대표 낱말이 있는 후보 문장을 찾지 못했어요.</p>}</div>;
 }

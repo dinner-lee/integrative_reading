@@ -1,12 +1,16 @@
 "use client";
 
 import { LiveList, LiveObject } from "@liveblocks/client";
+import { useRoom } from "@liveblocks/react";
+import { getYjsProviderForRoom } from "@liveblocks/yjs";
 import { useMutation, useStorage, useUpdateMyPresence } from "../live";
 import { ArrowDown, ArrowUp, Check, Ellipsis, GripVertical, MessageCircle, Plus, Trash2, X } from "lucide-react";
 import { AnimatePresence, Reorder, motion } from "motion/react";
 import { nanoid } from "nanoid";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EvidenceCandidates } from "../analysis/EvidenceCandidates";
+import { dropRef, putRef, textHas, type EvidenceRef } from "@/lib/evidence-refs";
+import { GROUP_DRAFT_FIELD, studentDraftField } from "@/lib/rooms";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { SCAFFOLD_CONTENT } from "@/lib/scaffold-content";
 import { track, trackDebounced } from "@/lib/client/logger";
@@ -30,6 +34,20 @@ import { MissingLink } from "../Missing";
 const ROLES = { intro: "처음", body: "가운데", conclusion: "끝" } as const;
 type Role = keyof typeof ROLES;
 
+/** 표현하기 초안(모둠 글·내 글)에 그 문장이 인용돼 있나. 초안은 읽기만 한다. 「예시 보기」 창(방 없음)에서는 늘 false */
+function useDraftHas() {
+  const room = useRoom({ allowOutsideRoom: true });
+  const { viewer } = useRoomCtx();
+  const has = useRef<(sentence: string) => boolean>(() => false);
+  useEffect(() => {
+    if (!room) return;
+    const doc = getYjsProviderForRoom(room).getYDoc();
+    const plain = (field: string) => doc.getXmlFragment(field).toString().replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+    has.current = (sentence) => [GROUP_DRAFT_FIELD, studentDraftField(viewer.id)].some((f) => textHas(plain(f), sentence));
+  }, [room, viewer.id]);
+  return useCallback((sentence: string) => has.current(sentence), []);
+}
+
 /** 조직하기: 왼쪽은 선정한 자료 목록, 오른쪽은 처음·가운데·끝 개요 칸 */
 export function OrganizeStage() {
   const { canEdit, viewer } = useRoomCtx();
@@ -41,6 +59,7 @@ export function OrganizeStage() {
   const outlineRaw = useStorage((root) => root.outline ?? null);
   const outline = useMemo(() => outlineRaw ?? [], [outlineRaw]);
   const updatePresence = useUpdateMyPresence();
+  const draftHas = useDraftHas();
   const [filter, setFilter] = useState<"selected" | "hold">("selected");
   const [viewing, setViewing] = useState<Material | null>(null);
   const byId = useMemo(() => new Map((materials ?? []).map((m) => [m.id, m])), [materials]);
@@ -234,6 +253,7 @@ export function OrganizeStage() {
                 onPlace={(mid) => place(s.id, mid)}
                 onOpen={setViewing}
                 onFocus={() => updatePresence({ focus: s.id })}
+                draftHas={draftHas}
               />
             ))}
           </ol>
@@ -260,6 +280,7 @@ function SectionCard({
   onPlace,
   onOpen,
   onFocus,
+  draftHas,
 }: {
   section: SectionView;
   index: number;
@@ -274,6 +295,7 @@ function SectionCard({
   onPlace: (materialId: string) => void;
   onOpen: (m: Material) => void;
   onFocus: () => void;
+  draftHas: (sentence: string) => boolean;
 }) {
   const [talk, setTalk] = useState(false);
   const { confirm } = useDialog();
@@ -301,6 +323,40 @@ function SectionCard({
     if (section && ev?.some((e) => e.materialId === materialId)) section.set("evidence", ev.filter((e) => e.materialId !== materialId));
     track("outline.unplace", { sectionId: s.id, materialId }, { stage: "organize" });
   }, [s.id]);
+
+  // 담은 근거 문장 하나만 빼기 / 되돌리기 (자료는 칸에 그대로). 지우면 그 줄에 5초 동안 「↩ 되돌리기」
+  const [gone, setGone] = useState<(EvidenceRef & { at: number; sentence: string; left: number; note: string })[]>([]);
+  const ticking = gone.length > 0;
+  useEffect(() => {
+    if (!ticking) return;
+    const timer = setInterval(() => setGone((g) => g.map((x) => ({ ...x, left: x.left - 1 })).filter((x) => x.left > 0)), 1000);
+    return () => clearInterval(timer);
+  }, [ticking]);
+  const cutEvidence = useMutation(({ storage }, ref: EvidenceRef, quoted: boolean) => {
+    const section = storage.get("outline").find((x) => x.get("id") === s.id);
+    const { at, next } = dropRef(section?.get("evidence") ?? [], ref);
+    if (!section || at < 0) return;
+    section.set("evidence", next);
+    track("evidence.remove", { sectionId: s.id, materialId: ref.materialId, sentenceNo: ref.sentenceNo, at, quotedInDraft: quoted }, { stage: "organize" });
+  }, [s.id]);
+  const putEvidence = useMutation(({ storage }, ref: EvidenceRef, at: number) => {
+    const section = storage.get("outline").find((x) => x.get("id") === s.id);
+    if (!section) return;
+    // 그 사이 자료를 칸에서 뺐으면 자료도 다시 넣는다(문장 카드를 칸에 놓을 때와 같게)
+    if (section.get("materialIds").indexOf(ref.materialId) < 0) section.get("materialIds").push(ref.materialId);
+    section.set("evidence", putRef(section.get("evidence") ?? [], ref, at));
+    track("evidence.restore", { sectionId: s.id, materialId: ref.materialId, sentenceNo: ref.sentenceNo, at }, { stage: "organize" });
+  }, [s.id]);
+  const onCutEvidence = (ref: EvidenceRef, sentence: string) => {
+    if (!canEdit) return;
+    const at = (s.evidence ?? []).findIndex((e) => e.materialId === ref.materialId && e.sentenceNo === ref.sentenceNo);
+    if (at < 0) return;
+    const quoted = draftHas(sentence);
+    cutEvidence({ materialId: ref.materialId, sentenceNo: ref.sentenceNo }, quoted);
+    setGone((g) => [...g.filter((x) => !(x.materialId === ref.materialId && x.sentenceNo === ref.sentenceNo)), { materialId: ref.materialId, sentenceNo: ref.sentenceNo, at, sentence, left: 5, note: quoted ? "표현하기 초안의 인용은 그대로 남아요" : "" }]);
+  };
+  // 다른 길(문장 카드를 다시 놓기·근거로 담기)로 이미 돌아온 문장은 되돌리기 줄을 치운다
+  const goneRows = gone.filter((g) => !(s.evidence ?? []).some((e) => e.materialId === g.materialId && e.sentenceNo === g.sentenceNo));
 
   const moveMaterialTo = useMutation(({ storage }, materialId: string, to: number) => {
     const ids = storage.get("outline").find((x) => x.get("id") === s.id)?.get("materialIds");
@@ -423,8 +479,15 @@ function SectionCard({
             <span className="mt-1 block text-xs font-normal text-ink-3">묶음만 연결해요. 문장이나 자료를 자동으로 넣지 않아요.</span>
           </label>
         ) : null}
-        {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.evidenceScaffold && s.evidenceClusterId && clusters.find((c) => c.id === s.evidenceClusterId) ? <EvidenceCandidates cluster={clusters.find((c) => c.id === s.evidenceClusterId)!} sectionId={s.id} materials={byId} selectedIds={selectedIds} evidence={s.evidence ?? []} canEdit={canEdit} /> : null}
-        {s.evidence?.length ? <div className="mb-2"><OutlineEvidence refs={s.evidence} materials={[...byId.values()]} /></div> : null}
+        {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.evidenceScaffold && s.evidenceClusterId && clusters.find((c) => c.id === s.evidenceClusterId) ? <EvidenceCandidates cluster={clusters.find((c) => c.id === s.evidenceClusterId)!} sectionId={s.id} materials={byId} selectedIds={selectedIds} evidence={s.evidence ?? []} canEdit={canEdit} onRemove={onCutEvidence} /> : null}
+        {s.evidence?.length || goneRows.length ? <div className="mb-2" data-ev-box={s.id}>
+          <p data-ev-count className="mb-1 px-3 text-xs font-semibold text-ink-3">담은 근거 {s.evidence?.length ?? 0}개</p>
+          {s.evidence?.length ? <OutlineEvidence refs={s.evidence} materials={[...byId.values()]} onRemove={canEdit ? onCutEvidence : undefined} /> : null}
+          {goneRows.map((g) => <p key={`${g.materialId}:${g.sentenceNo}`} data-ev-gone={`${g.materialId}:${g.sentenceNo}`} className="mt-2 flex items-baseline gap-2 px-3 text-xs text-ink-3" style={{ animation: "enter-fade 0.2s ease-out" }}>
+            <span className="min-w-0 flex-1"><span className="line-through">{byId.get(g.materialId)?.title ?? "자료"} · {g.sentenceNo}번 문장{g.sentence ? `: ${g.sentence}` : ""}</span>{g.note ? <span className="ml-2">{g.note}</span> : null}</span>
+            <button type="button" onClick={() => { putEvidence({ materialId: g.materialId, sentenceNo: g.sentenceNo }, g.at); setGone((x) => x.filter((y) => y !== g)); }} className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-accent bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink">↩ 되돌리기 {g.left}초</button>
+          </p>)}
+        </div> : null}
         <AnimatePresence initial={false}>
           {order.length ? (
             <Reorder.Group as="ol" axis="y" values={order} onReorder={setLocalOrder} className="space-y-1.5">
