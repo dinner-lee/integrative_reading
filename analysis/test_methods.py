@@ -21,13 +21,14 @@ def test_lda_reproducible_topics_and_fallback(monkeypatch):
     assert all(SHAPE <= set(n) and 0 <= n["influence"] <= 1 and 0 <= n["distinctiveness"] <= 1 for n in one["nodes"]) and one["table"]
     topic = {n["id"]: n["topic"] for n in one["nodes"]}
     assert topic["철근 배근"] == topic["거푸집 해체"] != topic["두부 손질"] == topic["김치찌개 육수"]  # 공사 말과 요리 말이 다른 주제
+    assert phrase_map([], DOCS, settings={"method": "lda", "topics": 2, "seed": 7}) == phrase_map([], DOCS, settings={"method": "lda", "topics": 2, "seed": 7})  # 다른 씨앗도 같은 입력이면 같은 결과
     assert len(one["topics"]) == 2 and all(len(t["sentences"]) == 2 and t["name"] for t in one["topics"])
     assert phrase_map([], DOCS, settings={"method": "lda", "topics": 2, "seed": 7})["methodUsed"] == "lda"
     small = phrase_map([], [Doc(id="a", title="", text=" ".join(A))], settings={"method": "lda"})
     assert small["methodUsed"] == "tfidf" and "지금 문장 6개" in small["notice"] and small["nodes"]  # 문장 6개 → 대신 TF-IDF
-    monkeypatch.undo()  # 실제 기준(150문장): 48문장 자료는 LDA 를 못 고른다 — 까닭과 모자란 양을 함께 돌려준다
+    monkeypatch.undo()  # 실제 기준(90문장): 48문장 자료는 LDA 를 못 고른다 — 까닭과 모자란 양을 함께 돌려준다
     real = phrase_map([], DOCS, settings={"method": "lda", "topics": 2})
-    assert real["methodUsed"] == "tfidf" and real["ldaMinSentences"] == 150 and "문장 150개(뉴스 약 6건)" in real["ldaBlocked"] and real["ldaBlocked"] in real["notice"]
+    assert real["methodUsed"] == "tfidf" and real["ldaMinSentences"] == 90 and "문장 90개(뉴스 약 4건)" in real["ldaBlocked"] and real["ldaBlocked"] in real["notice"]
     assert phrase_map([], DOCS)["ldaBlocked"] == real["ldaBlocked"]  # 다른 방식일 때도 알려 준다(화면이 LDA 를 미리 막는 데 쓴다)
 
 

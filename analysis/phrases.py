@@ -239,13 +239,15 @@ def influence(count: int, most: int, distinct: float, a: float = 0.6, b: float =
 
 METHOD_TEXT = {
     "tfidf": "띄어쓰기 묶음 빈도(n-gram) + 배경 문서 빈도로 낱말 개성(IDF 계열) · 선은 같은 문장 동시 출현(PMI)",
-    "lda": "LDA 주제 모형(scikit-learn, 문장 3개씩 묶어 한 문서로) — 주제마다 대표 낱말을 고루 뽑음. 영향력 = 주제 안 비중×주제 크기, 낱말 개성 = 한 주제에 쏠린 정도 · 선은 같은 문장 동시 출현",
+    "lda": "LDA 주제 모형(scikit-learn, 문장 3개씩 묶어 한 문서로, 영향력 위 150개 낱말로, 9번 돌려 서로 가장 닮은 결과를 고름) — 주제마다 대표 낱말을 고루 뽑음. 영향력 = 주제 안 비중×주제 크기, 낱말 개성 = 한 주제에 쏠린 정도 · 선은 같은 문장 동시 출현",
     "deep": "딥러닝 뜻 임베딩(KR-SBERT) — 낱말·구가 자료 전체(또는 내 질문)와 뜻이 가까운 정도로 점수(KeyBERT 방식), 비슷한 말은 덜어 냄(MMR). 영향력 = 뜻 가까움×횟수 보정 · 선은 같은 문장 동시 출현 + 뜻이 가까운 말",
 }
 # LDA 를 고를 수 있는 가장 적은 문장 수(이 숫자 한 곳만 고치면 서버·화면이 같이 바뀐다). 이보다 적으면 TF-IDF 계열로 대신하고 알린다.
-# 2026-12-10 측정(공개 뉴스 58건·1,058문장, 씨앗 8개씩): 문장 30~1,058 어디서도 주제 상위 낱말 10개 겹침이 0.6 에 닿지 않았다(0.18~0.40).
-# 그래서 이 값은 「잘 돈다」는 보증이 아니라 하한이다 — 주제 하나에 문서(문장 3개 묶음)가 17개쯤은 돌아가는 양 = 문서 50개 = 문장 150개.
-LDA_MIN_SENTENCES = 150
+# 2026-12-10 측정(공개 뉴스 58건·1,058문장, 뉴스 조합 3가지 × 씨앗 6개, 두 벌): 잣대 = 씨앗만 바꿨을 때 주제 상위 낱말 10개 겹침(1 = 늘 같음).
+# - 고치기 전(낱말 전부·한 번 돌림): 문장 150~900 에서 0.18~0.27.
+# - 지금 설정(아래 LDA_* 손잡이): 문장 90~480 에서 두 벌 모두 0.63~0.80, 900 에서 0.57~0.63. 문장 45·60 은 0.58~0.66 으로 한 벌이 0.6 밑.
+# → 두 벌 모두 0.6 을 넘기 시작해 유지되는 첫 지점 = 문장 90개(문장 3개 묶음 30개, 뉴스 전문 약 4건). 가장 안 맞는 씨앗 짝은 여전히 0.3~0.45 → 「시험판」 유지.
+LDA_MIN_SENTENCES = 90
 NEWS_SENTENCES = 25  # 뉴스 전문 한 건의 문장 수(측정 자료의 가운데값) — 안내 글에서 「뉴스 약 몇 건」으로 바꿔 말할 때만 쓴다
 
 
@@ -256,31 +258,71 @@ def lda_gate(n_sentences: int) -> str | None:
     return f"LDA 는 문장 {LDA_MIN_SENTENCES}개(뉴스 약 {math.ceil(LDA_MIN_SENTENCES / NEWS_SENTENCES)}건)부터 쓸 수 있어요 — 지금 문장 {n_sentences}개"
 
 
-def lda_scores(sents, terms: list[str], shape: dict, k: int, seed: int):
-    """문장 3개씩을 한 문서로 보고 낱말 빈도 행렬에 LDA 를 맞춘다. 자료가 적으면 None.
-    돌려주는 값: (낱말별 (개성, 영향력), 낱말 순서(주제마다 돌아가며), 낱말별 주제 번호, 주제 목록). 난수 씨앗을 고정해 돌릴 때마다 같다."""
+# LDA 손잡이(한 곳). 측정으로 정한 값만 바꾼다 — 측정 스크립트·결과는 백업_기록/20261210_LDA최소글수_후/측정
+LDA_MAX_VOCAB = 150  # 주제 모형에 넣을 낱말 수 상한(영향력 순 앞에서부터). 0 = 전부. 전부 넣으면 자료가 늘수록 낱말도 늘어 표가 성겨진다
+LDA_CHUNK = 3  # 문장 몇 개를 한 문서로 묶나. 0 = 자료 한 건이 한 문서
+LDA_MAX_K = 6  # 주제 수 「자동」의 상한
+LDA_ALPHA = 1.0  # 문서-주제 사전분포(None = 1/주제 수). 1.0 = 한 문서에 주제가 고루 섞여도 된다고 보는 값 — 짧은 문서에서 덜 흔들렸다
+LDA_ETA = 1.0  # 주제-낱말 사전분포(None = 1/주제 수)
+LDA_MIN_DF = 1  # 이 수보다 적은 문서에만 나온 낱말은 주제 모형에서 뺀다
+LDA_RUNS = 9  # 씨앗을 바꿔 이만큼 돌려, 다른 결과들과 가장 닮은 하나를 고른다(1 = 한 번만). 문장 900개에 4초쯤(결과는 캐시)
+LDA_DEBUG: dict | None = None  # 측정용: dict 를 넣어 두면 문서별 주제 번호·혼란도를 적어 준다
+
+
+def _lda_fit(x, k: int, seed: int):
     from sklearn.decomposition import LatentDirichletAllocation
 
+    model = LatentDirichletAllocation(n_components=k, random_state=seed, learning_method="batch", max_iter=40, doc_topic_prior=LDA_ALPHA, topic_word_prior=LDA_ETA)
+    theta = model.fit_transform(x)
+    return model, theta, model.components_ / model.components_.sum(axis=1, keepdims=True)
+
+
+def _lda_pick(fits):
+    """여러 번 돌린 것 가운데 다른 결과들과 주제 상위 낱말 10개가 가장 많이 겹치는 하나(주제는 최적 짝짓기로 맞춘다)."""
+    from scipy.optimize import linear_sum_assignment
+
+    tops = [[set(np.argsort(-row)[:10].tolist()) for row in phi] for _, _, phi in fits]
+
+    def overlap(a, b):
+        m = np.array([[len(x & y) / len(x | y) for y in b] for x in a])
+        r, c = linear_sum_assignment(-m)
+        return m[r, c].mean()
+
+    total = [sum(overlap(a, b) for j, b in enumerate(tops) if j != i) for i, a in enumerate(tops)]
+    return fits[int(np.argmax(total))]  # 같으면 앞의 것(씨앗이 작은 쪽) → 늘 같은 결과
+
+
+def lda_scores(sents, terms: list[str], shape: dict, k: int, seed: int):
+    """문장 LDA_CHUNK 개씩을 한 문서로 보고 낱말 빈도 행렬에 LDA 를 맞춘다. 자료가 적으면 None.
+    돌려주는 값: (낱말별 (개성, 영향력), 낱말 순서(주제마다 돌아가며), 낱말별 주제 번호, 주제 목록). 난수 씨앗을 고정해 돌릴 때마다 같다."""
     if len(sents) < LDA_MIN_SENTENCES or len(terms) < 8:
         return None
+    terms = terms[:LDA_MAX_VOCAB] if LDA_MAX_VOCAB else terms
     index = {t: i for i, t in enumerate(terms)}
     chunks: list[dict] = []
     for mid, no, s, items in sents:
-        if not chunks or chunks[-1]["materialId"] != mid or len(chunks[-1]["parts"]) >= 3:
+        if not chunks or chunks[-1]["materialId"] != mid or (LDA_CHUNK and len(chunks[-1]["parts"]) >= LDA_CHUNK):
             chunks.append({"materialId": mid, "sentenceNumber": no, "parts": [], "count": Counter()})
         chunks[-1]["parts"].append(s)
         chunks[-1]["count"].update(i for i in items if i in index)
+    if LDA_MIN_DF > 1:  # 드문 낱말 빼기
+        seen = Counter(t for c in chunks for t in c["count"])
+        terms = [t for t in terms if seen[t] >= LDA_MIN_DF]
+        index = {t: i for i, t in enumerate(terms)}
+        for c in chunks:
+            c["count"] = Counter({t: n for t, n in c["count"].items() if t in index})
     chunks = [c for c in chunks if c["count"]]
-    k = k or (3 if len(chunks) < 60 else 4 if len(chunks) < 150 else 5 if len(chunks) < 300 else 6)
-    if len(chunks) < k * 3:
+    k = k or min(LDA_MAX_K, 3 if len(chunks) < 60 else 4 if len(chunks) < 150 else 5 if len(chunks) < 300 else 6)
+    if len(chunks) < k * 3 or len(terms) < 8:
         return None
     x = np.zeros((len(chunks), len(terms)))
     for r, c in enumerate(chunks):
         for t, n in c["count"].items():
             x[r, index[t]] = n
-    model = LatentDirichletAllocation(n_components=k, random_state=seed, learning_method="batch", max_iter=40)
-    theta = model.fit_transform(x)
-    phi = model.components_ / model.components_.sum(axis=1, keepdims=True)
+    fits = [_lda_fit(x, k, seed if i == 0 else (seed * 1009 + 7919 * i) % 2**32) for i in range(max(1, LDA_RUNS))]  # 씨앗마다 서로 다른 묶음(이웃 씨앗과 겹치지 않게)
+    model, theta, phi = fits[0] if len(fits) == 1 else _lda_pick(fits)
+    if LDA_DEBUG is not None:
+        LDA_DEBUG.update(labels=theta.argmax(axis=1), perplexity=float(model.perplexity(x)), chunks=len(chunks), vocab=len(terms), k=k)
     size = theta.sum(axis=0) / theta.sum()
     joint = phi * size[:, None]  # 주제 크기 × 주제 안 비중
     post = joint / joint.sum(axis=0, keepdims=True)
