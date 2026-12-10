@@ -9,6 +9,7 @@ import { clsx } from "../../ui";
 import type { MatchHit } from "../MatchDisplay";
 import type { Material } from "../types";
 import { BasketPicker } from "../stages/BasketPicker";
+import { FLOAT_RESET } from "../useFloatDrag";
 
 /*
  * 낱말 상세 창: 낱말 지도에서 구를 고르면 그 낱말이 든 문장 목록이 따로 떠 있는 창으로 나온다.
@@ -63,6 +64,8 @@ function init(viewerId: string) {
   state = { docked: saved.docked === true, wins, geom: saved.geom ?? null };
   subs.forEach((f) => f());
 }
+// 설정의 「자리 모두 처음으로」: 기억한 자리를 지운다(다음에 여는 창부터 처음 자리)
+if (typeof window !== "undefined") window.addEventListener(FLOAT_RESET, () => set({ ...state, geom: null }));
 export const useDetailState = () => useSyncExternalStore(subscribe, () => state, () => EMPTY);
 export function setDetailLive(next: DetailLive | null) { live = next; liveVersion++; liveSubs.forEach((f) => f()); }
 export const setDocked = (docked: boolean) => set({ ...state, docked, wins: docked ? state.wins.filter((w) => w.pinned) : state.wins });

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { StepNum } from "../ui";
 import { STEP_GUIDE_CONTENT } from "@/lib/step-guide-content";
+import { useFloatDrag } from "./useFloatDrag";
 
 /** 단계(탭)마다 접힘을 따로 기억한다: { plan: true, ... }. 처음 가는 단계는 펼친다.
  *  v2: 옛 키(step-guide-closed-by-stage)에 남은 접힘은 버리고 한 번 다 펼친다(12/9).
@@ -28,6 +29,13 @@ export function StepGuide() {
   const big = useRef<HTMLDialogElement>(null);
   const bubble = useRef<HTMLElement>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
+  // 창·알약 둘 다 끌어 옮긴다(공용 useFloatDrag). 알약은 자기 자리를 따로 기억하고, 처음에는 창이 있던 왼쪽 위 모서리.
+  const [winFAttach, winF] = useFloatDrag("guide");
+  const [pillFAttach, pillF] = useFloatDrag("guide-pill");
+  const winRef = winFAttach, pillSet = pillFAttach;
+  const setBubble = useCallback((n: HTMLElement | null) => { bubble.current = n; winRef(n); }, [winRef]);
+  const setPill = useCallback((n: HTMLButtonElement | null) => { pillRef.current = n; pillSet(n); }, [pillSet]);
+  const winMoved = winF.moved;
   // 접고 펼 때 말풍선 ↔ 단추가 서로의 자리로 날아가 보이게(FLIP). ghost 가 있으면 접는 중.
   const flight = useRef<{ from: DOMRect; ghost?: HTMLElement } | null>(null);
 
@@ -69,12 +77,14 @@ export function StepGuide() {
     const root = document.documentElement;
     const apply = () => {
       const base = (window.innerWidth - Math.min(window.innerWidth, 1400)) / 2; // main(max-w 1400, 가운데)의 왼쪽 끝
-      root.style.setProperty("--guide-inset", !closed && window.innerWidth >= 900 ? `${Math.max(0, WIDTH + 24 - base)}px` : "0px");
+      root.style.setProperty("--guide-inset", !closed && !winMoved && window.innerWidth >= 900 ? `${Math.max(0, WIDTH + 24 - base)}px` : "0px");
     };
     apply();
+    // 본문이 밀리고 난 뒤(패딩 전환 0.2초) 왼쪽 여백에 창이 들어갈 자리가 있는지 다시 잰다 — 끌어 옮긴 창을 처음 자리로 되돌릴 때 필요
+    const again = setTimeout(() => window.dispatchEvent(new Event("resize")), 260);
     window.addEventListener("resize", apply);
-    return () => { window.removeEventListener("resize", apply); root.style.removeProperty("--guide-inset"); };
-  }, [closed]);
+    return () => { clearTimeout(again); window.removeEventListener("resize", apply); root.style.removeProperty("--guide-inset"); };
+  }, [closed, winMoved]);
 
   useLayoutEffect(() => {
     const f = flight.current;
@@ -138,13 +148,13 @@ export function StepGuide() {
   const src = `/guide/${key}.gif`;
   const hasImage = failedImage !== key;
   // 「예시 보기」 단추(왼쪽 아래 bottom-4) 위로 띄워 겹치지 않게 한다. 휴대폰 폭에서는 아래쪽 띠 안, 「예시 보기」 오른쪽에 둔다.
-  const pill = "fixed bottom-[4.5rem] left-4 max-sm:bottom-3 max-sm:left-[6.5rem] z-30 rounded-full border border-line bg-surface px-3 py-2 text-xs font-semibold shadow-lg cursor-pointer";
-  if (closed) return <button ref={pillRef} type="button" aria-label="단계 안내 다시 보기"
-    onClick={() => expand(() => toggle(false))} className={`${pill} flex items-center gap-1.5`}>
+  const pill = `fixed bottom-[4.5rem] left-4 max-sm:bottom-3 max-sm:left-[6.5rem] z-30 touch-none whitespace-nowrap rounded-full border border-line bg-surface px-3 py-2 text-xs font-semibold shadow-lg ${pillF.dragging ? "cursor-grabbing" : "cursor-pointer"}`;
+  if (closed) return <button ref={setPill} {...pillF.handle} onKeyDown={pillF.onKeyDown} title="끌어서 옮겨요 · 오른쪽 클릭: 처음 자리로" type="button" aria-label="단계 안내 다시 보기"
+    onClick={() => expand(() => toggle(false))} className={`${pill} flex items-center gap-1.5`} style={{ ...(winF.pos ? { left: winF.pos.x, top: winF.pos.y, bottom: "auto" } : {}), ...pillF.style }}>
     <StepBadge step={content.step} stage={content.stage} />안내<span className="max-sm:hidden">다시 보기</span>
   </button>;
-  return <aside ref={bubble} aria-label="단계 안내" className={`fixed z-30 rounded-xl border border-line bg-surface p-3 text-sm shadow-lg ${room ? "left-2 top-1/2 -translate-y-1/2" : "bottom-[4.5rem] left-2 right-2 min-[900px]:right-auto"}`} style={{ width: room ? WIDTH : undefined, maxWidth: room ? undefined : WIDTH, transformOrigin: "top left" }}>
-    <div className="flex items-start justify-between gap-2"><span className="flex items-center gap-2"><StepBadge step={content.step} stage={content.stage} /><strong>{content.title}</strong></span><span className="flex shrink-0 gap-2"><button type="button" onClick={() => collapse(() => toggle(true))} className="underline cursor-pointer">접기</button><button type="button" aria-label="단계 안내 닫기" onClick={() => collapse(() => toggle(true))} className="cursor-pointer">✕</button></span></div>
+  return <aside ref={setBubble} onKeyDown={winF.onKeyDown} aria-label="단계 안내" className={`fixed z-30 rounded-xl border border-line bg-surface p-3 text-sm shadow-lg ${room ? "left-2 top-1/2 -translate-y-1/2" : "bottom-[4.5rem] left-2 right-2 min-[900px]:right-auto"}`} style={{ width: room || winMoved ? WIDTH : undefined, maxWidth: room ? undefined : winMoved ? "calc(100vw - 16px)" : WIDTH, transformOrigin: "top left", ...winF.style }}>
+    <div {...winF.handle} onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest("button")) winF.reset(); }} title="끌어서 옮겨요 · 두 번 누르기: 처음 자리로" className={`flex touch-none select-none items-start justify-between gap-2 max-sm:cursor-auto ${winF.dragging ? "cursor-grabbing" : "cursor-grab"}`}><span className="flex items-center gap-2"><StepBadge step={content.step} stage={content.stage} /><strong>{content.title}</strong></span><span className="flex shrink-0 gap-2"><button type="button" onClick={() => collapse(() => toggle(true))} className="underline cursor-pointer">접기</button><button type="button" aria-label="단계 안내 닫기" onClick={() => collapse(() => toggle(true))} className="cursor-pointer">✕</button></span></div>
     <p className="mt-1">{content.how}</p>
     {/* GIF는 준비된 파일을 원본 그대로 재생한다. */}
     {hasImage && <button type="button" aria-label="움직이는 그림 크게 보기" onClick={() => big.current?.showModal()} className="mt-2 block w-full cursor-zoom-in overflow-hidden rounded-md border border-line p-0">

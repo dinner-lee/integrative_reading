@@ -10,10 +10,12 @@ import { useRoomCtx } from "./context";
 import { ExampleProvider } from "./ExampleProvider";
 import { StageShell } from "./StageShell";
 import { StepGuide } from "./StepGuide";
+import { useFloatDrag } from "./useFloatDrag";
 
 /** 학생 화면 왼쪽 아래 「📖 예시 보기」: 지금 보던 단계의 예시를 새 창으로 연다. */
 export function ExampleGuide() {
   const { groupId } = useRoomCtx();
+  const [fAttach, f] = useFloatDrag("example-btn");
   if (!SCAFFOLD_CONFIG.enabled || !SCAFFOLD_CONFIG.exampleGuide) return null;
   const open = () => {
     let stage = "plan";
@@ -26,7 +28,7 @@ export function ExampleGuide() {
   // 휴대폰 폭(sm 미만)에서는 떠 있는 단추(예시 보기·안내 다시 보기·체크리스트)를 아래쪽 띠 안에 모아 본문 카드를 가리지 않게 한다
   return <>
     <div aria-hidden data-float-bar className="fixed inset-x-0 bottom-0 z-[25] h-14 border-t border-line bg-surface sm:hidden" />
-    <button type="button" onClick={open} className="fixed bottom-4 left-4 z-40 cursor-pointer rounded-full bg-primary px-3 py-2 text-xs font-bold text-on-primary shadow-lg max-sm:bottom-3 max-sm:left-3 sm:px-5 sm:py-3 sm:text-sm">📖 예시 보기</button>
+    <button ref={fAttach} {...f.handle} onKeyDown={f.onKeyDown} style={f.style} title="끌어서 옮겨요 · 오른쪽 클릭: 처음 자리로" type="button" onClick={open} className={`fixed bottom-4 left-4 z-40 touch-none whitespace-nowrap ${f.dragging ? "cursor-grabbing" : "cursor-pointer"} rounded-full bg-primary px-3 py-2 text-xs font-bold text-on-primary shadow-lg max-sm:bottom-3 max-sm:left-3 sm:px-5 sm:py-3 sm:text-sm`}>📖 예시 보기</button>
   </>;
 }
 

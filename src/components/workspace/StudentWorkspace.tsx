@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, LogOut, Users } from "lucide-react";
+import { Eye, LogOut, Move, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -16,6 +16,7 @@ import { ExampleGuide } from "./ExampleGuide";
 import { StepGuide } from "./StepGuide";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { StageShell } from "./StageShell";
+import { resetAllFloats } from "./useFloatDrag";
 import type { Me } from "./types";
 
 export function useMe(pollMs = 20000) {
@@ -110,6 +111,11 @@ export function StudentWorkspace() {
                   <PresenceBar />
                   <span className="text-[13px] text-ink-3">{me.members.map((m) => m.name).join(", ")}</span>
                 </div>
+              </MenuSection>
+              <MenuSection title="떠 있는 창·단추">
+                <MenuItem onClick={resetAllFloats}>
+                  <Move size={15} /> 떠 있는 것 자리 모두 처음으로
+                </MenuItem>
               </MenuSection>
               {me.classroom.allowPeerView && others.length ? (
                 <MenuSection title="다른 모둠 보기">

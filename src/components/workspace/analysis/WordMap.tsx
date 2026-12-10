@@ -9,6 +9,7 @@ import { track } from "@/lib/client/logger";
 import { Notice, Spinner, clsx } from "../../ui";
 import { useRoomCtx } from "../context";
 import { Elapsed } from "../Elapsed";
+import { FLOAT_RESET, useFloatDrag } from "../useFloatDrag";
 import type { MatchHit } from "../MatchDisplay";
 import type { Material } from "../types";
 import { Graph, type Link, type Node } from "./ThoughtMap";
@@ -268,6 +269,17 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
     winSubs.forEach((f) => f());
     if (log) track("analyze2.wordmap_window", { action: log }, { stage: "analyze" });
   };
+  // 알약도 끌어 옮긴다(자기 자리를 따로 기억). 낱말 지도는 방향키를 쓰므로 ⌥+방향키 이동은 넣지 않는다.
+  const [pillFAttach, pillF] = useFloatDrag("wordmap-pill", { keys: false });
+  // 설정의 「자리 모두 처음으로」: 창 자리·크기를 기본으로(펼침 상태는 그대로)
+  useEffect(() => {
+    const f = () => {
+      try { localStorage.setItem(key, JSON.stringify({ ...DEFAULT_WIN(), mode: parseWin(localStorage.getItem(key) ?? "").mode })); } catch {}
+      winSubs.forEach((g) => g());
+    };
+    window.addEventListener(FLOAT_RESET, f);
+    return () => window.removeEventListener(FLOAT_RESET, f);
+  }, [key]);
   if (!win) return null;
 
   /** 끌기: move = 위치, 나머지 = 왼쪽(dx)·위(dy) 가장자리로 크기 조절(오른쪽 아래 모서리는 그대로) */
@@ -293,8 +305,8 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
   };
   const big = win.mode === "big";
   const iconBtn = "pressable flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-gray-200 hover:bg-[#454552] hover:text-white";
-  // 알약은 늘 오른쪽 아래 구석(창 자리는 기억해 두었다가 펼칠 때 돌아간다)
-  const pillStyle = { right: DEFAULT_WIN().r, bottom: DEFAULT_WIN().b };
+  // 알약은 처음에 오른쪽 아래 구석(창 자리는 기억해 두었다가 펼칠 때 돌아간다). 끌어 옮기면 그 자리를 기억한다
+  const pillStyle = { right: DEFAULT_WIN().r, bottom: DEFAULT_WIN().b, ...pillF.style };
 
   return createPortal(
     <AnimatePresence mode="wait" initial={false}>
@@ -303,14 +315,16 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
           key="pill"
           type="button"
           data-testid="wordmap-pill"
+          ref={pillFAttach}
+          {...pillF.handle}
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.9 }}
           transition={{ duration: 0.2 }}
           onClick={() => setWin({ ...win, mode: "win" }, win.mode === "min" ? "restore" : "reopen")}
-          className={clsx("fixed z-[45] cursor-pointer rounded-full px-4 py-2 text-[13px] font-semibold shadow-lg", win.mode === "min" ? "bg-[#292933] text-white hover:bg-[#343440]" : "border border-line bg-surface text-ink-2 hover:bg-paper-2")}
+          className={clsx("fixed z-[45] touch-none whitespace-nowrap rounded-full px-4 py-2 text-[13px] font-semibold shadow-lg", pillF.dragging ? "cursor-grabbing" : "cursor-pointer", win.mode === "min" ? "bg-[#292933] text-white hover:bg-[#343440]" : "border border-line bg-surface text-ink-2 hover:bg-paper-2")}
           style={pillStyle}
-          title={win.mode === "min" ? "낱말 지도 펼치기" : "낱말 지도 다시 열기"}
+          title={`${win.mode === "min" ? "낱말 지도 펼치기" : "낱말 지도 다시 열기"} · 끌어서 옮겨요 · 오른쪽 클릭: 처음 자리로`}
         >
           🕸 낱말 지도 {win.mode === "min" ? "▴" : "열기"}
         </motion.button>

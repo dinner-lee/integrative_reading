@@ -4,9 +4,10 @@ import clsx from "clsx";
 import { X } from "lucide-react";
 import { AnimatePresence, motion, useMotionValue, type PanInfo } from "motion/react";
 import { createPortal } from "react-dom";
-import { forwardRef, useEffect, useId, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { forwardRef, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { project, rubberband, springs } from "./motion";
 import { STAGE_COLORS } from "@/lib/colors";
+import { useFloatDrag } from "./workspace/useFloatDrag";
 
 export { clsx };
 
@@ -226,6 +227,10 @@ export function Modal({
   const mobile = useMediaQuery("(max-width: 639px)");
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  // 가운데 뜨는 창도 머리줄을 끌어 옮긴다(기억은 안 함 — 다시 열면 가운데). 휴대폰 폭은 아래 시트라 끄기
+  const [floatAttach, float] = useFloatDrag(null);
+  const floatRef = floatAttach;
+  const setPanel = useCallback((n: HTMLDivElement | null) => { panelRef.current = n; floatRef(n); }, [floatRef]);
   const y = useMotionValue(0);
 
   // 열려 있는 동안: 바탕 스크롤 잠금, Esc로 닫기, 첫 입력 요소로 초점
@@ -271,7 +276,7 @@ export function Modal({
             onClick={onClose}
           />
           <motion.div
-            ref={panelRef}
+            ref={setPanel}
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
@@ -280,7 +285,7 @@ export function Modal({
               "max-h-[92dvh] rounded-t-[var(--radius-panel)] sm:max-h-[90dvh] sm:rounded-[var(--radius-panel)]",
               size === "sm" ? "sm:max-w-md" : wide ? "sm:max-w-4xl" : "sm:max-w-xl",
             )}
-            style={mobile ? { y } : undefined}
+            style={mobile ? { y } : float.moved ? { position: "fixed", margin: 0, width: float.el?.offsetWidth, ...float.style } : undefined}
             initial={mobile ? { y: "100%" } : { opacity: 0, scale: 0.96, filter: "blur(8px)" }}
             animate={mobile ? { y: 0 } : { opacity: 1, scale: 1, filter: "blur(0px)" }}
             exit={mobile ? { y: "100%" } : { opacity: 0, scale: 0.98, filter: "blur(6px)" }}
@@ -297,7 +302,7 @@ export function Modal({
                 <span className="h-1 w-9 rounded-full bg-line-strong" />
               </div>
             ) : null}
-            <div className="flex items-center justify-between px-5 py-3.5">
+            <div {...float.handle} title={mobile ? undefined : "끌어서 옮겨요"} className={clsx("flex touch-none select-none items-center justify-between px-5 py-3.5", !mobile && (float.dragging ? "cursor-grabbing" : "cursor-grab"))}>
               <h2 id={titleId} className="text-base font-bold">
                 {title}
               </h2>
