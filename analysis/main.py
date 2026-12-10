@@ -241,6 +241,18 @@ async def extract(file: UploadFile = File(...)):
         tmp.write(data)
         tmp.flush()
         try:
+            if suffix.lower() == ".pdf":  # markitdown 은 2단 논문의 좌우 단을 섞는다 → pdftext(pdfminer)
+                from pdftext import pdf_text
+
+                pdf = pdf_text(tmp.name)
+                return {
+                    "text": pdf["text"],
+                    "chars": len(pdf["text"]),
+                    "title": None,
+                    "pages": pdf["pages"],
+                    "refsChars": pdf["refs_chars"],
+                    "warning": None if pdf["text"].strip() else "글자를 찾지 못했어요. 스캔한 이미지 PDF일 수 있어요.",
+                }
             result = MarkItDown().convert(tmp.name)
         except Exception as e:  # markitdown은 형식별로 다양한 예외를 던진다
             raise HTTPException(422, f"텍스트로 바꾸지 못했어요: {e}")
