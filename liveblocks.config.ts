@@ -32,7 +32,9 @@ export type SectionData = {
   evidence?: { materialId: string; sentenceNo: number }[];
 };
 
-export type QftQuestion = { id: string; authorId: string; authorName: string; text: string; mark: "" | "open" | "closed"; parentId?: string };
+export type QftQuestion = { id: string; authorId: string; authorName: string; text: string; mark: "" | "open" | "closed"; parentId?: string;
+  /** 지운 질문(숨김). 기록은 남기고 학생 화면에서만 뺀다. rank·planAt = 지울 때 있던 순위 칸·내 계획 줄 번호(없으면 -1), 되돌릴 때 쓴다 */
+  deleted?: { by: string; byName: string; at: number; rank: number; planAt: number } };
 
 export type MemberPlan = { purpose: string; audience: string; questions: string };
 

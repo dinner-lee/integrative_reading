@@ -4,6 +4,8 @@
  * 이 반은 연구 데이터 내보내기(교사 CSV)에서 빠진다. 반 만들기: scripts/make-sandbox.ts
  */
 export const SANDBOX_CODE = "88888";
+/** 「예시 채우기」가 넣은 글의 작성자 이름. 시험용 반에서는 이 이름으로 된 질문을 누구나 고치고 지울 수 있다 */
+export const SEED_AUTHOR = "예시";
 export const isSandbox = (c: { inviteCode: string }) => c.inviteCode === SANDBOX_CODE;
 /** 숨긴(지운) 모둠 표시: order < 0. 원래 순서 n ↔ -(n+1) */
 export const trashOrder = (order: number) => (order < 0 ? order : -(order + 1));

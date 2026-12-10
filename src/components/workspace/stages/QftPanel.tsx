@@ -17,6 +17,7 @@ import { STEP_GUIDE_CONTENT } from "@/lib/step-guide-content";
 import { userKey, useRoomCtx } from "../context";
 import { DraggableItem, dropClass, useDragToDrop } from "../dnd";
 import { pointAt, useMissing } from "../Missing";
+import { SEED_AUTHOR } from "@/lib/sandbox";
 
 /** 1-2 빈 판에 흐리게 보이는 예시(저장되지 않음). 첫 질문을 넣으면 사라진다 */
 const QUESTION_PLACEHOLDERS = ["이 일로 가장 크게 달라지는 사람은 누구일까?", "왜 지금 이런 일이 생겼을까?", "문제가 생기면 누가 책임져야 할까?", "다른 나라에서는 어떻게 하고 있을까?"];
@@ -140,7 +141,8 @@ function QuestionKindTip({ text, mark }: { text: string; mark: "" | "open" | "cl
 }
 
 export function QftPanel() {
-  const { viewer, canEdit, groupId } = useRoomCtx();
+  const { viewer, canEdit, groupId, me } = useRoomCtx();
+  const sandbox = !!me?.classroom.sandbox;
   const { materials } = useMaterials(groupId);
   const lastPassage = useRef(-1);
   const editable = canEdit && viewer.role === "student";
@@ -160,8 +162,30 @@ export function QftPanel() {
     const timer = setTimeout(() => setRankMessage(null), 2000);
     return () => clearTimeout(timer);
   }, [rankMessage]);
-  const questions = Object.values(qft?.questions ?? {});
+  /** 지운 질문도 들어 있는 전체. 화면·개수·분류·순위는 지우지 않은 questions 만 쓴다 */
+  const all = Object.values(qft?.questions ?? {});
+  const questions = all.filter((q) => !q.deleted);
   const selected = qft?.selectedIds ?? [];
+  const myKey = userKey(viewer.role, viewer.id);
+  /** 고치기·지우기: 자기가 쓴 질문만. 시험용 반(88888)의 「예시」 질문은 누구나 */
+  const mayChange = (q: { authorId: string; authorName: string }) => q.authorId === myKey || (sandbox && q.authorName === SEED_AUTHOR);
+  /** 방금 지운 질문: 5초 동안 그 줄에 「↩ 되돌리기」 */
+  const [gone, setGone] = useState<{ id: string; left: number; note: string }[]>([]);
+  const ticking = gone.length > 0;
+  useEffect(() => {
+    if (!ticking) return;
+    const timer = setInterval(() => setGone((g) => g.map((x) => ({ ...x, left: x.left - 1 })).filter((x) => x.left > 0)), 1000);
+    return () => clearInterval(timer);
+  }, [ticking]);
+  const [edit, setEdit] = useState<{ id: string; text: string } | null>(null);
+  /** 1-5 내 계획에서 방금 뺀 줄: 5초 동안 「↩ 되돌리기」 */
+  const [cut, setCut] = useState<{ i: number; text: string; left: number } | null>(null);
+  const cutting = !!cut;
+  useEffect(() => {
+    if (!cutting) return;
+    const timer = setInterval(() => setCut((c) => (c && c.left > 1 ? { ...c, left: c.left - 1 } : null)), 1000);
+    return () => clearInterval(timer);
+  }, [cutting]);
   const mutate = useMutation(({ storage }, action: string, value: string, extra = "") => {
     let data = storage.get("qft");
     if (!data) {
@@ -194,6 +218,46 @@ export function QftPanel() {
     } else if (action === "unpick") {
       data.set("selectedIds", data.get("selectedIds").map((id) => id === value ? "" : id));
       track("qft.pick", { questionId: value, toRank: 0 }, { stage: "plan" });
+    } else if (action === "remove" || action === "edit") {
+      const q = map.get(value); if (!q || q.get("deleted")) return;
+      const key = userKey(viewer.role, viewer.id);
+      if (q.get("authorId") !== key && !(sandbox && q.get("authorName") === SEED_AUTHOR)) { track("qft.question_denied", { questionId: value, action }, { stage: "plan" }); return; }
+      const mine = storage.get("memberPlans").get(key);
+      const lines = mine?.get("questions") ? mine.get("questions").split(/\r?\n/) : [];
+      const planAt = lines.findIndex((l) => l.trim() === q.get("text").trim());
+      if (action === "edit") {
+        const text = extra.trim(); if (!text || text === q.get("text")) return;
+        if (mine && planAt >= 0) { lines[planAt] = text; mine.set("questions", lines.join("\n").slice(0, 1000)); }
+        q.set("text", text);
+        track("qft.question_edit", { questionId: value, chars: text.length, inPlan: planAt >= 0 }, { stage: "plan" });
+      } else {
+        const rank = data.get("selectedIds").indexOf(value);
+        if (rank >= 0) data.set("selectedIds", data.get("selectedIds").map((id) => id === value ? "" : id));
+        if (mine && planAt >= 0) { lines.splice(planAt, 1); mine.set("questions", lines.join("\n")); }
+        q.set("deleted", { by: key, byName: viewer.name, at: Date.now(), rank, planAt });
+        track("qft.question_delete", { questionId: value, own: q.get("authorId") === key, mark: q.get("mark"), rank: rank + 1, inPlan: planAt >= 0 }, { stage: "plan" });
+      }
+    } else if (action === "restore") {
+      const q = map.get(value); const d = q?.get("deleted"); const key = userKey(viewer.role, viewer.id);
+      if (!q || !d || d.by !== key) return;
+      q.delete("deleted");
+      const ids = [...data.get("selectedIds")]; while (ids.length < 3) ids.push("");
+      const rankBack = d.rank >= 0 && !!q.get("mark") && !ids[d.rank];
+      if (rankBack) { ids[d.rank] = value; data.set("selectedIds", ids); }
+      const mine = storage.get("memberPlans").get(key);
+      const lines = mine?.get("questions") ? mine.get("questions").split(/\r?\n/) : [];
+      const planBack = !!mine && d.planAt >= 0 && !lines.some((l) => l.trim() === q.get("text").trim()) && lines.join("\n").length + q.get("text").length < 1000;
+      if (mine && planBack) { lines.splice(Math.min(d.planAt, lines.length), 0, q.get("text")); mine.set("questions", lines.join("\n")); }
+      track("qft.question_restore", { questionId: value, rank: rankBack ? d.rank + 1 : 0, inPlan: planBack }, { stage: "plan" });
+    } else if (action === "planCut" || action === "planPut") {
+      // 1-5 내 계획에 들어간 질문 한 줄 빼기 / 되돌리기 (value = 줄 번호, extra = 되돌릴 글)
+      const mine = storage.get("memberPlans").get(userKey(viewer.role, viewer.id)); if (!mine) return;
+      const lines = mine.get("questions").split(/\r?\n/).map((t) => t.trim()).filter(Boolean);
+      const i = Number(value); if (!Number.isInteger(i) || i < 0) return;
+      if (action === "planCut") { if (i >= lines.length) return; lines.splice(i, 1); }
+      else { if (!extra.trim() || lines.join("\n").length + extra.length >= 1000) return; lines.splice(Math.min(i, lines.length), 0, extra.trim()); }
+      mine.set("questions", lines.join("\n"));
+      track(action === "planCut" ? "qft.plan_remove" : "qft.plan_restore", { line: i + 1 }, { stage: "plan" });
     } else if (action === "reason") {
       data.set("reason", value); trackDebounced("qft.reason", "qft.reason_edit", { chars: value.length }, { stage: "plan" });
     } else if (action === "apply") {
@@ -206,7 +270,7 @@ export function QftPanel() {
       mine.set("questions", next);
       track("qft.apply", { questionIds: data.get("selectedIds"), mode: "append" }, { stage: "plan" });
     }
-  }, [viewer]);
+  }, [viewer, sandbox]);
   const move = (id: string, target: string) => {
     if (!editable) return;
     const q = questions.find((item) => item.id === id); if (!q) return;
@@ -233,7 +297,7 @@ export function QftPanel() {
     {missing.bubble(slot, "bottom-full left-1/2 -translate-x-1/2 -mb-1")}
   </span>;
   const card = (q: (typeof questions)[number]) => <DraggableItem key={q.id} id={q.id} layoutId={`qft-${q.id}`} enabled={editable} handlers={drag.handlers(q.id)} className="my-2 rounded-xl border border-line bg-surface p-3">
-    <p>{q.text}</p><p className="text-xs text-ink-3">{q.authorName}{q.parentId ? ` · 원본에서 바꾼 질문: ${questions.find((item) => item.id === q.parentId)?.text ?? ""}` : ""}</p>
+    <p>{q.text}</p><p className="text-xs text-ink-3">{q.authorName}{q.parentId ? ` · 원본에서 바꾼 질문: ${all.find((item) => item.id === q.parentId)?.text ?? ""}` : ""}</p>
     <QuestionKindTip text={q.text} mark={q.mark} />
     {editable && <div className="mt-2 flex flex-wrap gap-2 text-xs">{([ ["", "질문 모음"], ["closed", "닫힌 칸"], ["open", "열린 칸"] ] as const).map(([id, label]) => <button type="button" key={id} className="rounded border border-line px-2 py-1" onClick={() => move(q.id, id)}>{label}</button>)}{q.mark !== "" && [0, 1, 2].map((i) => <button type="button" key={i} className="rounded border border-line px-2 py-1" onClick={() => move(q.id, `rank${i}`)}>{i + 1}위</button>)}</div>}
   </DraggableItem>;
@@ -303,9 +367,34 @@ export function QftPanel() {
       <div data-qboard className="rounded-xl border border-line bg-surface px-4 py-3">
         <p className="mb-1 flex flex-wrap items-baseline justify-between gap-2 font-semibold">질문 목록 <span className="text-xs font-normal text-ink-3">{questions.length ? "여기 쌓인 질문이 1-3 질문 모음으로 가요" : "아직 비어 있어요. 흐린 글 「(예시 문장)」은 보기일 뿐, 저장되지 않아요."}</span></p>
         <ol className="q-board">
-          {questions.map((q, i) => <li key={q.id}><span className="n">{i + 1}.</span><span>{q.text}</span></li>)}
+          {all.filter((q) => !q.deleted || gone.some((g) => g.id === q.id)).map((q) => {
+            const g = gone.find((x) => x.id === q.id);
+            if (q.deleted) return <li key={q.id} data-q-gone={q.id} className="text-ink-3" style={{ animation: "enter-fade 0.2s ease-out" }}>
+              <span className="n" /><span className="min-w-0 flex-1"><span className="line-through">{q.text}</span>{g?.note ? <span className="ml-2 text-xs">{g.note}</span> : null}</span>
+              <button type="button" onClick={() => { mutate("restore", q.id); setGone((x) => x.filter((y) => y.id !== q.id)); }} className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-accent bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink">↩ 되돌리기 {g?.left}초</button>
+            </li>;
+            const can = editable && mayChange(q);
+            const save = () => { if (edit?.id === q.id) { mutate("edit", q.id, edit.text); setEdit(null); } };
+            return <li key={q.id} data-q-row={q.id} className="group">
+              <span className="n">{questions.findIndex((x) => x.id === q.id) + 1}.</span>
+              {edit?.id === q.id
+                ? <input autoFocus aria-label="질문 고치기" value={edit.text} maxLength={300} onChange={(e) => setEdit({ id: q.id, text: e.target.value })} onBlur={save} onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Enter") save(); else if (e.key === "Escape") setEdit(null); }} className="min-w-0 flex-1 rounded-lg border border-accent bg-surface px-2 py-0.5" />
+                : <span className="min-w-0 flex-1" title={can ? "두 번 누르면 고칠 수 있어요" : undefined} onDoubleClick={can ? () => setEdit({ id: q.id, text: q.text }) : undefined}>{q.text}</span>}
+              {can && edit?.id !== q.id ? <span className="flex shrink-0 gap-1 self-center opacity-0 transition-opacity duration-200 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+                <button type="button" aria-label="질문 고치기" title="질문 고치기" onClick={() => setEdit({ id: q.id, text: q.text })} className="cursor-pointer rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs">✏</button>
+                <button type="button" aria-label="질문 지우기" title="질문 지우기 (5초 안에 되돌릴 수 있어요)" onClick={() => {
+                  const where = [selected.includes(q.id) ? "순위" : "", myQuestions.includes(q.text.trim()) ? "내 계획" : ""].filter(Boolean);
+                  mutate("remove", q.id);
+                  setGone((x) => [...x.filter((y) => y.id !== q.id), { id: q.id, left: 5, note: where.length ? `${where.join("·")}에서도 빠져요` : "" }]);
+                }} className="cursor-pointer rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs">🗑</button>
+              </span> : null}
+            </li>;
+          })}
           {Array.from({ length: Math.max(0, BOARD_ROWS - questions.length) }, (_, i) => <li key={`blank${i}`} aria-hidden><span className="n">{questions.length + i + 1}.</span>{!questions.length && QUESTION_PLACEHOLDERS[i] ? <span className="ph">(예시 문장) {QUESTION_PLACEHOLDERS[i]}</span> : null}</li>)}
         </ol>
+        {viewer.role === "teacher" && all.some((q) => q.deleted) ? <details data-q-trash className="mt-2 text-xs text-ink-3"><summary className="cursor-pointer">학생이 지운 질문 {all.filter((q) => q.deleted).length}개 (선생님에게만 보여요)</summary>
+          <ul className="mt-1 space-y-0.5 pl-4">{all.filter((q) => q.deleted).map((q) => <li key={q.id}><span className="line-through">{q.text}</span> — 쓴 사람 {q.authorName} · 지운 사람 {q.deleted?.byName} · {new Date(q.deleted?.at ?? 0).toLocaleString("ko-KR")}</li>)}</ul>
+        </details> : null}
       </div>
     </>, undefined, `만든 질문 ${questions.length}개 → 다음: 1-3 분류`)}
     {flow("1-2에서 만든 질문이 여기 1-3 질문 모음으로 와요")}
@@ -334,7 +423,11 @@ export function QftPanel() {
     {flow("1-4에서 고른 1~3위 질문이 1-5로 와요")}
     {block("apply", <>
       <span className="relative inline-block"><button type="button" disabled={!editable} data-blocked={!selected.some(Boolean)} onClick={() => { if (missing.check("plan.apply")) return; const previous = memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? ""; const addition = selected.map((id) => questions.find((q) => q.id === id)?.text ?? "").filter(Boolean); if ([previous.trimEnd(), ...addition].filter(Boolean).join("\n").length > 1000) { setMessage("질문 칸의 1000자 한도를 넘어 추가하지 못했어요. 기존 내용을 확인해 주세요."); return; } mutate("apply", ""); setMessage("고른 질문을 내 계획에 추가했어요."); }} className="cursor-pointer rounded-xl bg-primary px-4 py-2 text-on-primary disabled:opacity-50 data-[blocked=true]:opacity-50">고른 질문을 내 계획에 추가</button>{missing.bubble("plan.apply")}</span><p role="status">{message}</p>
-      {myQuestions.length ? <div data-my-plan className="rounded-xl bg-paper-2 px-4 py-3"><p className="mb-1 font-semibold">내 계획에 들어간 질문 {myQuestions.length}개</p><ol className="list-decimal space-y-0.5 pl-5">{myQuestions.map((t, i) => <li key={i}>{t}</li>)}</ol></div> : null}
+      {myQuestions.length || cut ? <div data-my-plan className="rounded-xl bg-paper-2 px-4 py-3"><p className="mb-1 font-semibold">내 계획에 들어간 질문 {myQuestions.length}개</p>
+        <ol className="list-decimal space-y-0.5 pl-5">{myQuestions.map((t, i) => <li key={i} className="group"><span className="flex items-baseline gap-2"><span className="min-w-0 flex-1">{t}</span>
+          {editable ? <button type="button" aria-label="내 계획에서 빼기" title="내 계획에서 빼기 (5초 안에 되돌릴 수 있어요. 질문 목록에는 그대로 남아요)" onClick={() => { mutate("planCut", String(i)); setCut({ i, text: t, left: 5 }); }} className="shrink-0 cursor-pointer rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs opacity-0 transition-opacity duration-200 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">🗑</button> : null}</span></li>)}</ol>
+        {cut ? <p data-plan-gone className="mt-1.5 flex items-baseline gap-2 text-ink-3" style={{ animation: "enter-fade 0.2s ease-out" }}><span className="min-w-0 flex-1 line-through">{cut.text}</span><button type="button" onClick={() => { mutate("planPut", String(cut.i), cut.text); setCut(null); }} className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-accent bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink">↩ 되돌리기 {cut.left}초</button></p> : null}
+      </div> : null}
     </>, undefined, `고른 질문 ${picked}개 → 내 계획`)}
   </div>;
 }

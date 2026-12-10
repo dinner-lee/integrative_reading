@@ -38,6 +38,7 @@ class TestObject {
   constructor(private values: Record<string, any>) {}
   get(key: string) { return this.values[key]; }
   set(key: string, value: any) { this.values[key] = value; }
+  delete(key: string) { delete this.values[key]; }
 }
 class TestMap extends Map<string, TestObject> {}
 const root = new TestObject({ memberPlans: new TestMap() });
@@ -46,7 +47,7 @@ const snapshot = () => {
   return { qft: qft && {
     focus: qft.get("focus"), reason: qft.get("reason"), selectedIds: qft.get("selectedIds"),
     questions: Object.fromEntries([...qft.get("questions")].map(([id, q]: [string, TestObject]) => [id, {
-      id: q.get("id"), text: q.get("text"), mark: q.get("mark"), authorName: q.get("authorName"), parentId: q.get("parentId"),
+      id: q.get("id"), text: q.get("text"), mark: q.get("mark"), authorName: q.get("authorName"), parentId: q.get("parentId"), authorId: q.get("authorId"), deleted: q.get("deleted"),
     }])),
   }, memberPlans: {} };
 };
@@ -62,6 +63,10 @@ const mocks: Record<string, any> = {
   "../CoachButton": { CoachButton: () => null },
   "../Missing": { pointAt: () => {}, useMissing: () => ({ check: () => false, bubble: () => null }) },
   "@/lib/qft-content": { QFT_CONTENT: [] },
+  "@/lib/sandbox": { SEED_AUTHOR: "예시" },
+  "../TipButton": { TipBox: "div", TipButton: () => null },
+  "@/lib/tips": { QUESTION_KINDS: new Proxy({}, { get: () => ({ name: "", def: "", example: "" }) }), classifyQuestion: () => ({ kind: "either", reason: "", swap: "" }), focusWords: () => [], passages: () => [], questionTip: () => ({}), reasonTip: () => ({}) },
+  "../hooks": { useMaterials: () => ({ materials: [] }) },
   "@/lib/qft-scenario-details": { SCENARIO_DETAILS: {} },
   "@/lib/client/logger": { track: () => {}, trackDebounced: () => {} },
   "../../ui": { Input: "input", Section: "section", Textarea: "textarea" },
@@ -135,3 +140,32 @@ cards("closed").find((c) => c.props.id === "b")!.props.handlers.onDragEnd("rank1
 assert.deepEqual(Array.from(qft.get("selectedIds")), ["", "b", "a"]);
 assert.ok(cards("open").some((c) => c.props.id === "e"));
 console.log("QFT: 닫힌 질문 카드 순위 이동(버튼·끌어놓기) 검사 통과.");
+
+// 질문 지우기(숨김)·되돌리기·남의 질문 거절·고치기
+{
+  const q = qft.get("questions");
+  root.set("memberPlans", new TestMap([["student", new TestObject({ purpose: "", audience: "", questions: "첫 줄\nmine\n끝 줄" })]]));
+  q.set("mine", new TestObject({ id: "mine", text: "mine", mark: "open", authorId: "student", authorName: "학생" }));
+  q.set("theirs", new TestObject({ id: "theirs", text: "theirs", mark: "", authorId: "other", authorName: "다른 학생" }));
+  qft.set("selectedIds", ["mine", "b", "a"]);
+  const row = (id: string) => all().find((e) => e.props["data-q-row"] === id)!;
+  const act = (id: string, label: string) => nodes(row(id)).find((e) => e.type === "button" && e.props["aria-label"] === label);
+  assert.ok(act("mine", "질문 지우기") && act("mine", "질문 고치기"));
+  assert.equal(act("theirs", "질문 지우기"), undefined, "남의 질문에는 지우기 단추가 없다");
+  const before = all().filter((e) => e.props["data-q-row"]).length;
+  const del = act("mine", "질문 지우기")!.props.onClick;
+  del();
+  assert.equal(q.get("mine").get("deleted").rank, 0);
+  assert.equal(q.get("mine").get("deleted").planAt, 1);
+  assert.deepEqual(Array.from(qft.get("selectedIds")), ["", "b", "a"]);
+  assert.equal(root.get("memberPlans").get("student").get("questions"), "첫 줄\n끝 줄");
+  assert.equal(all().filter((e) => e.props["data-q-row"]).length, before - 1);
+  assert.ok(!cards("open").some((c) => c.props.id === "mine") && cards("rank0").length === 0);
+  // 남의 질문: 단추를 잡아 둔 뒤 작성자가 바뀌어도 저장 단계에서 거절
+  q.get("mine").delete("deleted");
+  const stale = act("mine", "질문 지우기")!.props.onClick;
+  q.get("mine").set("authorId", "other");
+  stale();
+  assert.equal(q.get("mine").get("deleted"), undefined, "남의 질문은 저장 단계에서 거절");
+  console.log("QFT: 질문 지우기(순위·내 계획·개수 반영), 남의 질문 거절 검사 통과.");
+}

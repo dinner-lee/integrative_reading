@@ -30,7 +30,7 @@ export function useFacts(): Facts {
   const titles = useStorage((root) => Object.values(root.titles ?? {}).some((t) => t.trim()));
   const { materials } = useMaterials(groupId);
   const extra = useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => reported, () => reported);
-  const qs = Object.values(qft?.questions ?? {});
+  const qs = Object.values(qft?.questions ?? {}).filter((q) => !q.deleted);
   return {
     ...EMPTY_FACTS,
     focus: !!qft?.focus?.trim(),

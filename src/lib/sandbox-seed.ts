@@ -11,6 +11,7 @@ import { liveblocks } from "./liveblocks-server";
 import { logEvent } from "./log";
 import { citation } from "./media";
 import { GROUP_DRAFT_FIELD, groupRoomId } from "./rooms";
+import { SEED_AUTHOR } from "./sandbox";
 import { EXAMPLES } from "./scaffold-examples";
 
 /*
@@ -24,7 +25,7 @@ export type SeedMode = "replace" | "fill";
 export type SeedState = { status: "running" | "done" | "failed" | "cleared"; step: number; total: number; label: string; set: number; scope: SeedScope; mode: SeedMode; error?: string; skipped?: string[]; materialIds?: string[] };
 const TYPE = "sandbox.seed";
 /** 시드 작성자 이름(학생 실명 대신). 시험용 반에 모둠 없는 학생 한 줄로 둔다 */
-export const SEED_AUTHOR = "예시";
+export { SEED_AUTHOR };
 const STEPS = ["계획", "수집", "분석", "조직", "표현", "성찰"];
 const stepsOf = (scope: SeedScope) => (scope === "all" ? 6 : SEED_SCOPES.indexOf(scope) + 1);
 /** 서버가 중간에 꺼져 「넣는 중」으로 남은 줄은 이 시간이 지나면 실패로 본다 */
