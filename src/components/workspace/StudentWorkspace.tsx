@@ -17,6 +17,7 @@ import { StepGuide } from "./StepGuide";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { StageShell } from "./StageShell";
 import { resetAllFloats } from "./useFloatDrag";
+import { SandboxGroups } from "./SandboxGroups";
 import type { Me } from "./types";
 
 export function useMe(pollMs = 20000) {
@@ -112,6 +113,11 @@ export function StudentWorkspace() {
                   <span className="text-[13px] text-ink-3">{me.members.map((m) => m.name).join(", ")}</span>
                 </div>
               </MenuSection>
+              {me.classroom.sandbox ? (
+                <MenuSection title="시험용 반 · 모둠">
+                  <SandboxGroups me={me} reload={reload} />
+                </MenuSection>
+              ) : null}
               <MenuSection title="떠 있는 창·단추">
                 <MenuItem onClick={resetAllFloats}>
                   <Move size={15} /> 떠 있는 것 자리 모두 처음으로
@@ -183,6 +189,7 @@ function NoGroup({ me, onChosen }: { me: Me; onChosen: () => void }) {
             <Spinner /> 선생님이 모둠을 정해 주실 때까지 기다려 주세요. 정해지면 자동으로 넘어가요.
           </p>
         )}
+        {me.classroom.sandbox ? <div className="mt-4 border-t border-line pt-3"><SandboxGroups me={me} reload={onChosen} /></div> : null}
         {error ? <Notice tone="bad" className="mt-3">{error}</Notice> : null}
         <button onClick={() => logout(router)} className="mt-6 text-[13px] text-ink-3 hover:text-ink">
           다른 이름으로 들어가기

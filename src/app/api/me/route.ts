@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { handle, requireStudent } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { groupRoomId } from "@/lib/rooms";
+import { isSandbox } from "@/lib/sandbox";
 import { normalizeStageModes } from "@/lib/stages";
 
 /** 학생 화면이 주기적으로 불러오는 내 정보 + 학급 설정(열린 단계 등) */
@@ -9,7 +10,8 @@ export const GET = handle(async () => {
   const st = await requireStudent();
   const c = st.classroom;
   const groups = await db.group.findMany({
-    where: { classroomId: c.id },
+    // 시험용 반(88888)에서 학생이 지운(숨긴) 모둠은 order 가 음수
+    where: { classroomId: c.id, ...(isSandbox(c) ? { order: { gte: 0 } } : {}) },
     orderBy: [{ order: "asc" }, { createdAt: "asc" }],
     select: { id: true, name: true, _count: { select: { students: true, materials: { where: { deletedAt: null } } } } },
   });
@@ -33,6 +35,7 @@ export const GET = handle(async () => {
       allowPeerView: c.allowPeerView,
       selfSelectGroup: c.selfSelectGroup,
       enabledMethods: c.enabledMethods,
+      sandbox: isSandbox(c),
     },
     groups: groups.map((g) => ({
       id: g.id,

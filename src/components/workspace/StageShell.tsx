@@ -102,7 +102,8 @@ export function StageShell({
 
   return (
     <div className="min-h-dvh">
-      <header className={clsx("sticky top-0 z-20 transition-[background-color,box-shadow] duration-200", scrolled && "material-thin shadow-[0_1px_0_var(--line)]")}>
+      {/* 설정·단계 메뉴가 열린 동안은 떠 있는 창(z-30~45)보다 위로 올려 메뉴가 가려지지 않게 한다 */}
+      <header className={clsx("sticky top-0 z-20 has-[[aria-expanded=true]]:z-50 transition-[background-color,box-shadow] duration-200", scrolled && "material-thin shadow-[0_1px_0_var(--line)]")}>
         <div className="mx-auto grid max-w-[1400px] grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-5 lg:grid-cols-[1fr_auto_1fr]">
           {/* 왼쪽: 로고 + 수업 제목 */}
           <div className="flex min-w-0 items-center gap-2.5">

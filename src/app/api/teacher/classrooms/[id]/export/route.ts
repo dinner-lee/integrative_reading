@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ApiError, handle, requireOwnClassroom } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { isSandbox } from "@/lib/sandbox";
 import { latestDrafts, readBoard, readPersonalBoard } from "@/lib/teacher-data";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -27,6 +28,7 @@ function file(body: string, name: string, type: string) {
 export const GET = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const { classroom } = await requireOwnClassroom(id);
+  if (isSandbox(classroom)) throw new ApiError(403, "시험용 반(88888)의 모둠·자료는 연구 데이터 내보내기에서 빠져요.");
   const type = new URL(req.url).searchParams.get("type") ?? "events";
   const groups = await db.group.findMany({ where: { classroomId: id }, select: { id: true, name: true } });
   const gname = new Map(groups.map((g) => [g.id, g.name]));

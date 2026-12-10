@@ -32,6 +32,8 @@ export type Me = {
     stageModes: StageModes;
     allowPeerView: boolean;
     selfSelectGroup: boolean;
+    /** 시험용 반(초대 코드 88888): 학생이 모둠을 스스로 만들고 지울 수 있다 */
+    sandbox?: boolean;
     enabledMethods: string[];
   };
   groups: { id: string; name: string; roomId: string; students: number; materials: number }[];
