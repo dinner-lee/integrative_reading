@@ -437,8 +437,14 @@ function PairRowCard({
             <GripVertical size={16} />
           </button>
         ) : null}
-        <span className="rounded-full bg-paper-2 px-2.5 py-0.5 text-xs font-bold tabular-nums text-ink-2">{n}번 줄</span>
+        <span className="shrink-0 whitespace-nowrap rounded-full bg-paper-2 px-2.5 py-0.5 text-xs font-bold tabular-nums text-ink-2">{n}번 줄</span>
         {counter ? <span data-pair-counter className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent" title="「다른 관점」 카드가 든 줄이에요. 그 의견에 내가 어떻게 답하는지 써요">↔ 반론 줄</span> : null}
+        {row.words?.length ? (
+          <span data-pair-words className="flex min-w-0 flex-wrap items-center gap-1" title={row.from === "ai" ? "낱말 지도에서 고른 낱말 · AI 예시 문장에서 시작했어요 — 내 말로 고쳐 써요" : "낱말 지도에서 고른 낱말로 시작한 줄이에요"}>
+            {row.words.map((w) => <span key={w} className="rounded-full bg-accent-soft px-2 py-0.5 text-[11.5px] font-medium text-ink-2">{w}</span>)}
+            {row.from === "ai" ? <span className="rounded-full border border-line px-2 py-0.5 text-[11px] text-ink-3">AI 예시에서 시작</span> : null}
+          </span>
+        ) : null}
         <span className="flex-1" />
         {canEdit ? (
           <>

@@ -62,7 +62,7 @@ const LABEL_PX = 15; // 라벨 글자 크기(화면 픽셀)
 const LABEL_W = 260; // 라벨 줄 폭(화면 픽셀)
 
 /** sphere = 점을 입체 구로 그리고 이름을 구 위에 쓴다(낱말 지도). onBackground = 빈 곳을 (끌지 않고) 눌렀을 때 */
-export function Graph({ data, selected, select, label = "생각 지도", sphere, onBackground, ballScale = 1, onContext, faded }: { data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number; /** 구를 오른쪽 마우스로 누르거나(터치: 길게) 했을 때 */ onContext?: (node: Node, x: number, y: number) => void; /** 흐리게 둘 점(낱말 지도: 고른 주제가 아닌 낱말) */ faded?: Set<string> }) {
+export function Graph({ data, selected, select, label = "생각 지도", sphere, onBackground, ballScale = 1, onContext, faded, picked }: { data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number; /** 구를 오른쪽 마우스로 누르거나(터치: 길게) 했을 때 */ onContext?: (node: Node, x: number, y: number) => void; /** 흐리게 둘 점(낱말 지도: 고른 주제가 아닌 낱말) */ faded?: Set<string>; /** 주황 고리로 표시할 점(낱말 지도 「문장 만들기」에서 고른 낱말) */ picked?: ReadonlySet<string> }) {
   const press = useRef(0); // 터치 길게 누르기 타이머
   const lightId = `sphere${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const svg = useRef<SVGSVGElement>(null);
@@ -294,6 +294,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
           <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={p.degree === 0 ? "#9a9aa5" : p.type === "q" ? "#D97757" : colors[(((p.cluster ?? 0) % colors.length) + colors.length) % colors.length]} style={p.type === "s" && p.degree ? { filter: "saturate(0.65)" } : undefined} fillOpacity={p.degree === 0 ? 0.5 : 1} opacity={m.opacity.get(p.id)} stroke={emphasis ? "#ffffff" : p.ring ? "#ffd166" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : p.ring ? 4 : 1.5) / v.scale} />
         )}
         {sphere ? <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={`url(#${lightId})`} opacity={dim(p)} pointerEvents="none" /> : null}
+        {picked?.has(p.id) ? <circle data-picked={p.id} cx={p.x} cy={p.y} r={radius * nodeScale + 5 / v.scale} fill="none" stroke="#D97757" strokeWidth={4 / v.scale} pointerEvents="none" /> : null}
         {p.ghost ? <title>{`숨긴 낱말 「${p.text}」 — 누르면 되살릴 수 있어요`}</title> : null}
         {(sphere || shownLabels.has(p.id)) && !emphasis && !p.ghost ? (
           sphere ? (

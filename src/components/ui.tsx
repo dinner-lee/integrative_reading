@@ -188,7 +188,8 @@ export function Notice({ children, tone = "neutral", className }: { children: Re
 }
 
 function useMediaQuery(q: string) {
-  const [match, setMatch] = useState(false);
+  // 처음부터 실제 값으로: false 로 시작하면 휴대폰 폭에서 모달이 데스크톱 등장(투명)으로 시작했다가 시트로 바뀌며 투명한 채 남았다
+  const [match, setMatch] = useState(() => typeof window !== "undefined" && window.matchMedia(q).matches);
   useEffect(() => {
     const mq = window.matchMedia(q);
     const on = () => setMatch(mq.matches);

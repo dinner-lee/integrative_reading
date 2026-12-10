@@ -8,7 +8,7 @@ import { sameRef, type EvidenceRef } from "./evidence-refs";
 export type PairBasket = "use" | "other" | "more";
 /** 근거 한 장: 바구니 문장을 그대로 들고 온다(다른 모둠원 화면에서도 글이 보이게 문장도 같이 적어 둔다) */
 export type PairEvidence = EvidenceRef & { basket: PairBasket; sentence: string };
-export type PairRow = { id: string; claim: string; link: string; evidence: PairEvidence[]; /** 마지막으로 개요에 보낸 근거(다음에 보낼 때 뺀 근거를 개요에서도 빼려고) */ sent?: EvidenceRef[] };
+export type PairRow = { id: string; claim: string; link: string; evidence: PairEvidence[]; /** 마지막으로 개요에 보낸 근거(다음에 보낼 때 뺀 근거를 개요에서도 빼려고) */ sent?: EvidenceRef[]; /** 낱말 지도 「문장 만들기」로 시작한 줄: 고른 낱말과 고른 문장 종류 */ words?: string[]; from?: "data" | "ai" | "own" };
 
 export type PairSection = { id: string; role: "intro" | "body" | "conclusion"; title: string; point: string; materialIds: readonly string[]; evidence?: readonly EvidenceRef[]; pairId?: string; link?: string; counter?: boolean };
 

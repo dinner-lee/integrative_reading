@@ -15,6 +15,7 @@ import { FLOAT_RESET, useFloatDrag } from "../useFloatDrag";
 import type { MatchHit } from "../MatchDisplay";
 import type { Material } from "../types";
 import { Graph, type Link, type Node } from "./ThoughtMap";
+import { PickBar, SentenceChooser, connected } from "./SentenceMaker";
 import { DetailBody, closeUnpinned, openDetail, setDetailLive, setDocked, useDetailState, type DetailData, type DetailLive } from "./WordDetail";
 
 /*
@@ -67,6 +68,12 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const [undoTerm, setUndoTerm] = useState<string | null>(null); // 숨긴 직후 3초 「숨기기 취소」
   const [menu, setMenu] = useState<{ id: string; text: string; x: number; y: number; ghost?: boolean } | null>(null);
   const [hiddenOpen, setHiddenOpen] = useState(false);
+  // ✏ 문장 만들기(시험용 반만): 구를 눌러 낱말 2~4개를 고르고 예시 문장 중 하나로 짝 판 새 줄을 시작한다
+  const canCompose = canHide && !!ctx.me?.classroom.sandbox;
+  const [compose, setCompose] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [chooser, setChooser] = useState(false);
+  const pickedSet = useMemo(() => new Set(picked), [picked]);
   useEffect(() => {
     if (!canHide) return;
     api<MiningSaved>("/api/mining-settings").then((r) => setHidden(r.settings.exclude)).catch(() => {});
@@ -218,6 +225,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   if (state.error || !data || !graph) return <Notice tone="bad" className="m-3">{state.error}</Notice>;
   if (!data.nodes.length) return <Notice className="m-3">자료에 두 번 넘게 나온 말이 아직 없어요. 자료를 더 넣어 주세요.</Notice>;
   const node = docked && selected ? dataOf(selected) : undefined;
+  const pickedWords = picked.map((id) => data.nodes.find((n) => n.id === id)).filter((n) => !!n);
   return (
     <div
       className="@container h-full min-h-0 text-sm outline-none transition-shadow duration-200 focus-within:shadow-[inset_0_0_0_2px_rgba(217,119,87,.5)]"
@@ -239,6 +247,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
           {/* 지도 위에는 작은 단추 둘만(구·낱말을 가리지 않게). 범례는 지도 밖 아래에 펼친다 — 기본 접힘 */}
           <div className="absolute left-2 top-2 z-10 flex items-center gap-1 text-[12px] text-white">
             <button type="button" data-testid="wordmap-legend-toggle" onClick={() => setPrefs({ legendOpen: !prefs.legendOpen })} aria-expanded={prefs.legendOpen} aria-label="범례" title={prefs.legendOpen ? "범례 접기" : "범례 보기 (크기·진하기·색이 뜻하는 것) — 지도 아래에 펼쳐져요"} className={clsx("flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-200 hover:bg-[#454552]", prefs.legendOpen ? "bg-[#D97757]" : "bg-[#292933]/90")}>🎨</button>
+            {canCompose ? <button type="button" data-testid="wordmap-compose" onClick={() => { setCompose(!compose); track("wordsentence.mode", { on: !compose }, { stage: "analyze" }); }} aria-pressed={compose} title={compose ? "문장 만들기 끝내기 (고른 낱말은 남아요)" : "낱말을 골라 그 낱말이 모두 든 문장 만들기"} className={clsx("flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 transition-colors duration-200 hover:bg-[#454552]", compose ? "bg-[#D97757] font-semibold" : "bg-[#292933]/90")}>✏ 문장 만들기</button> : null}
             <span tabIndex={0} role="note" aria-label="조작 안내" title={"바탕을 옆으로 끌기 = 돌리기 · 위아래로 = 기울이기\n⇧ 누르고 끌기 = 옮기기(위아래 포함)\n←→ = 좌우로 옮기기 · ↑↓ = 확대·축소 (⇧ 같이 누르면 크게)\n[ ] = 구 크기 줄이기·키우기\n빈 곳 누르기 · Esc = 돌아가기"} className="flex h-7 w-7 cursor-help items-center justify-center rounded-full bg-[#292933]/90 text-gray-300 hover:bg-[#454552]"><CircleHelp size={14} /></span>
           </div>
           {/* 숨긴 낱말(오른쪽 위): 설정의 「뺀 낱말」과 같은 목록. 누르면 펼쳐서 낱말마다 되살리기 */}
@@ -320,6 +329,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             sphere
             ballScale={prefs.ball / 100}
             faded={faded}
+            picked={compose ? pickedSet : undefined}
             onContext={canHide ? (n, x, y) => setMenu({ id: n.id, text: n.text, x, y, ghost: n.ghost }) : undefined}
             selected={selected}
             select={(n) => {
@@ -327,6 +337,12 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
                 // 숨긴 낱말 자리의 작은 점: 이름과 「되살리기」
                 const r = document.querySelector(`[data-testid=wordmap] circle[data-sphere="${CSS.escape(n.id)}"]`)?.getBoundingClientRect();
                 return setMenu({ id: n.id, text: n.text, x: r ? r.right : 0, y: r ? r.bottom : 0, ghost: true });
+              }
+              if (compose) {
+                if (!picked.includes(n.id) && picked.length >= 4) return toast({ message: "낱말은 4개까지 고를 수 있어요" });
+                setPicked((cur) => (cur.includes(n.id) ? cur.filter((x) => x !== n.id) : [...cur, n.id]));
+                track("wordsentence.word", { term: n.id, on: !picked.includes(n.id) }, { stage: "analyze" });
+                return;
               }
               go(n.id);
               track("analyze2.wordmap_node", { term: n.id }, { stage: "analyze" });
@@ -337,6 +353,10 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
               track("analyze2.wordmap_back", { via: "background" }, { stage: "analyze" });
             }}
           />
+          <AnimatePresence>
+            {compose ? <PickBar words={pickedWords} linked={connected(picked, data.links)} onRemove={(id) => setPicked((cur) => cur.filter((x) => x !== id))} onClear={() => setPicked([])} onOpen={() => { setChooser(true); track("wordsentence.open", { words: pickedWords.map((w) => w.text), linked: connected(picked, data.links) }, { stage: "analyze" }); }} /> : null}
+          </AnimatePresence>
+          {chooser ? <SentenceChooser open={chooser} onClose={() => setChooser(false)} words={pickedWords} byId={byId} question={question ?? ""} /> : null}
         </div>
         {data.notice ? <p data-testid="wordmap-notice" role="status" title={data.notice} className="shrink-0 truncate border-t border-[#454552] bg-[#3a3326] px-3 py-1.5 text-[12px] text-[#ffd166]">ⓘ {data.notice}</p> : null}
         <Collapse open={prefs.legendOpen} className="shrink-0">

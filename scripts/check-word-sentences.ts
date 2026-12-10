@@ -1,0 +1,35 @@
+/** 낱말 지도 「문장 만들기」 거르기 점검: npx tsx scripts/check-word-sentences.ts */
+import assert from "node:assert/strict";
+import { aiSentences, cleanSentences, hasWord } from "../src/lib/word-sentences";
+
+const W = [{ text: "건축사", kind: "phrase" as const }, { text: "서명하다", kind: "predicate" as const, forms: ["서명한"] }];
+assert.ok(hasWord("건축사가 도면에 서명했다.", W[1]));
+assert.ok(hasWord("건축사에게", W[0]));
+assert.ok(!hasWord("설계사가 확인했다.", W[1]));
+const ctx = "AI 설계 비용이 12% 줄었다";
+const out = cleanSentences([
+  "건축사가 서명하면 책임이 그에게 몰린다.", // 통과
+  "건축사가 서명하면 책임이 그에게 몰린다", // 겹침
+  "건축사는 30% 더 자주 서명한다.", // 지어낸 숫자
+  "건축사가 12% 아낀 도면에 서명했다.", // 자료 숫자는 통과
+  "건축사가 서명하는 建築 도면.", // 한자
+  "건축사는 'sign' 서명한다.", // 따옴표·영어
+  "건축사의 책임이 크다.", // 서명 빠짐
+  "건축사는 도면에 서명하다.", // 기본형 그대로
+  "건축사는 도면에 서명해야 한다는 법이 있다.", // 자료 베낌(아래 evidence)
+  42,
+], W, ctx, ["건축사는 도면에 서명해야 한다는 법이 있다."]);
+assert.deepEqual(out, ["건축사가 서명하면 책임이 그에게 몰린다.", "건축사가 12% 아낀 도면에 서명했다."]);
+
+(async () => {
+  // 모델 서버가 꺼졌으면 null(화면은 「AI 예시를 불러올 수 없어요」)
+  const down = await aiSentences({ words: W, topic: "", question: "", evidence: [] }, { fetcher: async () => { throw new TypeError("fetch failed"); } });
+  assert.equal(down, null);
+  // 5개가 안 되면 한 번 더 부르고, 모은 것을 돌려준다
+  let calls = 0;
+  const fake: typeof fetch = async () => { calls++; return new Response(JSON.stringify({ message: { content: JSON.stringify({ sentences: [`건축사가 ${calls}번째로 서명했다.`, "건축사가 서명한 도면이 문제였다.", "건축사만 남았다."] }) } })); };
+  const r = await aiSentences({ words: W, topic: "t1", question: "", evidence: [] }, { fetcher: fake, model: "fake" });
+  assert.equal(calls, 2);
+  assert.ok(r && r.sentences.length === 2, JSON.stringify(r)); // 「1번째」「2번째」는 지어낸 숫자로 빠지고 겹친 문장은 하나
+  console.log("check-word-sentences OK");
+})();
