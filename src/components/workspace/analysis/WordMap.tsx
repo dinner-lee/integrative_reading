@@ -151,8 +151,8 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
                 {question ? <span><span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#ffd166] align-middle" /> 내 질문에 있는 말</span> : null}
               </>
             ) : null}
-            <span tabIndex={0} role="note" aria-label="조작 안내" title={"바탕을 옆으로 끌기 = 돌리기 · 위아래로 = 기울이기\n⇧ 누르고 끌기, ←→↑↓ = 옮기기 (⇧ 같이 누르면 크게)\n[ ] = 구 크기 줄이기·키우기\n빈 곳 누르기 · Esc = 돌아가기"} className="flex cursor-help items-center gap-0.5 rounded-full px-1.5 py-0.5 text-gray-300 hover:bg-[#454552]">
-              <CircleHelp size={12} /> ←→↑↓ = 옮기기
+            <span tabIndex={0} role="note" aria-label="조작 안내" title={"바탕을 옆으로 끌기 = 돌리기 · 위아래로 = 기울이기\n⇧ 누르고 끌기 = 옮기기(위아래 포함)\n←→ = 좌우로 옮기기 · ↑↓ = 확대·축소 (⇧ 같이 누르면 크게)\n[ ] = 구 크기 줄이기·키우기\n빈 곳 누르기 · Esc = 돌아가기"} className="flex cursor-help items-center gap-0.5 rounded-full px-1.5 py-0.5 text-gray-300 hover:bg-[#454552]">
+              <CircleHelp size={12} /> ←→ = 옮기기 · ↑↓ = 확대·축소
             </span>
           </div>
           {/* 구 크기: 모든 구를 같은 배율로(상대 크기는 그대로). 확대·축소(+/−)와 별개 */}
