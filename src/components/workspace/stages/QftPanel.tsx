@@ -22,7 +22,7 @@ const BOARD_ROWS = 5;
 
 const SCENARIO_PARTS = ["무슨 일", "좋다고 보는 쪽", "걱정하는 쪽", "정해지지 않은 것"];
 
-/** 추천 상황 카드: 그림 + 장면 설명(2~3문장), 「자세히 보기」로 배경·실마리·한눈에 정리·관련 기사를 펼친다. */
+/** 추천 상황 카드: 그림 + 장면 설명(2~3문장)과 왜 고민인지 한 문장, 「자세히 보기」로 배경·실마리·한눈에 정리·관련 기사를 펼친다. */
 function ScenarioCard({ x, chosen, disabled, onPick }: { x: (typeof QFT_CONTENT)[number]; chosen: boolean; disabled: boolean; onPick: () => void }) {
   const [open, setOpen] = useState(false);
   const [zoom, setZoom] = useState(false);

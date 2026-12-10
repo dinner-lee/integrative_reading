@@ -137,11 +137,11 @@ export function StepGuide() {
   }, [autoClosed, content.stage]);
   const src = `/guide/${key}.gif`;
   const hasImage = failedImage !== key;
-  // 「예시 보기」 단추(왼쪽 아래 bottom-4) 위로 띄워 겹치지 않게 한다.
-  const pill = "fixed bottom-[4.5rem] left-4 z-30 rounded-full border border-line bg-surface px-3 py-2 text-xs font-semibold shadow-lg cursor-pointer";
+  // 「예시 보기」 단추(왼쪽 아래 bottom-4) 위로 띄워 겹치지 않게 한다. 휴대폰 폭에서는 아래쪽 띠 안, 「예시 보기」 오른쪽에 둔다.
+  const pill = "fixed bottom-[4.5rem] left-4 max-sm:bottom-3 max-sm:left-[6.5rem] z-30 rounded-full border border-line bg-surface px-3 py-2 text-xs font-semibold shadow-lg cursor-pointer";
   if (closed) return <button ref={pillRef} type="button" aria-label="단계 안내 다시 보기"
     onClick={() => expand(() => toggle(false))} className={`${pill} flex items-center gap-1.5`}>
-    <StepBadge step={content.step} stage={content.stage} />안내 다시 보기
+    <StepBadge step={content.step} stage={content.stage} />안내<span className="max-sm:hidden">다시 보기</span>
   </button>;
   return <aside ref={bubble} aria-label="단계 안내" className={`fixed z-30 rounded-xl border border-line bg-surface p-3 text-sm shadow-lg ${room ? "left-2 top-1/2 -translate-y-1/2" : "bottom-[4.5rem] left-2 right-2 min-[900px]:right-auto"}`} style={{ width: room ? WIDTH : undefined, maxWidth: room ? undefined : WIDTH, transformOrigin: "top left" }}>
     <div className="flex items-start justify-between gap-2"><span className="flex items-center gap-2"><StepBadge step={content.step} stage={content.stage} /><strong>{content.title}</strong></span><span className="flex shrink-0 gap-2"><button type="button" onClick={() => collapse(() => toggle(true))} className="underline cursor-pointer">접기</button><button type="button" aria-label="단계 안내 닫기" onClick={() => collapse(() => toggle(true))} className="cursor-pointer">✕</button></span></div>

@@ -15,11 +15,11 @@ for (const [i, item] of QFT_CONTENT.entries()) {
 }
 console.log("QFT: 14개 분야, 42개 서술문과 태그가 원본과 일치하며 물음표가 없습니다.");
 
-// 친절한 설명: 42개 전부, 앞면 2~3문장, 배경 3~5문장, 실마리 2~3개(질문 형태 금지 — 답·질문 써주기 금지 원칙)
+// 친절한 설명: 42개 전부, 앞면 3~4문장(장면 2~3 + 왜 고민인지 1), 배경 3~5문장, 실마리 2~3개(질문 형태 금지 — 답·질문 써주기 금지 원칙)
 const sentenceCount = (t: string) => t.split(/(?<=[요다]\.) /).length;
 assert.deepEqual(Object.keys(SCENARIO_DETAILS).sort(), QFT_CONTENT.map((x) => x.id).sort());
 for (const [id, d] of Object.entries(SCENARIO_DETAILS)) {
-  assert.ok(sentenceCount(d.card) >= 2 && sentenceCount(d.card) <= 3, `${id} 앞면 문장 수`);
+  assert.ok(sentenceCount(d.card) >= 3 && sentenceCount(d.card) <= 4, `${id} 앞면 문장 수`);
   assert.ok(sentenceCount(d.background) >= 3 && sentenceCount(d.background) <= 5, `${id} 배경 문장 수`);
   assert.ok(d.hints.length >= 2 && d.hints.length <= 3, `${id} 실마리 수`);
   assert.ok(!/[?？]/.test([d.card, d.background, ...d.hints].join(" ")), `${id} 물음표`);

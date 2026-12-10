@@ -23,7 +23,11 @@ export function ExampleGuide() {
     if (win) win.focus();
     else alert("새 창이 막혔어요. 브라우저 주소창 오른쪽의 팝업 차단을 풀고 다시 눌러 주세요.");
   };
-  return <button type="button" onClick={open} className="fixed bottom-4 left-4 z-40 cursor-pointer rounded-full bg-primary px-3 py-2 text-xs font-bold text-on-primary shadow-lg sm:px-5 sm:py-3 sm:text-sm">📖 예시 보기</button>;
+  // 휴대폰 폭(sm 미만)에서는 떠 있는 단추(예시 보기·안내 다시 보기·체크리스트)를 아래쪽 띠 안에 모아 본문 카드를 가리지 않게 한다
+  return <>
+    <div aria-hidden data-float-bar className="fixed inset-x-0 bottom-0 z-[25] h-14 border-t border-line bg-surface sm:hidden" />
+    <button type="button" onClick={open} className="fixed bottom-4 left-4 z-40 cursor-pointer rounded-full bg-primary px-3 py-2 text-xs font-bold text-on-primary shadow-lg max-sm:bottom-3 max-sm:left-3 sm:px-5 sm:py-3 sm:text-sm">📖 예시 보기</button>
+  </>;
 }
 
 const NOTICE = "이 화면의 자료와 출처는 모두 가상이에요. 눌러 보고 써 봐도 학생 작업에는 저장되지 않아요.";

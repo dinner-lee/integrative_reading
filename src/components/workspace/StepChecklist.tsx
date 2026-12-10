@@ -21,7 +21,7 @@ export function StepChecklist({ stage, next, nextOpen }: { stage: StageKey; next
   const facts = useFacts();
   const key = `checklistWin:${viewer.id}${typeof location !== "undefined" && location.pathname.startsWith("/workspace/example") ? ":example" : ""}`;
   const [saved, setSaved] = useState<Saved | null>(null); // null = 아직 저장소를 안 읽음(서버 렌더와 같게 아무것도 안 그림)
-  const [box, setBox] = useState({ top: 84, maxH: 600, narrow: false });
+  const [box, setBox] = useState({ top: 84, maxH: 600, narrow: false, phone: false });
   const [blocked, setBlocked] = useState<StageKey | null>(null); // 「다음 단계로」가 막힌 단계(단계를 옮기면 말풍선도 사라진다)
   const ref = useRef<HTMLElement>(null);
 
@@ -51,7 +51,7 @@ export function StepChecklist({ stage, next, nextOpen }: { stage: StageKey; next
         if (o.right > me.left && o.left < me.right && o.bottom > me.top) limit = Math.min(limit, o.top - 8);
       }
       const t = Math.max(head, 56) + 8;
-      setBox((b) => { const n = { top: t, maxH: Math.max(120, limit - (me?.top ?? t)), narrow: window.innerWidth < 1200 }; return n.top === b.top && n.maxH === b.maxH && n.narrow === b.narrow ? b : n; });
+      setBox((b) => { const n = { top: t, maxH: Math.max(120, limit - (me?.top ?? t)), narrow: window.innerWidth < 1200, phone: window.innerWidth < 640 }; return n.top === b.top && n.maxH === b.maxH && n.narrow === b.narrow && n.phone === b.phone ? b : n; });
     };
     measure();
     const timers = [250, 700].map((ms) => setTimeout(measure, ms)); // 낱말 지도 창이 뜨는 애니메이션 뒤
@@ -99,7 +99,7 @@ export function StepChecklist({ stage, next, nextOpen }: { stage: StageKey; next
   const allDone = !missing;
   if (closed) return (
     <button type="button" data-testid="checklist-pill" aria-label="체크리스트 펼치기" onClick={() => { save({ closed: false }); track("checklist.toggle", { open: true }, { stage }); }}
-      className={`fixed z-30 flex cursor-pointer items-center gap-1.5 rounded-full border bg-surface px-3 py-2 text-xs font-semibold shadow-lg ${allDone ? "border-ok text-ok" : "border-line"}`} style={{ right: narrow ? 12 : right, top: narrow ? box.top : top, animation: "enter-fade 0.2s ease-out" }}>
+      className={`fixed z-30 flex cursor-pointer items-center gap-1.5 rounded-full border bg-surface px-3 py-2 text-xs font-semibold shadow-lg ${allDone ? "border-ok text-ok" : "border-line"}`} style={{ right: narrow ? 12 : right, ...(box.phone ? { bottom: 12 } : { top: narrow ? box.top : top }), animation: "enter-fade 0.2s ease-out" }}>
       {allDone ? "✓" : "☑"} 체크리스트 {doneCount}/{items.length}
     </button>
   );

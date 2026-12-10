@@ -134,7 +134,7 @@ export function StageShell({
       {/* --check-inset: 체크리스트 창(StepChecklist)이 오른쪽 기본 자리에 펼쳐진 동안 그만큼 본문을 왼쪽으로 민다 */}
       {/* --guide-inset: 단계 안내 말풍선(StepGuide)이 펼쳐진 동안 그 자리만큼 본문을 오른쪽으로 민다 */}
       {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.stepGuide && canEdit && viewer.role === "student" ? <StepChecklist stage={stage} next={stages[stages.findIndex((s) => s.key === stage) + 1]?.key} nextOpen={openStages.includes(stages[stages.findIndex((s) => s.key === stage) + 1]?.key)} /> : null}
-      <main className="mx-auto max-w-[1400px] px-4 py-6 transition-[padding] duration-200 sm:px-6 pl-[max(1rem,var(--guide-inset,0px))] sm:pl-[max(1.5rem,var(--guide-inset,0px))] pr-[max(1rem,var(--check-inset,0px))] sm:pr-[max(1.5rem,var(--check-inset,0px))]">
+      <main className="mx-auto max-w-[1400px] px-4 py-6 max-sm:pb-20 transition-[padding] duration-200 sm:px-6 pl-[max(1rem,var(--guide-inset,0px))] sm:pl-[max(1.5rem,var(--guide-inset,0px))] pr-[max(1rem,var(--check-inset,0px))] sm:pr-[max(1.5rem,var(--check-inset,0px))]">
         {top}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
