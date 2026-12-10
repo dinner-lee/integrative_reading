@@ -7,7 +7,7 @@ import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { userKey, useRoomCtx } from "../context";
 import { useSource } from "../Space";
-import { clsx } from "../../ui";
+import { Collapse, clsx } from "../../ui";
 import type { Material } from "../types";
 import { showKwic } from "./Relations";
 
@@ -338,6 +338,7 @@ export function ThoughtMap({ materials }: { materials: Material[] }) {
   const request = JSON.stringify({ questions, materialIds: eligible.map((m) => m.id), personal: ctx.space.kind === "personal" });
   const [state, setState] = useState<{ key: string; data?: MapData; error?: string }>({ key: "" });
   const [selected, setSelected] = useState<string | null>(null);
+  const [legend, setLegend] = useState(false); // 묶음 범례(지도 아래) 펼침 — 기본 접힘
   useEffect(() => {
     if (!source.ready || !questions.length || eligible.length < 2 || !ctx.canEdit) return;
     const controller = new AbortController();
@@ -360,14 +361,18 @@ export function ThoughtMap({ materials }: { materials: Material[] }) {
     <p>질문과 가까운 문장을 이어요. 연결이 답이나 근거로 적절한지는 직접 확인해요. {data.fallback && "뜻 임베딩을 사용할 수 없어 낱말 유사도로 표시해요."}</p>
     <div className="flex min-h-0 flex-1 overflow-x-auto rounded-[12px]" style={{ background: "#1e1e24" }}>
       <div className="relative min-h-[300px] min-w-[250px] flex-1 overflow-hidden">
-        <div className="absolute left-2 top-2 z-10 max-h-[45%] max-w-[min(280px,80%)] overflow-auto rounded-[12px] bg-[#292933]/90 p-2 text-xs text-white">
-          {data.clusters.map((c) => <div key={c.id} className="flex items-start gap-1 break-words"><span style={{ color: colors[((c.id % colors.length) + colors.length) % colors.length] }}>●</span><span>묶음 {c.id + 1}: {c.name.split(" · ").map((w, i) => <span key={w}>{i ? " · " : ""}<button type="button" className="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-orange-300" title={`「${w}」가 나온 원문 보기`} onClick={() => showKwic([w], "thought_map_legend")}>{w}</button></span>)}</span></div>)}
-        </div>
+        {/* 지도 위에는 작은 단추만(점·글자를 가리지 않게). 묶음 범례는 지도 밖 아래에 펼친다 — 기본 접힘 */}
+        <button type="button" data-testid="thoughtmap-legend-toggle" onClick={() => setLegend((v) => !v)} aria-expanded={legend} aria-label="범례" title={legend ? "범례 접기" : "범례 보기 (색 = 묶음) — 지도 아래에 펼쳐져요"} className={clsx("absolute left-2 top-2 z-10 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[12px] transition-colors duration-200 hover:bg-[#454552]", legend ? "bg-[#D97757]" : "bg-[#292933]/90")}>🎨</button>
         <Graph data={data} selected={selected} select={(n) => { setSelected(n.id); track("map.node_click", { kind: n.type === "q" ? "question" : "sentence" }, { stage: "analyze" }); }} />
       </div>
       <aside className="w-[280px] shrink-0 overflow-auto bg-[#292933] p-3 text-white" aria-label="선택한 점의 내용">
         {!node ? "점을 눌러 보세요" : <><p className="font-semibold">{node.type === "q" ? "❓ " : "자료 문장 · "}{node.text}</p>{node.type === "s" && <p className="mt-2 text-xs text-gray-300">자료: {node.title}</p>}{(() => { const words = [...new Set([...(node.type === "s" ? data.clusters.find((c) => c.id === node.cluster)?.name.split(" · ") ?? [] : []), ...linked.flatMap((l) => l.words)])].filter((w) => w && w !== "이름 없는 묶음").slice(0, 6); return words.length ? <div className="mt-2 flex flex-wrap gap-1">{words.map((w) => <button key={w} type="button" aria-label={`원문에서 보기: ${w}`} onClick={() => showKwic([w], "thought_map_node")} className="cursor-pointer rounded-full bg-[#D97757] px-2 py-0.5 text-xs font-semibold text-white hover:bg-[#C8643F]">🔎 {w}</button>)}</div> : null; })()}{linked.map((l, i) => { const other = data.nodes.find((n) => n.id === (l.source === node.id ? l.target : l.source)); if (!other) return null; return <div key={`${other.id}-${i}`} className="mt-3 rounded-[12px] border-l-4 border-orange-400 bg-[#343440] p-2"><p>{other.text}</p><p className="mt-1 text-xs text-gray-300">{other.title ? `자료: ${other.title} · ` : ""}뜻 가까움 {Math.round(l.w * 100)}%</p><div className="mt-1 flex flex-wrap gap-1">{l.words.length ? l.words.map((w, j) => <button type="button" key={`${w}-${j}`} onClick={() => showKwic([w], "thought_map_link")} title="눌러서 원문 보기" className="cursor-pointer rounded-full bg-[#454552] px-2 py-0.5 text-xs hover:bg-[#5a5a68]">겹친 낱말: {w}</button>) : <span className="rounded-full bg-violet-700/70 px-2 py-0.5 text-xs">겹친 낱말 없음 → 뜻이 비슷해서 이어짐</span>}</div></div>; })}</>}
       </aside>
     </div>
+    <Collapse open={legend} className="shrink-0">
+      <div data-testid="thoughtmap-legend" className="flex max-h-32 flex-wrap gap-x-4 gap-y-1 overflow-auto rounded-[12px] bg-[#292933] px-3.5 py-2 text-xs text-white">
+          {data.clusters.map((c) => <div key={c.id} className="flex items-start gap-1 break-words"><span style={{ color: colors[((c.id % colors.length) + colors.length) % colors.length] }}>●</span><span>묶음 {c.id + 1}: {c.name.split(" · ").map((w, i) => <span key={w}>{i ? " · " : ""}<button type="button" className="cursor-pointer underline decoration-dotted underline-offset-2 hover:text-orange-300" title={`「${w}」가 나온 원문 보기`} onClick={() => showKwic([w], "thought_map_legend")}>{w}</button></span>)}</span></div>)}
+      </div>
+    </Collapse>
   </div>;
 }

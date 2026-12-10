@@ -19,7 +19,7 @@ import { FLOAT_RESET } from "../useFloatDrag";
  */
 
 export type DetailHit = { materialId: string; sentenceNumber: number; sentence: string; title?: string };
-export type DetailData = { term: string; text: string; count: number; forms: string[]; hits: DetailHit[]; pairs: { other: string; count: number }[]; influence: number; distinct: number };
+export type DetailData = { term: string; text: string; count: number; forms: string[]; hits: DetailHit[]; pairs: { other: string; count: number }[]; influence: number; distinct: number; /** LDA 방식일 때: 이 낱말이 든 주제(지도에서 구 색이 뜻하는 것) */ topic?: { no: number; name: string; color: string } | null };
 type Geom = { x: number; y: number; w: number; h: number };
 type Win = DetailData & Geom & { id: number; pinned: boolean };
 type State = { docked: boolean; wins: Win[]; geom: Geom | null };
@@ -105,6 +105,7 @@ export function DetailBody({ d, ctx, onGo }: { d: DetailData; ctx: DetailLive | 
         문장 {d.count}개에 나왔어요{d.count > d.hits.length ? ` · 앞 ${d.hits.length}개` : ""}
       </p>
       <p className="mt-0.5 text-[12px] text-gray-300">영향력 {Math.round(d.influence * 100)} · 낱말 개성 {Math.round(d.distinct * 100)}</p>
+      {d.topic ? <p data-testid="detail-topic" className="mt-0.5 flex items-center gap-1.5 text-[12px] text-gray-300" title="지도에서 구의 색 = 주제. 같은 색 낱말은 같은 주제예요."><span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: d.topic.color }} />주제 {d.topic.no} · 대표 낱말 {d.topic.name}</p> : null}
       {onGo && d.pairs.length ? (
         <div className="mt-2 flex flex-wrap gap-1">
           {d.pairs.map((l) => (

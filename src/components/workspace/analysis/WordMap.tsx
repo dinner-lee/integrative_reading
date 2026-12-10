@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, ChevronDown, CircleHelp, EyeOff, Maximize2, Minimize2, Minus, Settings, SquareArrowOutUpRight, Undo2, X } from "lucide-react";
+import { ArrowLeft, CircleHelp, EyeOff, Maximize2, Minimize2, Minus, Settings, SquareArrowOutUpRight, Undo2, X } from "lucide-react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
-import { Notice, Spinner, clsx } from "../../ui";
+import { Collapse, Notice, Spinner, clsx } from "../../ui";
 import { useToast } from "../../toast";
 import { useRoomCtx } from "../context";
 import { useExampleLive } from "../live";
@@ -26,9 +26,9 @@ type Hit = { materialId: string; sentenceNumber: number; sentence: string };
 /** distinctiveness(낱말 개성 0~1)·influence(영향력)는 분석 서버가 주면 쓰고, 없으면 wordScores가 대신 계산 */
 type PNode = { id: string; kind: "phrase" | "predicate"; text: string; count: number; cluster: number; inQuestion: boolean; forms: string[]; hits: Hit[]; distinctiveness?: number; influence?: number; /** LDA 방식일 때 주제 번호 */ topic?: number | null };
 type PLink = { source: string; target: string; count: number; pmi: number; w: number; words: string[]; /** 딥러닝 방식: 뜻이 가까워서 이은 선 */ semantic?: boolean };
-type PhraseMap = { nodes: PNode[]; links: PLink[]; sentences: number; methodUsed?: string; topics?: { id: number; name: string }[] };
+type PhraseMap = { nodes: PNode[]; links: PLink[]; sentences: number; methodUsed?: string; /** 고른 방식을 못 써서 다른 방식으로 뽑았을 때의 한 줄 */ notice?: string | null; topics?: { id: number; name: string }[] };
 type BasketOpt = { key: string; label: string };
-type ViewPrefs = { ball: number; legend: boolean; bridge: boolean; dots: boolean; via: Record<string, { t: string; w: number }[]> };
+type ViewPrefs = { ball: number; legendOpen: boolean; bridge: boolean; dots: boolean; via: Record<string, { t: string; w: number }[]> };
 type MiningSaved = { settings: { exclude: string[] } & Record<string, unknown> };
 
 // 색약도 구분되는 색(Okabe–Ito + Paul Tol). 낱말 순서대로 하나씩, 12개가 넘으면 처음부터 다시
@@ -111,7 +111,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const viewKey = `wordmapView:${ctx.viewer.id}`;
   // bridge = 숨긴 낱말을 거친 연결 보이기, dots = 이어 주는 선 대신 숨긴 낱말 자리에 작은 점, via = 숨길 때 기억해 둔 그 낱말의 이웃(선 굵은 순 4개)
   const [prefs, setPrefsState] = useState<ViewPrefs>(() => {
-    try { const v = JSON.parse((typeof window !== "undefined" && localStorage.getItem(viewKey)) || "{}") as Partial<ViewPrefs>; return { ball: clampBall(v.ball ?? 100), legend: v.legend !== false, bridge: v.bridge !== false, dots: v.dots === true, via: v.via && typeof v.via === "object" ? v.via : {} }; } catch { return { ball: 100, legend: true, bridge: true, dots: false, via: {} }; }
+    try { const v = JSON.parse((typeof window !== "undefined" && localStorage.getItem(viewKey)) || "{}") as Partial<ViewPrefs>; return { ball: clampBall(v.ball ?? 100), legendOpen: v.legendOpen === true, bridge: v.bridge !== false, dots: v.dots === true, via: v.via && typeof v.via === "object" ? v.via : {} }; } catch { return { ball: 100, legendOpen: false, bridge: true, dots: false, via: {} }; }
   });
   const setPrefs = (next: Partial<ViewPrefs>) => setPrefsState((cur) => { const v = { ...cur, ...next, ball: clampBall(next.ball ?? cur.ball) }; try { localStorage.setItem(viewKey, JSON.stringify(v)); } catch {} return v; });
   const [ballText, setBallText] = useState<string | null>(null); // 숫자칸에 치는 중인 글자(Enter 로 적용)
@@ -201,7 +201,8 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
     const n = data?.nodes.find((x) => x.id === term);
     if (!n || !data) return undefined;
     const sc = scores.get(n.id);
-    return { term: n.id, text: n.text, count: n.count, forms: n.forms, hits: n.hits.map((h) => ({ ...h, title: byId.get(h.materialId)?.title })), pairs: data.links.filter((l) => l.source === n.id || l.target === n.id).slice(0, 6).map((l) => ({ other: l.source === n.id ? l.target : l.source, count: l.count })), influence: sc?.influence ?? 0, distinct: sc?.distinct ?? 0 };
+    const ti = topics.findIndex((t) => t.id === n.topic); // LDA 일 때만: 이 낱말의 주제(색이 뜻하는 것)
+    return { term: n.id, text: n.text, count: n.count, forms: n.forms, hits: n.hits.map((h) => ({ ...h, title: byId.get(h.materialId)?.title })), pairs: data.links.filter((l) => l.source === n.id || l.target === n.id).slice(0, 6).map((l) => ({ other: l.source === n.id ? l.target : l.source, count: l.count })), influence: sc?.influence ?? 0, distinct: sc?.distinct ?? 0, topic: ti >= 0 ? { no: ti + 1, name: topics[ti].name, color: TOPIC_COLORS[ti % TOPIC_COLORS.length] } : null };
   };
   const go = (id: string) => {
     if (docked) return setTrail((t) => (t[t.length - 1] === id ? t : [...t, id]));
@@ -233,37 +234,12 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
     >
       {/* 창이 넓으면 문장 목록은 오른쪽 칸, 좁으면 아래로 */}
       <div className="flex h-full min-h-0 flex-col overflow-hidden @[600px]:flex-row" style={{ background: "#1e1e24" }}>
-        <div className="relative min-h-[140px] min-w-0 flex-1 overflow-hidden">
-          <div data-testid="wordmap-legend" className="absolute left-2 top-2 z-10 flex max-w-[calc(100%-9.5rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-[12px] bg-[#292933]/90 px-2 py-1 text-[11.5px] text-white">
-            <button type="button" onClick={() => setPrefs({ legend: !prefs.legend })} aria-expanded={prefs.legend} title={prefs.legend ? "범례 접기" : "범례 펼치기"} className="flex cursor-pointer items-center gap-0.5 rounded-full px-1.5 py-0.5 font-semibold hover:bg-[#454552]">
-              범례 <ChevronDown size={12} className={clsx("transition-transform duration-200", !prefs.legend && "-rotate-90")} />
-            </button>
-            {prefs.legend ? (
-              <>
-                <span className="flex items-center gap-1" title="영향력 = 많이 나오고 개성이 높은 말일수록 커요">
-                  <span className="inline-block h-2 w-2 rounded-full bg-gray-300" /><span className="inline-block h-3.5 w-3.5 rounded-full bg-gray-300" /> 크기 = 영향력
-                </span>
-                <span className="flex items-center gap-1" title="낱말 개성 = 몇몇 자료에만 나오는 말일수록 진해요">
-                  <span className="inline-block h-3 w-3 rounded-full bg-[#56B4E9]/35" /><span className="inline-block h-3 w-3 rounded-full bg-[#56B4E9]" /> 진하기 = 낱말 개성
-                </span>
-                {question ? <span><span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#ffd166] align-middle" /> 내 질문에 있는 말</span> : null}
-                {hasBridge ? <span data-testid="wordmap-legend-bridge" title="숨긴 낱말에 함께 붙어 있던 낱말끼리 이은 선이에요"><span className="mr-1 inline-block w-5 border-t-2 border-dotted border-gray-400 align-middle" />가는 점 선 = 숨긴 낱말을 거친 연결</span> : null}
-                {hasSemantic ? <span data-testid="wordmap-legend-semantic" title="같은 문장에 같이 나오지 않아도 뜻이 가까운 말끼리 이은 선이에요"><span className="mr-1 inline-block w-5 border-t-2 border-dashed border-gray-300 align-middle" />점선 = 뜻이 가까운 말</span> : null}
-                {topics.length ? (
-                  <span data-testid="wordmap-legend-topics" className="flex basis-full flex-wrap items-center gap-1">
-                    <span className="text-gray-300">색 = 주제</span>
-                    {topics.map((t, i) => (
-                      <button key={t.id} type="button" aria-pressed={topicFocus === t.id} onClick={() => setTopicFocus(topicFocus === t.id ? null : t.id)} title={topicFocus === t.id ? "한 번 더 누르면 모두 보여요" : "이 주제 낱말만 또렷하게"} className={clsx("flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 transition-colors duration-200", topicFocus === t.id ? "bg-white/20 font-semibold" : "hover:bg-[#454552]")}>
-                        <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: TOPIC_COLORS[i % TOPIC_COLORS.length] }} /> {t.name}
-                      </button>
-                    ))}
-                  </span>
-                ) : null}
-              </>
-            ) : null}
-            <span tabIndex={0} role="note" aria-label="조작 안내" title={"바탕을 옆으로 끌기 = 돌리기 · 위아래로 = 기울이기\n⇧ 누르고 끌기 = 옮기기(위아래 포함)\n←→ = 좌우로 옮기기 · ↑↓ = 확대·축소 (⇧ 같이 누르면 크게)\n[ ] = 구 크기 줄이기·키우기\n빈 곳 누르기 · Esc = 돌아가기"} className="flex cursor-help items-center gap-0.5 rounded-full px-1.5 py-0.5 text-gray-300 hover:bg-[#454552]">
-              <CircleHelp size={12} /> ←→ = 옮기기 · ↑↓ = 확대·축소
-            </span>
+        <div className="flex min-h-[140px] min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+          {/* 지도 위에는 작은 단추 둘만(구·낱말을 가리지 않게). 범례는 지도 밖 아래에 펼친다 — 기본 접힘 */}
+          <div className="absolute left-2 top-2 z-10 flex items-center gap-1 text-[12px] text-white">
+            <button type="button" data-testid="wordmap-legend-toggle" onClick={() => setPrefs({ legendOpen: !prefs.legendOpen })} aria-expanded={prefs.legendOpen} aria-label="범례" title={prefs.legendOpen ? "범례 접기" : "범례 보기 (크기·진하기·색이 뜻하는 것) — 지도 아래에 펼쳐져요"} className={clsx("flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-200 hover:bg-[#454552]", prefs.legendOpen ? "bg-[#D97757]" : "bg-[#292933]/90")}>🎨</button>
+            <span tabIndex={0} role="note" aria-label="조작 안내" title={"바탕을 옆으로 끌기 = 돌리기 · 위아래로 = 기울이기\n⇧ 누르고 끌기 = 옮기기(위아래 포함)\n←→ = 좌우로 옮기기 · ↑↓ = 확대·축소 (⇧ 같이 누르면 크게)\n[ ] = 구 크기 줄이기·키우기\n빈 곳 누르기 · Esc = 돌아가기"} className="flex h-7 w-7 cursor-help items-center justify-center rounded-full bg-[#292933]/90 text-gray-300 hover:bg-[#454552]"><CircleHelp size={14} /></span>
           </div>
           {/* 숨긴 낱말(오른쪽 위): 설정의 「뺀 낱말」과 같은 목록. 누르면 펼쳐서 낱말마다 되살리기 */}
           {canHide ? (
@@ -361,6 +337,32 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
               track("analyze2.wordmap_back", { via: "background" }, { stage: "analyze" });
             }}
           />
+        </div>
+        {data.notice ? <p data-testid="wordmap-notice" role="status" title={data.notice} className="shrink-0 truncate border-t border-[#454552] bg-[#3a3326] px-3 py-1.5 text-[12px] text-[#ffd166]">ⓘ {data.notice}</p> : null}
+        <Collapse open={prefs.legendOpen} className="shrink-0">
+          <div data-testid="wordmap-legend" className="relative flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#454552] bg-[#292933] py-2 pl-3.5 pr-10 text-[11.5px] text-white">
+                <span className="flex items-center gap-1" title="영향력 = 많이 나오고 개성이 높은 말일수록 커요">
+                  <span className="inline-block h-2 w-2 rounded-full bg-gray-300" /><span className="inline-block h-3.5 w-3.5 rounded-full bg-gray-300" /> 크기 = 영향력
+                </span>
+                <span className="flex items-center gap-1" title="낱말 개성 = 몇몇 자료에만 나오는 말일수록 진해요">
+                  <span className="inline-block h-3 w-3 rounded-full bg-[#56B4E9]/35" /><span className="inline-block h-3 w-3 rounded-full bg-[#56B4E9]" /> 진하기 = 낱말 개성
+                </span>
+                {question ? <span><span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#ffd166] align-middle" /> 내 질문에 있는 말</span> : null}
+                {hasBridge ? <span data-testid="wordmap-legend-bridge" title="숨긴 낱말에 함께 붙어 있던 낱말끼리 이은 선이에요"><span className="mr-1 inline-block w-5 border-t-2 border-dotted border-gray-400 align-middle" />가는 점 선 = 숨긴 낱말을 거친 연결</span> : null}
+                {hasSemantic ? <span data-testid="wordmap-legend-semantic" title="같은 문장에 같이 나오지 않아도 뜻이 가까운 말끼리 이은 선이에요"><span className="mr-1 inline-block w-5 border-t-2 border-dashed border-gray-300 align-middle" />점선 = 뜻이 가까운 말</span> : null}
+                {topics.length ? (
+                  <span data-testid="wordmap-legend-topics" className="flex basis-full flex-wrap items-center gap-1">
+                    <span className="text-gray-300">색 = 주제</span>
+                    {topics.map((t, i) => (
+                      <button key={t.id} type="button" aria-pressed={topicFocus === t.id} onClick={() => setTopicFocus(topicFocus === t.id ? null : t.id)} title={topicFocus === t.id ? "한 번 더 누르면 모두 보여요" : "이 주제 낱말만 또렷하게"} className={clsx("flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 transition-colors duration-200", topicFocus === t.id ? "bg-white/20 font-semibold" : "hover:bg-[#454552]")}>
+                        <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: TOPIC_COLORS[i % TOPIC_COLORS.length] }} /> {t.name}
+                      </button>
+                    ))}
+                  </span>
+                ) : null}
+            <button type="button" onClick={() => setPrefs({ legendOpen: false })} aria-label="범례 접기" title="범례 접기" className="absolute right-2 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-gray-300 hover:bg-[#454552] hover:text-white"><X size={13} /></button>
+          </div>
+        </Collapse>
         </div>
         {/* 「붙이기」: 상세를 지도 창 안 칸에. 「떼기」(기본): 따로 떠 있는 창(WordDetailWindows)이라 지도가 창을 다 쓴다 */}
         {docked ? (
