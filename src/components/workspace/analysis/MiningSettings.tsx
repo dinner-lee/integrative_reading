@@ -50,8 +50,8 @@ function presetFor(_: "default", W: number, H: number): Layout<Tool> {
   if (W < 1100) {
     // 좁은 칸: 표를 위에 가로로 꽉, 아래에 지도 미리보기와 뺀 낱말을 나란히 — 모두 한 화면 안에 들어오게 높이를 나눈다
     const half = Math.round((W - G * 3) / 2);
-    const low = H < 540 ? 190 : 230;
-    const th = Math.max(240, H - G * 3 - low);
+    const low = H < 540 ? 170 : 230;
+    const th = Math.max(200, H - G * 3 - low);
     return { wins: { table: { x: G, y: G, w: W - G * 2, h: th }, map: { x: G, y: G * 2 + th, w: half, h: low }, excluded: { x: G * 2 + half, y: G * 2 + th, w: W - G * 3 - half, h: low } }, order: ["excluded", "map", "table"], max: null };
   }
   // 넓은 칸: 왼쪽 낱말 표(약 66%), 오른쪽 위 지도 미리보기 · 아래 뺀 낱말
