@@ -45,12 +45,12 @@ const LABEL_PX = 15; // 라벨 글자 크기(화면 픽셀)
 const LABEL_W = 260; // 라벨 줄 폭(화면 픽셀)
 
 /** sphere = 점을 입체 구로 그리고 이름을 구 위에 쓴다(낱말 지도). onBackground = 빈 곳을 (끌지 않고) 눌렀을 때 */
-export function Graph({ data, selected, select, label = "생각 지도", sphere, onBackground }: { data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; onBackground?: () => void }) {
+export function Graph({ data, selected, select, label = "생각 지도", sphere, onBackground, ballScale = 1 }: { data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number }) {
   const lightId = `sphere${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const svg = useRef<SVGSVGElement>(null);
   const sim = useRef<Simulation<Point, SimLink> | null>(null);
   const model = useRef<{ points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null>(null);
-  const view = useRef({ x: 0, y: 0, scale: 1, target: 1, anchorX: 0, anchorY: 0, angle: 0, tilt: 0, spin: 0, ext: 1 });
+  const view = useRef({ x: 0, y: 0, scale: 1, target: 1, anchorX: 0, anchorY: 0, angle: 0, tilt: 0, spin: 0, ext: 1, px: 0, py: 0 });
   const [turning, setTurning] = useState(false); // 바탕을 끌어 돌리는 중(커서)
   const gesture = useRef<{ id: string | null; x: number; y: number; lastX: number; lastY: number; moved: boolean; t?: number } | null>(null);
   const reduced = useRef(false);
@@ -60,7 +60,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   const [snapshot, setSnapshot] = useState<{ model: { points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null; view: { x: number; y: number; scale: number; angle: number; tilt: number } }>({ model: null, view: { x: 0, y: 0, scale: 1, angle: 0, tilt: 0 } });
   const [size, setSize] = useState({ width: 600, height: 440 });
   // 구는 창이 작으면(떠 있는 작은 창) 같이 줄여서 서로 덜 가린다
-  const rpx = (p: { degree: number; size?: number; r?: number; k?: number }) => radiusPx(p) * (p.k ?? 1) * (sphere ? clamp(Math.min(size.width, size.height) / 420, 0.5, 1) : 1);
+  const rpx = (p: { degree: number; size?: number; r?: number; k?: number }) => radiusPx(p) * (p.k ?? 1) * ballScale * (sphere ? clamp(Math.min(size.width, size.height) / 420, 0.5, 1) : 1);
   const active = useRef<string | null>(null);
   useEffect(() => { active.current = hover ?? selected; }, [hover, selected]);
 
@@ -103,6 +103,8 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       if (!reduced.current && simulation.alpha() > simulation.alphaMin()) simulation.tick();
       const v = view.current;
       // 돌린 각도만큼 위치만 돌린다(글자·구의 빛 방향은 그대로). 그릴 때는 이 돌린 좌표만 쓴다
+      // 방향키로 옮긴 거리를 0.1초쯤에 걸쳐 따라간다
+      if (v.px || v.py) { const dx = Math.abs(v.px) < 0.5 || reduced.current ? v.px : v.px * 0.4, dy = Math.abs(v.py) < 0.5 || reduced.current ? v.py : v.py * 0.4; v.x += dx; v.y += dy; v.px -= dx; v.py -= dy; }
       // 놓은 뒤 살짝 더 돌다 멈춘다(0.3초 안)
       if (sphere && !gesture.current && Math.abs(v.spin) > 1e-4) { v.angle += v.spin; v.spin = reduced.current ? 0 : v.spin * 0.75; }
       // 3D: 낱말마다 깊이 z 를 주고 세로축(angle)·가로축(tilt)으로 돌린 뒤 원근으로 화면에 옮긴다. 그릴 때는 이 좌표만 쓴다(글자·구의 빛은 안 돈다)
@@ -155,6 +157,23 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);
   }, []);
+
+  // 낱말 지도: 지도 칸([data-graph-keys])에 초점이 있을 때 ←→↑↓ = 40px씩 평행 이동(⇧ = 120px). 입력칸에서는 먹지 않는다
+  useEffect(() => {
+    const host = sphere ? svg.current?.closest<HTMLElement>("[data-graph-keys]") : null;
+    if (!host) return;
+    const steps: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement, d = steps[e.key];
+      if (!d || e.metaKey || e.ctrlKey || e.altKey || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable) return;
+      e.preventDefault(); // 페이지가 같이 스크롤되지 않게
+      const step = e.shiftKey ? 120 : 40;
+      autoFit.current = false;
+      view.current.px += d[0] * step; view.current.py += d[1] * step;
+    };
+    host.addEventListener("keydown", onKey);
+    return () => host.removeEventListener("keydown", onKey);
+  }, [sphere]);
 
   const m = snapshot.model, v = snapshot.view;
   const boost = zoomBoost(v.scale);
@@ -255,10 +274,10 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
           <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={p.degree === 0 ? "#9a9aa5" : p.type === "q" ? "#D97757" : colors[(((p.cluster ?? 0) % colors.length) + colors.length) % colors.length]} style={p.type === "s" && p.degree ? { filter: "saturate(0.65)" } : undefined} fillOpacity={p.degree === 0 ? 0.5 : 1} opacity={m.opacity.get(p.id)} stroke={emphasis ? "#ffffff" : p.ring ? "#ffd166" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : p.ring ? 4 : 1.5) / v.scale} />
         )}
         {sphere ? <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={`url(#${lightId})`} opacity={dim(p)} pointerEvents="none" /> : null}
-        {shownLabels.has(p.id) && !emphasis ? (
+        {(sphere || shownLabels.has(p.id)) && !emphasis ? (
           sphere ? (
             // 구 위 글자: 흰 글자 + 어두운 테두리라 어떤 색 구 위에서도, 구 밖으로 넘쳐도 읽힌다
-            <text data-label={p.id} x={p.x} y={p.y} textAnchor="middle" dominantBaseline="central" fontSize={labelFont(p) * clamp(p.k ?? 1, 0.85, 1.15) * nodeScale} fontWeight={700} fill="#ffffff" stroke="#16161b" strokeWidth={3.5 * nodeScale} strokeLinejoin="round" paintOrder="stroke" opacity={Math.max(0.6, p.depth === undefined ? 1 : 0.4 + 0.6 * p.depth) * (m.opacity.get(p.id) ?? 1)} pointerEvents="none">{shortLabel(p)}</text>
+            <text data-label={p.id} x={p.x} y={p.y} textAnchor="middle" dominantBaseline="central" fontSize={labelFont(p) * clamp(p.k ?? 1, 0.85, 1.15) * clamp(ballScale, 0.8, 1.6) * nodeScale} fontWeight={700} fill="#ffffff" stroke="#16161b" strokeWidth={3.5 * nodeScale} strokeLinejoin="round" paintOrder="stroke" opacity={Math.max(0.5, p.depth === undefined ? 1 : 0.4 + 0.6 * p.depth) * (m.opacity.get(p.id) ?? 1)} pointerEvents="none">{shortLabel(p)}</text>
           ) : (
             <text data-label={p.id} x={p.x} y={p.y + (radius + 5) * nodeScale} textAnchor="middle" dominantBaseline="hanging" fontSize={labelFont(p) * nodeScale} fill="#dcddde" opacity={m.opacity.get(p.id) ?? 1} pointerEvents="none">{shortLabel(p)}</text>
           )

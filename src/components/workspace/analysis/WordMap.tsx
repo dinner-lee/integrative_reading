@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, Maximize2, Minimize2, Minus, SquareArrowOutUpRight, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, CircleHelp, Maximize2, Minimize2, Minus, SquareArrowOutUpRight, X } from "lucide-react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { Notice, Spinner, clsx } from "../../ui";
@@ -28,6 +28,7 @@ type BasketOpt = { key: string; label: string };
 
 // 색약도 구분되는 색(Okabe–Ito + Paul Tol). 낱말 순서대로 하나씩, 12개가 넘으면 처음부터 다시
 const SPHERE_COLORS = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#44AA99", "#DDCC77", "#AA4499", "#88CCEE", "#EE8866"];
+const clampBall = (v: number) => (Number.isFinite(v) ? Math.round(Math.max(50, Math.min(200, v))) : 100); // 구 크기 50~200%
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 /**
@@ -53,6 +54,13 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   // 눌러 들어간 길: 맨 끝이 지금 고른 낱말. 돌아가기 = 한 칸 앞으로(없으면 전체 지도)
   // 「붙이기」(지도 창 안 칸) 일 때만 쓴다. 「떼기」(따로 떠 있는 창, 기본)일 때 고른 낱말 = 핀 안 켠 상세 창의 낱말
   const [trail, setTrail] = useState<string[]>([]);
+  // 보기 설정(구 크기 %, 범례 펼침): 학생별로 이 브라우저에 기억
+  const viewKey = `wordmapView:${ctx.viewer.id}`;
+  const [prefs, setPrefsState] = useState<{ ball: number; legend: boolean }>(() => {
+    try { const v = JSON.parse((typeof window !== "undefined" && localStorage.getItem(viewKey)) || "{}") as { ball?: number; legend?: boolean }; return { ball: clampBall(v.ball ?? 100), legend: v.legend !== false }; } catch { return { ball: 100, legend: true }; }
+  });
+  const setPrefs = (next: Partial<{ ball: number; legend: boolean }>) => setPrefsState((cur) => { const v = { ...cur, ...next, ball: clampBall(next.ball ?? cur.ball) }; try { localStorage.setItem(viewKey, JSON.stringify(v)); } catch {} return v; });
+  const [ballText, setBallText] = useState<string | null>(null); // 숫자칸에 치는 중인 글자(Enter 로 적용)
   const detail = useDetailState();
   const docked = detail.docked;
   const selected = docked ? (trail[trail.length - 1] ?? null) : (detail.wins.find((w) => !w.pinned)?.term ?? null);
@@ -112,24 +120,62 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   if (!data.nodes.length) return <Notice className="m-3">자료에 두 번 넘게 나온 말이 아직 없어요. 자료를 더 넣어 주세요.</Notice>;
   const node = docked && selected ? dataOf(selected) : undefined;
   return (
-    <div className="@container h-full min-h-0 text-sm" data-testid="wordmap">
+    <div
+      className="@container h-full min-h-0 text-sm outline-none transition-shadow duration-200 focus-within:shadow-[inset_0_0_0_2px_rgba(217,119,87,.5)]"
+      data-testid="wordmap"
+      data-graph-keys
+      tabIndex={0}
+      // 어디든 한 번 누르면 이 칸에 초점 → 방향키·[ ] 가 먹는다
+      onPointerDown={(e) => { if (!(e.target as HTMLElement).closest("input, textarea, button, [role=button]")) e.currentTarget.focus({ preventScroll: true }); }}
+      onKeyDown={(e) => {
+        const t = e.target as HTMLElement;
+        if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.key === "[" || e.key === "]") { e.preventDefault(); setPrefs({ ball: prefs.ball + (e.key === "]" ? 10 : -10) }); }
+      }}
+    >
       {/* 창이 넓으면 문장 목록은 오른쪽 칸, 좁으면 아래로 */}
       <div className="flex h-full min-h-0 flex-col overflow-hidden @[600px]:flex-row" style={{ background: "#1e1e24" }}>
         <div className="relative min-h-[140px] min-w-0 flex-1 overflow-hidden">
-          <div data-testid="wordmap-legend" className="absolute left-2 top-2 z-10 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-[12px] bg-[#292933]/90 px-3.5 py-1.5 text-[11.5px] text-white">
-            <span className="flex items-center gap-1" title="영향력 = 많이 나오고 개성이 높은 말일수록 커요">
-              <span className="inline-block h-2 w-2 rounded-full bg-gray-300" /><span className="inline-block h-3.5 w-3.5 rounded-full bg-gray-300" /> 크기 = 영향력
+          <div data-testid="wordmap-legend" className="absolute left-2 top-2 z-10 flex max-w-[calc(100%-4.5rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-[12px] bg-[#292933]/90 px-2 py-1 text-[11.5px] text-white">
+            <button type="button" onClick={() => setPrefs({ legend: !prefs.legend })} aria-expanded={prefs.legend} title={prefs.legend ? "범례 접기" : "범례 펼치기"} className="flex cursor-pointer items-center gap-0.5 rounded-full px-1.5 py-0.5 font-semibold hover:bg-[#454552]">
+              범례 <ChevronDown size={12} className={clsx("transition-transform duration-200", !prefs.legend && "-rotate-90")} />
+            </button>
+            {prefs.legend ? (
+              <>
+                <span className="flex items-center gap-1" title="영향력 = 많이 나오고 개성이 높은 말일수록 커요">
+                  <span className="inline-block h-2 w-2 rounded-full bg-gray-300" /><span className="inline-block h-3.5 w-3.5 rounded-full bg-gray-300" /> 크기 = 영향력
+                </span>
+                <span className="flex items-center gap-1" title="낱말 개성 = 몇몇 자료에만 나오는 말일수록 진해요">
+                  <span className="inline-block h-3 w-3 rounded-full bg-[#56B4E9]/35" /><span className="inline-block h-3 w-3 rounded-full bg-[#56B4E9]" /> 진하기 = 낱말 개성
+                </span>
+                {question ? <span><span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#ffd166] align-middle" /> 내 질문에 있는 말</span> : null}
+              </>
+            ) : null}
+            <span tabIndex={0} role="note" aria-label="조작 안내" title={"바탕을 옆으로 끌기 = 돌리기 · 위아래로 = 기울이기\n⇧ 누르고 끌기, ←→↑↓ = 옮기기 (⇧ 같이 누르면 크게)\n[ ] = 구 크기 줄이기·키우기\n빈 곳 누르기 · Esc = 돌아가기"} className="flex cursor-help items-center gap-0.5 rounded-full px-1.5 py-0.5 text-gray-300 hover:bg-[#454552]">
+              <CircleHelp size={12} /> ←→↑↓ = 옮기기
             </span>
-            <span className="flex items-center gap-1" title="낱말 개성 = 몇몇 자료에만 나오는 말일수록 진해요">
-              <span className="inline-block h-3 w-3 rounded-full bg-[#56B4E9]/35" /><span className="inline-block h-3 w-3 rounded-full bg-[#56B4E9]" /> 진하기 = 낱말 개성
-            </span>
-            {question ? <span><span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#ffd166] align-middle" /> 내 질문에 있는 말</span> : null}
-            <span className="basis-full text-[11px] text-gray-300">바탕을 옆으로 끌기 = 돌리기 · 위아래로 = 기울이기 · ⇧ 누르고 끌기 = 옮기기</span>
+          </div>
+          {/* 구 크기: 모든 구를 같은 배율로(상대 크기는 그대로). 확대·축소(+/−)와 별개 */}
+          <div data-testid="wordmap-ball" className="absolute bottom-3 right-16 z-10 flex max-w-[calc(100%-5rem)] flex-wrap items-center gap-1.5 rounded-full bg-[#292933]/90 px-3 py-1 text-[11.5px] text-white" title="구 크기 ( [ 줄이기 · ] 키우기 )">
+            <label className="flex items-center gap-1.5">
+              구 크기
+              <input type="range" min={50} max={200} step={10} value={prefs.ball} onChange={(e) => setPrefs({ ball: Number(e.target.value) })} aria-label="구 크기" className="w-20 cursor-pointer accent-[#D97757]" />
+            </label>
+            <input
+              type="number" min={50} max={200} step={10} aria-label="구 크기 퍼센트"
+              value={ballText ?? prefs.ball}
+              onChange={(e) => setBallText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { setPrefs({ ball: Number(ballText ?? prefs.ball) }); setBallText(null); } }}
+              onBlur={() => { if (ballText !== null) { setPrefs({ ball: Number(ballText) }); setBallText(null); } }}
+              className="w-12 rounded-md border border-[#5a5a68] bg-[#1e1e24] px-1 py-0.5 text-right tabular-nums"
+            />%
+            <button type="button" disabled={prefs.ball === 100} onClick={() => setPrefs({ ball: 100 })} title="구 크기를 처음으로" className="cursor-pointer rounded-full px-1.5 py-0.5 hover:bg-[#454552] disabled:cursor-default disabled:opacity-40">100%</button>
           </div>
           <Graph
             data={graph}
             label="낱말 지도"
             sphere
+            ballScale={prefs.ball / 100}
             selected={selected}
             select={(n) => {
               go(n.id);
