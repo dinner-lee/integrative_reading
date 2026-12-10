@@ -30,7 +30,14 @@ const same = (a: Settings, b: Settings) => JSON.stringify(a) === JSON.stringify(
 const squash = (s: string) => s.replace(/\s+/g, "");
 const errorText = (e: unknown, fallback: string) => (e instanceof ClientApiError && e.status < 500 ? e.message : fallback);
 
-function WordList({ side, other, mark, onExclude }: { side: Side; other: Side; mark: "new" | "gone"; onExclude?: (w: string) => void }) {
+/** 「지금」 목록에서 빠지는 낱말이 왜 빠지는지: 손으로 뺌 / 기준 횟수 미달(한 낱말만) / 영향력 순위가 30위 밖 */
+function whyGone(n: Word, after: Side, excluded: string[]) {
+  if (excluded.some((x) => squash(x) === squash(n.text))) return "뺀 낱말";
+  if (n.kind !== "predicate" && !n.text.includes(" ") && n.count < after.threshold) return "기준 미달";
+  return "30위 밖";
+}
+
+function WordList({ side, other, mark, onExclude, excluded = [] }: { side: Side; other: Side; mark: "new" | "gone"; onExclude?: (w: string) => void; excluded?: string[] }) {
   const others = new Set(other.nodes.map((n) => n.text));
   return (
     <ol className="mt-2 max-h-[420px] space-y-1 overflow-auto pr-1 text-[13px]">
@@ -41,7 +48,7 @@ function WordList({ side, other, mark, onExclude }: { side: Side; other: Side; m
             <div className="flex items-center gap-1.5">
               <span className="w-5 shrink-0 text-right text-ink-3">{i + 1}</span>
               <span className={clsx("min-w-0 flex-1 break-keep font-medium", changed && mark === "gone" && "line-through")}>{n.text}</span>
-              {changed ? <span className={clsx("shrink-0 rounded-full px-1.5 text-[11px] font-semibold", mark === "new" ? "bg-ok/20 text-ok" : "bg-bad/15 text-bad")}>{mark === "new" ? "＋새로" : "－빠짐"}</span> : null}
+              {changed ? <span className={clsx("shrink-0 rounded-full px-1.5 text-[11px] font-semibold", mark === "new" ? "bg-ok/20 text-ok" : "bg-bad/15 text-bad")}>{mark === "new" ? "＋새로" : `－${whyGone(n, other, excluded)}`}</span> : null}
               {onExclude ? (
                 <button type="button" onClick={() => onExclude(n.text)} title={`「${n.text}」을 낱말 지도에서 빼기`} className="shrink-0 cursor-pointer rounded-full border border-line px-2 py-0.5 text-[11.5px] text-ink-2 hover:bg-paper-3">빼기</button>
               ) : null}
@@ -55,7 +62,7 @@ function WordList({ side, other, mark, onExclude }: { side: Side; other: Side; m
   );
 }
 
-export function MiningSettings({ onClose }: { onClose: () => void }) {
+export function MiningSettings({ onClose, onSaved }: { onClose: () => void; onSaved?: () => void }) {
   const ctx = useRoomCtx();
   const editable = ctx.canEdit && ctx.viewer.role === "student";
   const { materials } = useScopedMaterials();
@@ -108,6 +115,7 @@ export function MiningSettings({ onClose }: { onClose: () => void }) {
       const r = await api<Saved>("/api/mining-settings", { method: "PUT", json: body });
       setSaved(r);
       setDraft(r.settings);
+      onSaved?.();
       track("analyze2.mining_settings", { action: kind, ratio: r.settings.ratio, min: r.settings.min, a: r.settings.a, b: r.settings.b, excluded: r.settings.exclude.length }, { stage: "analyze" });
       toast({ message: kind === "apply" ? "적용했어요. 낱말 지도가 새 설정으로 바뀌어요." : "직전 설정으로 되돌렸어요.", tone: "ok" });
     } catch (e) {
@@ -205,11 +213,12 @@ export function MiningSettings({ onClose }: { onClose: () => void }) {
             <div className={clsx("mt-1 grid grid-cols-2 gap-3 transition-opacity duration-200", loading && "opacity-50")} data-testid="ms-preview">
               <div className="min-w-0">
                 <p className="text-[13px] font-semibold text-ink-2">지금 (기준 {preview.before.threshold}회)</p>
-                <WordList side={preview.before} other={preview.after} mark="gone" />
+                <WordList side={preview.before} other={preview.after} mark="gone" excluded={draft.exclude} />
               </div>
               <div className="min-w-0">
                 <p className="text-[13px] font-semibold text-accent">바꾼 뒤 (기준 {preview.after.threshold}회){dirty ? "" : " · 바꾼 값 없음"}</p>
                 <WordList side={preview.after} other={preview.before} mark="new" onExclude={editable ? exclude : undefined} />
+                <p className="mt-2 text-[12.5px] text-ink-3">「30위 밖」은 횟수는 넘지만 영향력 순위가 30위 아래로 밀린 말이에요(계수 a·b를 바꾸면 순위가 달라져요).</p>
                 {preview.after.dropped.length ? <p className="mt-2 text-[12.5px] text-ink-3">기준에 못 미쳐 빠진 낱말: {preview.after.dropped.slice(0, 8).map((d) => `${d.text}(${d.count})`).join(" · ")}</p> : null}
               </div>
             </div>
