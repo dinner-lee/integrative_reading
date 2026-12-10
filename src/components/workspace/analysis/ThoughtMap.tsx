@@ -1,7 +1,7 @@
 "use client";
 
 import { useStorage } from "../live";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationNodeDatum } from "d3-force";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
@@ -11,8 +11,9 @@ import { clsx } from "../../ui";
 import type { Material } from "../types";
 import { showKwic } from "./Relations";
 
-/** size = 점 크기 기준(없으면 연결 수), ring = 강조 테두리(낱말 지도: 내 질문에 든 말), kind = 읽어 주는 이름 */
-export type Node = { id: string; type: "q" | "s"; text: string; title?: string; cluster?: number; size?: number; ring?: boolean; kind?: string };
+/** size = 점 크기 기준(없으면 연결 수), ring = 강조 테두리(낱말 지도: 내 질문에 든 말), kind = 읽어 주는 이름.
+ *  낱말 지도(구 모양): r = 반지름(화면 픽셀), color = 구 색, tone = 진하기 0~1(낮으면 회색에 가깝게) */
+export type Node = { id: string; type: "q" | "s"; text: string; title?: string; cluster?: number; size?: number; ring?: boolean; kind?: string; r?: number; color?: string; tone?: number };
 /** width = 선 굵기 0~1(없으면 같은 굵기) */
 export type Link = { source: string; target: string; w: number; words: string[]; width?: number };
 type MapData = { nodes: Node[]; links: Link[]; clusters: { id: number; name: string }[]; fallback: boolean };
@@ -22,12 +23,14 @@ type Point = Node & SimulationNodeDatum & { x: number; y: number; degree: number
 type SimLink = { source: string | Point; target: string | Point };
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 /** 화면 픽셀 기준 점 반지름(16~38): 창이 작아도 점이 잘 보이고 누르기 쉽게. 확대하면 조금 더 커진다(최대 1.6배). */
-const radiusPx = (p: { degree: number; size?: number }) => clamp(Math.sqrt((p.size ?? p.degree) + 1) * 5, 16, 38);
+const radiusPx = (p: { degree: number; size?: number; r?: number }) => p.r ?? clamp(Math.sqrt((p.size ?? p.degree) + 1) * 5, 16, 38);
 const zoomBoost = (scale: number) => clamp(Math.pow(scale, 0.3), 1, 1.6);
 const LABEL_PX = 15; // 라벨 글자 크기(화면 픽셀)
 const LABEL_W = 260; // 라벨 줄 폭(화면 픽셀)
 
-export function Graph({ data, selected, select, label = "생각 지도" }: { data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string }) {
+/** sphere = 점을 입체 구로 그리고 이름을 구 위에 쓴다(낱말 지도). onBackground = 빈 곳을 (끌지 않고) 눌렀을 때 */
+export function Graph({ data, selected, select, label = "생각 지도", sphere, onBackground }: { data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; onBackground?: () => void }) {
+  const lightId = `sphere${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const svg = useRef<SVGSVGElement>(null);
   const sim = useRef<Simulation<Point, SimLink> | null>(null);
   const model = useRef<{ points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null>(null);
@@ -39,6 +42,8 @@ export function Graph({ data, selected, select, label = "생각 지도" }: { dat
   const [hover, setHover] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<{ model: { points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null; view: { x: number; y: number; scale: number } }>({ model: null, view: { x: 0, y: 0, scale: 1 } });
   const [size, setSize] = useState({ width: 600, height: 440 });
+  // 구는 창이 작으면(떠 있는 작은 창) 같이 줄여서 서로 덜 가린다
+  const rpx = (p: { degree: number; size?: number; r?: number }) => radiusPx(p) * (sphere ? clamp(Math.min(size.width, size.height) / 420, 0.5, 1) : 1);
   const active = useRef<string | null>(null);
   useEffect(() => { active.current = hover ?? selected; }, [hover, selected]);
 
@@ -71,7 +76,7 @@ export function Graph({ data, selected, select, label = "생각 지도" }: { dat
     }
     const links: SimLink[] = data.links.filter((l) => byId.has(l.source) && byId.has(l.target)).map((l) => ({ source: l.source, target: l.target }));
     model.current = { points, byId, opacity: new Map(points.map((p) => [p.id, 1])), links: data.links.map(() => 1), label: new Map() };
-    const simulation = forceSimulation<Point>(points).force("x", forceX<Point>(0).strength(0.1)).force("y", forceY<Point>(0).strength(0.1)).force("link", forceLink<Point, SimLink>(links).id((p) => p.id).distance(340)).force("charge", forceManyBody<Point>().strength(-1800).distanceMin(30)).force("collide", forceCollide<Point>(80).strength(0.5)).alpha(previous ? 0.3 : 1).alphaMin(0.001).alphaDecay(1 - Math.pow(0.001, 1 / 300)).alphaTarget(0).velocityDecay(0.4).stop();
+    const simulation = forceSimulation<Point>(points).force("x", forceX<Point>(0).strength(0.1)).force("y", forceY<Point>(0).strength(0.1)).force("link", forceLink<Point, SimLink>(links).id((p) => p.id).distance(sphere ? 420 : 340)).force("charge", forceManyBody<Point>().strength(sphere ? -3200 : -1800).distanceMin(30)).force("collide", forceCollide<Point>(sphere ? 150 : 80).strength(sphere ? 0.9 : 0.5)).alpha(previous ? 0.3 : 1).alphaMin(0.001).alphaDecay(1 - Math.pow(0.001, 1 / 300)).alphaTarget(0).velocityDecay(0.4).stop();
     sim.current = simulation;
     if (reduced.current) simulation.tick(300);
     let raf = 0;
@@ -103,7 +108,7 @@ export function Graph({ data, selected, select, label = "생각 지도" }: { dat
     };
     raf = requestAnimationFrame(tick);
     return () => { cancelAnimationFrame(raf); simulation.stop(); sim.current = null; };
-  }, [data]);
+  }, [data, sphere]);
 
   useEffect(() => {
     const element = svg.current;
@@ -147,13 +152,13 @@ export function Graph({ data, selected, select, label = "생각 지도" }: { dat
     const reps = new Set([...rep.values()].map((p) => p.id));
     const rank = (p: Point) => (p.type === "q" ? 0 : reps.has(p.id) ? 1 : 2);
     const order = [...m.points].sort((a, b) => rank(a) - rank(b) || b.degree - a.degree);
-    const circles = m.points.map((p) => ({ id: p.id, x: p.x * v.scale, y: p.y * v.scale, r: radiusPx(p) * boost + 2 }));
+    const circles = m.points.map((p) => ({ id: p.id, x: p.x * v.scale, y: p.y * v.scale, r: rpx(p) * boost + 2 }));
     const placed: { x0: number; x1: number; y0: number; y1: number }[] = [];
     for (const p of order) {
       if (p.id === emphasized) continue;
       const font = labelFont(p) * boost, text = shortLabel(p);
       const w = text.length * font + 6, h = font * 1.25;
-      const cx = p.x * v.scale, top = p.y * v.scale + (radiusPx(p) + 5) * boost;
+      const cx = p.x * v.scale, top = sphere ? p.y * v.scale - h / 2 : p.y * v.scale + (rpx(p) + 5) * boost;
       const box = { x0: cx - w / 2, x1: cx + w / 2, y0: top, y1: top + h };
       const hitsLabel = placed.some((o) => box.x0 < o.x1 && o.x0 < box.x1 && box.y0 < o.y1 && o.y0 < box.y1);
       const hitsPoint = circles.some((c) => c.id !== p.id && c.x + c.r > box.x0 && c.x - c.r < box.x1 && c.y + c.r > box.y0 && c.y - c.r < box.y1);
@@ -177,19 +182,43 @@ export function Graph({ data, selected, select, label = "생각 지도" }: { dat
     if (g.id && g.moved) { const p = model.current?.byId.get(g.id), point = pos(e); if (p) { p.fx = point.x; p.fy = point.y; if (!reduced.current) sim.current?.alphaTarget(0.3).alpha(Math.max(sim.current.alpha(), 0.3)); else { p.x = point.x; p.y = point.y; } } }
     else if (!g.id && g.moved) { autoFit.current = false; view.current.x += e.clientX - g.lastX; view.current.y += e.clientY - g.lastY; }
     g.lastX = e.clientX; g.lastY = e.clientY;
-  }} onPointerUp={(e) => { const g = gesture.current; if (!g) return; const p = g.id ? model.current?.byId.get(g.id) : undefined; if (p) { p.fx = null; p.fy = null; sim.current?.alphaTarget(0); if (!g.moved) select(p); } gesture.current = null; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }} onPointerCancel={() => { const p = gesture.current?.id ? model.current?.byId.get(gesture.current.id) : undefined; if (p) { p.fx = null; p.fy = null; } sim.current?.alphaTarget(0); gesture.current = null; }}>
+  }} onPointerUp={(e) => { const g = gesture.current; if (!g) return; const p = g.id ? model.current?.byId.get(g.id) : undefined; if (p) { p.fx = null; p.fy = null; sim.current?.alphaTarget(0); if (!g.moved) select(p); } else if (!g.id && !g.moved) onBackground?.(); gesture.current = null; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }} onPointerCancel={() => { const p = gesture.current?.id ? model.current?.byId.get(gesture.current.id) : undefined; if (p) { p.fx = null; p.fy = null; } sim.current?.alphaTarget(0); gesture.current = null; }}>
+    {sphere ? (
+      <defs>
+        {/* 왼쪽 위에서 빛을 받는 구: 밝은 점 → 본래 색 → 가장자리 그늘. 어떤 색 위에도 겹쳐 쓴다 */}
+        <radialGradient id={lightId} cx="0.34" cy="0.28" r="0.82">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.8" />
+          <stop offset="0.28" stopColor="#fff" stopOpacity="0.16" />
+          <stop offset="0.62" stopColor="#000" stopOpacity="0" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.55" />
+        </radialGradient>
+      </defs>
+    ) : null}
     <g transform={`translate(${size.width / 2 + v.x} ${size.height / 2 + v.y}) scale(${v.scale})`}>
       {data.links.map((l, i) => { const a = m?.byId.get(l.source), b = m?.byId.get(l.target); if (!a || !b || (!visible(a, 300) && !visible(b, 300))) return null; const highlighted = (hover ?? selected) && (l.source === (hover ?? selected) || l.target === (hover ?? selected)); return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={highlighted ? "#D97757" : "rgba(170,170,180,.5)"} style={{ transition: "stroke 160ms" }} pointerEvents="none" strokeWidth={((highlighted ? 2.5 : 1.2) + (l.width ?? 0) * 5) / v.scale} opacity={m?.links[i] ?? 1} />; })}
-      {m?.points.map((p) => { if (!visible(p, 300)) return null; const radius = radiusPx(p), emphasis = (hover ?? selected) === p.id; return <g key={p.id} role="button" tabIndex={0} aria-label={`${p.kind ?? (p.type === "q" ? "질문" : "자료 문장")}: ${p.text}`} className="cursor-pointer outline-none" onPointerEnter={() => setHover(p.id)} onPointerLeave={() => { if (gesture.current?.id !== p.id) setHover(null); }} onFocus={() => setHover(p.id)} onBlur={() => setHover(null)} onPointerDown={(e) => { e.stopPropagation(); gesture.current = { id: p.id, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; svg.current?.setPointerCapture(e.pointerId); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(p); } }}>
+      {m?.points.map((p) => { if (!visible(p, 300)) return null; const radius = rpx(p), emphasis = (hover ?? selected) === p.id; return <g key={p.id} role="button" tabIndex={0} aria-label={`${p.kind ?? (p.type === "q" ? "질문" : "자료 문장")}: ${p.text}`} className="cursor-pointer outline-none" onPointerEnter={() => setHover(p.id)} onPointerLeave={() => { if (gesture.current?.id !== p.id) setHover(null); }} onFocus={() => setHover(p.id)} onBlur={() => setHover(null)} onPointerDown={(e) => { e.stopPropagation(); gesture.current = { id: p.id, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; svg.current?.setPointerCapture(e.pointerId); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(p); } }}>
         <circle cx={p.x} cy={p.y} r={(radius + 12) * nodeScale} fill="transparent" />
-        <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={p.degree === 0 ? "#9a9aa5" : p.type === "q" ? "#D97757" : colors[(((p.cluster ?? 0) % colors.length) + colors.length) % colors.length]} style={p.type === "s" && p.degree ? { filter: "saturate(0.65)" } : undefined} fillOpacity={p.degree === 0 ? 0.5 : 1} opacity={m.opacity.get(p.id)} stroke={emphasis ? "#ffffff" : p.ring ? "#ffd166" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : p.ring ? 4 : 1.5) / v.scale} />
-        {shownLabels.has(p.id) && !emphasis ? <text data-label={p.id} x={p.x} y={p.y + (radius + 5) * nodeScale} textAnchor="middle" dominantBaseline="hanging" fontSize={labelFont(p) * nodeScale} fill="#dcddde" opacity={m.opacity.get(p.id) ?? 1} pointerEvents="none">{shortLabel(p)}</text> : null}
+        {p.color ? (
+          // 색은 낱말마다, 진하기(tone)가 낮으면 회색 쪽으로 섞는다
+          <circle data-sphere={p.id} cx={p.x} cy={p.y} r={radius * nodeScale} style={{ fill: `color-mix(in oklab, ${p.color} ${Math.round(clamp(p.tone ?? 1, 0, 1) * 100)}%, #5d5d6b)` }} opacity={m.opacity.get(p.id)} stroke={emphasis ? "#ffffff" : p.ring ? "#ffd166" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : p.ring ? 4 : 1.5) / v.scale} />
+        ) : (
+          <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={p.degree === 0 ? "#9a9aa5" : p.type === "q" ? "#D97757" : colors[(((p.cluster ?? 0) % colors.length) + colors.length) % colors.length]} style={p.type === "s" && p.degree ? { filter: "saturate(0.65)" } : undefined} fillOpacity={p.degree === 0 ? 0.5 : 1} opacity={m.opacity.get(p.id)} stroke={emphasis ? "#ffffff" : p.ring ? "#ffd166" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : p.ring ? 4 : 1.5) / v.scale} />
+        )}
+        {sphere ? <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={`url(#${lightId})`} opacity={m.opacity.get(p.id)} pointerEvents="none" /> : null}
+        {shownLabels.has(p.id) && !emphasis ? (
+          sphere ? (
+            // 구 위 글자: 흰 글자 + 어두운 테두리라 어떤 색 구 위에서도, 구 밖으로 넘쳐도 읽힌다
+            <text data-label={p.id} x={p.x} y={p.y} textAnchor="middle" dominantBaseline="central" fontSize={labelFont(p) * nodeScale} fontWeight={700} fill="#ffffff" stroke="#16161b" strokeWidth={3.5 * nodeScale} strokeLinejoin="round" paintOrder="stroke" opacity={m.opacity.get(p.id) ?? 1} pointerEvents="none">{shortLabel(p)}</text>
+          ) : (
+            <text data-label={p.id} x={p.x} y={p.y + (radius + 5) * nodeScale} textAnchor="middle" dominantBaseline="hanging" fontSize={labelFont(p) * nodeScale} fill="#dcddde" opacity={m.opacity.get(p.id) ?? 1} pointerEvents="none">{shortLabel(p)}</text>
+          )
+        ) : null}
       </g>; })}
       {/* 마우스를 올리거나 누른 점: 전체 문장 말풍선(맨 위에 그린다) */}
       {bubble ? (() => {
         const lines = labelLines(bubble), font = labelFont(bubble), pad = 10;
         const w = Math.max(...lines.map((l) => l.length), 1) * font + pad * 2, h = lines.length * font * 1.35 + pad * 2;
-        const x = bubble.x - (w / 2) * nodeScale, y = bubble.y + (radiusPx(bubble) + 8) * nodeScale;
+        const x = bubble.x - (w / 2) * nodeScale, y = bubble.y + (rpx(bubble) + 8) * nodeScale;
         return <g data-bubble={bubble.id} pointerEvents="none">
           <rect x={x} y={y} width={w * nodeScale} height={h * nodeScale} rx={10 * nodeScale} fill="#343440" stroke="#D97757" strokeWidth={1.5 * nodeScale} opacity={0.97} />
           <text x={bubble.x} y={y + pad * nodeScale} textAnchor="middle" dominantBaseline="hanging" fontSize={font * nodeScale} fill="#ffffff">{lines.map((line, i) => <tspan key={i} x={bubble.x} dy={i ? "1.35em" : 0}>{line}</tspan>)}</text>

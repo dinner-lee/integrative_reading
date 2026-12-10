@@ -1,7 +1,7 @@
 "use client";
 
 import { ExternalLink } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { track } from "@/lib/client/logger";
 import { citation, mediaLabel } from "@/lib/media";
 import { Badge, Modal } from "../ui";
@@ -22,6 +22,15 @@ export function MaterialDetail({ material, onClose, stage, highlight }: { materi
   useEffect(() => {
     if (material) track("material.view", { materialId: material.id }, { stage });
   }, [material, stage]);
+
+  // 표시할 문장이 있으면 창이 열린 뒤 그 자리로 스크롤
+  const body = useRef<HTMLDivElement>(null);
+  const first = Array.isArray(highlight) ? highlight[0] : highlight;
+  useEffect(() => {
+    if (!material || !first) return;
+    const t = window.setTimeout(() => body.current?.querySelector("mark")?.scrollIntoView({ block: "center" }), 250);
+    return () => window.clearTimeout(t);
+  }, [material, first]);
 
   return (
     <Modal open={!!material} onClose={onClose} title={material?.title ?? ""} wide>
@@ -72,8 +81,8 @@ export function MaterialDetail({ material, onClose, stage, highlight }: { materi
               {material.note}
             </div>
           ) : null}
-          <div className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap rounded-xl bg-surface-2 p-4 text-[15px] leading-relaxed">
-            {(() => { const hits = (Array.isArray(highlight) ? highlight : highlight ? [highlight] : []).filter(Boolean); const parts: React.ReactNode[] = []; let cursor = 0; while (cursor < material.content.length) { const next = hits.map((h) => ({ h, i: material.content.indexOf(h, cursor) })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i)[0]; if (!next) break; parts.push(material.content.slice(cursor, next.i), <mark key={next.i}>{next.h}</mark>); cursor = next.i + next.h.length; } parts.push(material.content.slice(cursor)); return parts; })()}
+          <div ref={body} className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap rounded-xl bg-surface-2 p-4 text-[15px] leading-relaxed">
+            {(() => { const hits = (Array.isArray(highlight) ? highlight : highlight ? [highlight] : []).filter(Boolean); const parts: React.ReactNode[] = []; let cursor = 0; while (cursor < material.content.length) { const next = hits.map((h) => ({ h, i: material.content.indexOf(h, cursor) })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i)[0]; if (!next) break; parts.push(material.content.slice(cursor, next.i), <mark key={next.i} className="rounded bg-[#ffe066] px-0.5 text-[#1e1e24]">{next.h}</mark>); cursor = next.i + next.h.length; } parts.push(material.content.slice(cursor)); return parts; })()}
           </div>
           <p className="text-[13px] text-ink-3">출처 표기: {citation(material)}</p>
         </div>

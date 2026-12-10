@@ -1,4 +1,4 @@
-// 키 없이 도는 「키워드로 한꺼번에 불러오기」 파서 시험 (가짜 응답 fixture)
+// 키 없이 도는 「뉴스 기사 검색」 파서 시험 (가짜 응답 fixture)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { inRange, markDuplicates, normDate, parseKci, parseNaverNews, parseRiss, plain } from "../src/lib/keyword-import";

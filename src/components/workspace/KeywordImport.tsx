@@ -11,7 +11,7 @@ import type { Material } from "./types";
 /** scaffold-config 에서 켠 출처만 칩으로 보인다 */
 const SOURCES = (Object.keys(PROVIDERS) as Provider[]).filter((p) => SCAFFOLD_CONFIG.importSources.includes(p));
 
-/** 자료 모으기 › 키워드로 한꺼번에 불러오기 (네이버 뉴스 · KCI · RISS — 키가 필요해서 지금은 숨김) */
+/** 자료 모으기 › 뉴스 기사 검색 (네이버 뉴스 · KCI · RISS — 키가 필요해서 지금은 숨김) */
 export function KeywordImport({ existing, onDone }: { existing: Material[]; onDone: (created: number, skipped: number) => void }) {
   const [provider, setProvider] = useState<Provider>(SOURCES[0] ?? "naver");
   const [available, setAvailable] = useState<Record<string, boolean> | null>(null);

@@ -53,7 +53,7 @@ export function CollectStage() {
           canEdit ? (
             <span className="flex flex-wrap gap-2">
               <Button onClick={() => setImporting(true)}>
-                <Search size={16} /> 🔎 키워드로 한꺼번에 불러오기
+                <Search size={16} /> 🔎 뉴스 기사 검색
               </Button>
               <Button variant="primary" onClick={() => setEditing("new")}>
                 <Plus size={16} /> 자료 등록
@@ -159,7 +159,7 @@ export function CollectStage() {
           />
         ) : null}
       </Modal>
-      <Modal open={importing} onClose={() => setImporting(false)} title="🔎 키워드로 한꺼번에 불러오기" wide>
+      <Modal open={importing} onClose={() => setImporting(false)} title="🔎 뉴스 기사 검색" wide>
         {importing && SCAFFOLD_CONFIG.newsSearch && SCAFFOLD_CONFIG.importSources.length ? (
           <div className="mb-4">
             <Segmented

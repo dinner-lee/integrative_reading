@@ -23,6 +23,7 @@ import type { Material } from "../types";
 import { AnalyzeStage } from "./AnalyzeStage";
 import { FloatingWordMap } from "../analysis/WordMap";
 import { MissingLink } from "../Missing";
+import { BasketPicker } from "./BasketPicker";
 
 /*
  * 3단계 자료 분석하기 2.0 — 내 질문에서 시작해 실제 문장을 고르고 바구니 3개에 나눠 담는다.
@@ -166,13 +167,20 @@ export function Analyze2Stage() {
   const [deep, setDeep] = useState(false);
   const [showList, setShowList] = useState(false);
   const [viewing, setViewing] = useState<Material | null>(null);
+  const [viewHl, setViewHl] = useState<string>(); // 「본문으로 자세히」: 본문에서 표시할 문장
+  const openPlain = useCallback((m: Material) => { setViewHl(undefined); setViewing(m); }, []);
+  const openAt = useCallback((m: Material, sentence: string) => {
+    setViewHl(sentence.trim());
+    setViewing(m);
+    track("analyze2.detail", { materialId: m.id }, { stage: "analyze" });
+  }, []);
   const [listError, setListError] = useState<string | null>(null);
   const toast = useToast();
   const pick = useMaterialSelect({
     list,
     canDelete: (m) => editable && (ctx.space.kind === "group" || !!m.author),
     notify,
-    onOpen: setViewing,
+    onOpen: openPlain,
     onError: setListError,
   });
 
@@ -188,6 +196,12 @@ export function Analyze2Stage() {
     (hit: MatchHit, basket: BasketKey) => {
       const key = keyOf(hit);
       const prev = baskets.items?.[key];
+      // 같은 분류를 한 번 더 누르면 풀린다(바구니에서 뺌)
+      if (prev?.basket === basket) {
+        baskets.write(key, null);
+        track("analyze2.unput", { materialId: hit.materialId, sentenceNumber: hit.sentenceNumber, basket }, { stage: "analyze" });
+        return;
+      }
       baskets.write(key, { basket, materialId: hit.materialId, sentenceNumber: hit.sentenceNumber, sentence: hit.sentence, question: prev?.question ?? question ?? "", why: prev?.why ?? "", at: Date.now() });
       if (basket === "use") markSelected(hit.materialId, prev?.why ?? "");
       track("analyze2.put", { materialId: hit.materialId, sentenceNumber: hit.sentenceNumber, basket, from: prev?.basket ?? null }, { stage: "analyze" });
@@ -297,7 +311,7 @@ export function Analyze2Stage() {
                 <li key={m.id} {...pick.itemProps(m)} className={clsx("flex items-center gap-2.5 px-2.5 py-1.5", pick.sel.has(m.id) && "bg-accent/8")}>
                   {pick.checkbox(m)}
                   <NewsThumb src={m.imageUrl} label={m.source ?? m.title} size={32} className="rounded-md" />
-                  <button type="button" onClick={() => setViewing(m)} className="min-w-0 flex-1 cursor-pointer truncate text-left font-medium hover:text-accent" title={m.title}>
+                  <button type="button" onClick={() => openPlain(m)} className="min-w-0 flex-1 cursor-pointer truncate text-left font-medium hover:text-accent" title={m.title}>
                     {m.title}
                   </button>
                   <span className="shrink-0 text-ink-3">{[m.source, m.publishedAt?.slice(0, 10)].filter(Boolean).join(" · ")}</span>
@@ -309,10 +323,10 @@ export function Analyze2Stage() {
         </Collapse>
       </section>
       {pick.menuEl}
-      <MaterialDetail material={viewing} onClose={() => setViewing(null)} stage="analyze" />
+      <MaterialDetail material={viewing} onClose={() => setViewing(null)} stage="analyze" highlight={viewHl} />
 
       {/* 낱말 지도는 오른쪽 아래 떠 있는 창(PIP)으로 — ③은 문장 카드만 */}
-      {editable ? <FloatingWordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} /> : null}
+      {editable ? <FloatingWordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} onDetail={openAt} /> : null}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         {/* 3. 질문별 문장 카드 */}
         <section aria-labelledby="a2-c">
@@ -330,7 +344,7 @@ export function Analyze2Stage() {
             <ul className="mt-3 space-y-3">
               {(found.hits ?? []).map((hit) => {
                 hitsByKey.set(keyOf(hit), hit);
-                return <SentenceCard key={keyOf(hit)} hit={hit} material={byId.get(hit.materialId)} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} drag={drag} byId={byId} list={list} hitsByKey={hitsByKey} />;
+                return <SentenceCard key={keyOf(hit)} hit={hit} material={byId.get(hit.materialId)} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} onDetail={openAt} drag={drag} byId={byId} list={list} hitsByKey={hitsByKey} />;
               })}
             </ul>
           )}
@@ -369,12 +383,9 @@ export function Analyze2Stage() {
                         <p className="leading-snug">{it.sentence}</p>
                         <p className="mt-1 text-[11.5px] text-ink-3">{byId.get(it.materialId)?.title ?? "지운 자료"}</p>
                         <WhyInput value={it.why} onSave={(why) => baskets.write(key, { ...it, why })} />
-                        <div className="mt-1.5 flex gap-1">
-                          {BASKETS.filter((o) => o.key !== b.key).map((o) => (
-                            <button key={o.key} type="button" onClick={() => baskets.write(key, { ...it, basket: o.key, at: Date.now() })} className="pressable cursor-pointer rounded-full border border-line px-2 py-0.5 text-[11.5px] text-ink-2 hover:text-ink">
-                              {o.label}로
-                            </button>
-                          ))}
+                        <div className="mt-1.5">
+                          {/* 지금 칸이 채워져 보인다. 다른 조각 = 옮기기, 같은 조각 한 번 더 = 풀기 */}
+                          <BasketPicker small options={BASKETS} value={it.basket} onPick={(o) => baskets.write(key, o === it.basket ? null : { ...it, basket: o, at: Date.now() })} />
                         </div>
                       </motion.li>
                     ))}
@@ -457,6 +468,7 @@ function SentenceCard({
   material,
   placedOf,
   onPut,
+  onDetail,
   drag,
   byId,
   list,
@@ -467,6 +479,7 @@ function SentenceCard({
   material?: Material;
   placedOf: (h: MatchHit) => BasketKey | undefined;
   onPut: (hit: MatchHit, b: BasketKey) => void;
+  onDetail: (m: Material, sentence: string) => void;
   drag: ReturnType<typeof useDragToDrop>;
   byId: Map<string, Material>;
   list: Material[];
@@ -511,16 +524,17 @@ function SentenceCard({
           <p className="mt-2 text-[13px] text-ink-3">원문에서 앞뒤 문장을 찾지 못했어요.</p>
         ) : null}
       </Collapse>
-      <div className="mt-2.5 flex flex-wrap gap-1.5" onPointerDownCapture={(e) => e.stopPropagation()}>
-        {BASKETS.map((b) => (
-          <button key={b.key} type="button" onClick={() => onPut(hit, b.key)} aria-pressed={placed === b.key} className={clsx("pressable cursor-pointer rounded-full border px-2.5 py-1 text-[12.5px]", placed === b.key ? "border-ok bg-ok/10 font-semibold" : "border-line text-ink-2 hover:text-ink")}>
-            {b.label}
-          </button>
-        ))}
-        <span className="mx-1 w-px bg-line" />
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5" onPointerDownCapture={(e) => e.stopPropagation()}>
+        <BasketPicker options={BASKETS} value={placed} onPick={(b) => onPut(hit, b)} />
+        <span className="mx-1 h-5 w-px bg-line" />
         <button type="button" onClick={() => setCtxOpen((v) => !v)} aria-expanded={ctxOpen} className="pressable cursor-pointer rounded-full px-2.5 py-1 text-[12.5px] text-ink-2 hover:bg-paper-2 hover:text-ink">
           앞뒤 문장 보기
         </button>
+        {material ? (
+          <button type="button" onClick={() => onDetail(material, hit.sentence)} title="이 문장이 든 기사 본문 전체를 열고, 그 문장 자리로 가요" className="pressable cursor-pointer rounded-full px-2.5 py-1 text-[12.5px] text-ink-2 hover:bg-paper-2 hover:text-ink">
+            본문으로 자세히
+          </button>
+        ) : null}
         {!nested ? (
           <button
             type="button"
@@ -537,14 +551,14 @@ function SentenceCard({
       </div>
       {!nested ? (
         <Collapse open={similar}>
-          {similar ? <Similar hit={hit} placedOf={placedOf} onPut={onPut} drag={drag} byId={byId} list={list} hitsByKey={hitsByKey} /> : null}
+          {similar ? <Similar hit={hit} placedOf={placedOf} onPut={onPut} onDetail={onDetail} drag={drag} byId={byId} list={list} hitsByKey={hitsByKey} /> : null}
         </Collapse>
       ) : null}
     </DraggableItem>
   );
 }
 
-function Similar({ hit, placedOf, onPut, drag, byId, list, hitsByKey }: { hit: MatchHit; placedOf: (h: MatchHit) => BasketKey | undefined; onPut: (hit: MatchHit, b: BasketKey) => void; drag: ReturnType<typeof useDragToDrop>; byId: Map<string, Material>; list: Material[]; hitsByKey: Map<string, MatchHit> }) {
+function Similar({ hit, placedOf, onPut, onDetail, drag, byId, list, hitsByKey }: { hit: MatchHit; placedOf: (h: MatchHit) => BasketKey | undefined; onPut: (hit: MatchHit, b: BasketKey) => void; onDetail: (m: Material, sentence: string) => void; drag: ReturnType<typeof useDragToDrop>; byId: Map<string, Material>; list: Material[]; hitsByKey: Map<string, MatchHit> }) {
   const found = useSentences(hit.sentence, list, 6);
   const hits = (found.hits ?? []).filter((h) => !(h.materialId === hit.materialId && h.sentenceNumber === hit.sentenceNumber)).slice(0, 4);
   return (
@@ -560,7 +574,7 @@ function Similar({ hit, placedOf, onPut, drag, byId, list, hitsByKey }: { hit: M
         <ul className="mt-2 space-y-2">
           {hits.map((h) => {
             hitsByKey.set(keyOf(h), h);
-            return <SentenceCard key={keyOf(h)} hit={h} material={byId.get(h.materialId)} placedOf={placedOf} onPut={onPut} drag={drag} byId={byId} list={list} hitsByKey={hitsByKey} nested />;
+            return <SentenceCard key={keyOf(h)} hit={h} material={byId.get(h.materialId)} placedOf={placedOf} onPut={onPut} onDetail={onDetail} drag={drag} byId={byId} list={list} hitsByKey={hitsByKey} nested />;
           })}
         </ul>
       )}
