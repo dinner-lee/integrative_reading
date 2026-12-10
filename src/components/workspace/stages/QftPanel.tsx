@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import type { QftQuestion } from "../../../../liveblocks.config";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { CoachButton } from "../CoachButton";
+import { TipButton } from "../TipButton";
+import { questionTip, reasonTip } from "@/lib/tips";
 import { QFT_CONTENT } from "@/lib/qft-content";
 import { SCENARIO_DETAILS } from "@/lib/qft-scenario-details";
 import { track, trackDebounced } from "@/lib/client/logger";
@@ -74,6 +76,41 @@ function ScenarioCard({ x, chosen, disabled, onPick }: { x: (typeof QFT_CONTENT)
   </article>;
 }
 
+/**
+ * 「내가 고른 상황」 한 줄(읽기 전용): 1-1 에서 고르거나 직접 쓴 상황을 질문 만드는 자리에서 다시 보여 준다.
+ * 접힌 높이 90px 안팎, 「자세히 ▾」로 배경·실마리 펼침(0.2초), 「바꾸기」는 1-1 로 이동. 지금은 1-2 에만 쓴다(1-3·1-4 에도 그대로 붙일 수 있다).
+ */
+function ChosenScenario({ focus }: { focus: string }) {
+  const [open, setOpen] = useState(false);
+  const [hasImg, setHasImg] = useState(true);
+  const toFocus = () => { const el = document.querySelector<HTMLElement>('[data-guide="focus"]'); el?.scrollIntoView({ behavior: "smooth", block: "start" }); if (el) pointAt(el); };
+  if (!focus.trim()) return <button type="button" data-chosen-scenario="none" onClick={toFocus} className="block w-full cursor-pointer rounded-xl border border-dashed border-line bg-paper-2 px-4 py-2.5 text-left text-ink-3">아직 상황을 고르지 않았어요 — <span className="font-semibold text-accent underline underline-offset-2">1-1 에서 고르기 ↑</span></button>;
+  const x = QFT_CONTENT.find((c) => c.text === focus);
+  const detail = x ? SCENARIO_DETAILS[x.id] : undefined;
+  const front = detail?.card ?? focus.replace("[가상 상황] ", "");
+  return <div data-chosen-scenario={x ? x.id : "custom"} className="rounded-xl bg-paper-2 px-3 py-2.5">
+    <div className="flex items-start gap-3">
+      {x && hasImg ? <>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={`/scenarios/${x.id}.webp`} alt="" width={112} height={63} loading="lazy" onError={() => setHasImg(false)} className="aspect-[16/9] w-28 shrink-0 rounded-lg border border-line object-cover max-sm:hidden" />
+      </> : null}
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-xs font-semibold text-ink-3">내가 고른 상황</span><strong>{x ? x.tags.join(" · ") : "직접 쓴 상황"}</strong>
+          <span className="ml-auto flex shrink-0 gap-1.5 text-[13px]"><button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="cursor-pointer rounded-full border border-line bg-surface px-2.5 py-0.5">자세히 <span aria-hidden className={`inline-block transition-transform duration-200 ${open ? "rotate-180" : ""}`}>▾</span></button><button type="button" onClick={toFocus} className="cursor-pointer rounded-full border border-line bg-surface px-2.5 py-0.5">바꾸기</button></span></p>
+        <p className={`mt-1 leading-relaxed text-ink-2 ${open ? "" : "line-clamp-2"}`}>{front}</p>
+      </div>
+    </div>
+    <div className={`grid transition-[grid-template-rows] duration-200 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+      <div className="overflow-hidden" inert={!open}>
+        {detail ? <div className="mt-2.5 space-y-2.5 border-t border-line pt-2.5">
+          <div><p className="mb-1 font-semibold">어떤 상황인가요</p><p className="leading-relaxed">{detail.background}</p></div>
+          <div><p className="mb-1 font-semibold">이런 점이 궁금할 수 있어요</p><ul className="list-disc space-y-0.5 pl-5 leading-relaxed">{detail.hints.map((h) => <li key={h}>{h}</li>)}</ul><p className="mt-1.5 text-xs text-ink-3">방향만 적어 둔 거예요. 질문은 여러분의 말로 직접 만들어요.</p></div>
+        </div> : null}
+      </div>
+    </div>
+  </div>;
+}
+
 export function QftPanel() {
   const { viewer, canEdit } = useRoomCtx();
   const editable = canEdit && viewer.role === "student";
@@ -81,6 +118,7 @@ export function QftPanel() {
   const memberPlans = useStorage((root) => root.memberPlans);
   const [major, setMajor] = useState("");
   const [draft, setDraft] = useState("");
+  const draftRef = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [rewrite, setRewrite] = useState("");
   const [message, setMessage] = useState("");
@@ -208,9 +246,10 @@ export function QftPanel() {
     </>, "질문 만들기 · 질문 초점")}
     {flow("질문 초점을 보고 1-2에서 질문을 쏟아내요")}
     {block("questions", <>
+      <ChosenScenario focus={focus} />
       <div><p className="font-semibold">지금 {questions.length}개 · 10개 이상을 권장해요. 10개 미만이어도 괜찮아요.</p><div className="mt-2 h-2 rounded bg-paper-3"><div className="h-2 rounded bg-primary" style={{ width: `${Math.min(questions.length * 10, 100)}%` }} /></div></div>
       <ul className="grid gap-2 sm:grid-cols-2"><li><StepNum n={1} className="mr-1.5" />최대한 많이 만들기</li><li><StepNum n={2} className="mr-1.5" />토론·판단·정답 말하기 금지</li><li><StepNum n={3} className="mr-1.5" />말한 그대로 적기</li><li><StepNum n={4} className="mr-1.5" />진술문은 질문으로 바꾸기</li></ul>
-      <div className="flex gap-2"><Input aria-label="새 질문" value={draft} disabled={!editable} onChange={(e) => setDraft(e.target.value)} /><button type="button" disabled={!editable || !draft.trim()} onClick={() => { mutate("add", draft); setDraft(""); }} className="shrink-0 whitespace-nowrap rounded-xl border border-line px-3">질문 추가</button></div>
+      <div className="relative flex gap-2"><Input ref={draftRef} aria-label="새 질문" value={draft} disabled={!editable} onChange={(e) => setDraft(e.target.value)} />{/* 막막할 때: 질문을 대신 쓰지 않는 실마리. 머리 칩은 머리 글자만 넣는다 */}<TipButton tip={(n) => questionTip({ questions, focus }, n)} onHead={editable ? (h) => { setDraft((d) => h + d.replace(/^\s+/, "")); draftRef.current?.focus(); track("qft.tip_head", { head: h.trim() }, { stage: "plan" }); } : undefined} /><button type="button" disabled={!editable || !draft.trim()} onClick={() => { mutate("add", draft); setDraft(""); }} className="shrink-0 whitespace-nowrap rounded-xl border border-line px-3">질문 추가</button></div>
       <div data-qboard className="rounded-xl border border-line bg-surface px-4 py-3">
         <p className="mb-1 flex flex-wrap items-baseline justify-between gap-2 font-semibold">질문 목록 <span className="text-xs font-normal text-ink-3">{questions.length ? "여기 쌓인 질문이 1-3 질문 모음으로 가요" : "아직 비어 있어요. 흐린 글 「(예시 문장)」은 보기일 뿐, 저장되지 않아요."}</span></p>
         <ol className="q-board">
@@ -227,7 +266,7 @@ export function QftPanel() {
     {flow("1-3에서 닫힌·열린 칸으로 나눈 질문이 1-4 순위 칸으로 와요")}
     {block("priority", <>
       <p className="font-semibold">닫힌·열린 질문의 우선순위 1~3위</p><div className="grid gap-3 sm:grid-cols-3">{[0, 1, 2].map((i) => { const q = questions.find((item) => item.id === selected[i]); return <div key={i} data-drop={`rank${i}`} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(!!dragged?.mark, `rank${i}`)}`}><strong>{i + 1}위</strong>{q ? <><ul>{card(q)}</ul>{editable && <button type="button" className="underline" onClick={() => mutate("unpick", q.id)}>순위에서 빼기</button>}</> : !dragged ? emptySlot(`rank${i}`, "plan.rank", ['[data-drop="closed"]', '[data-drop="open"]'], `위 닫힌·열린 칸의 카드를 여기로 끌거나 '${i + 1}위' 단추를 눌러요`) : null}</div>; })}</div>
-      <p aria-live="polite">{rankMessage?.text}</p><label className="block font-semibold">고른 이유<Input value={qft?.reason ?? ""} disabled={!editable} onChange={(e) => mutate("reason", e.target.value)} /></label>
+      <p aria-live="polite">{rankMessage?.text}</p><div className="relative flex items-end gap-2"><label className="block min-w-0 flex-1 font-semibold">고른 이유<Input aria-label="고른 이유" value={qft?.reason ?? ""} disabled={!editable} onChange={(e) => mutate("reason", e.target.value)} /></label><TipButton className="mb-1" tip={reasonTip} onHead={editable ? (h) => mutate("reason", h + (qft?.reason ?? "").replace(/^\s+/, "")) : undefined} /></div>
     </>, undefined, `분류된 질문 ${sorted}개 · 고름 ${picked}/3 → 다음: 1-5`)}
     {flow("1-4에서 고른 1~3위 질문이 1-5로 와요")}
     {block("apply", <>
