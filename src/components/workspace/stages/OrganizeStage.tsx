@@ -5,7 +5,7 @@ import { useMutation, useStorage, useUpdateMyPresence } from "../live";
 import { ArrowDown, ArrowUp, Check, Ellipsis, GripVertical, MessageCircle, Plus, Trash2, X } from "lucide-react";
 import { AnimatePresence, Reorder, motion } from "motion/react";
 import { nanoid } from "nanoid";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { EvidenceCandidates } from "../analysis/EvidenceCandidates";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { SCAFFOLD_CONTENT } from "@/lib/scaffold-content";
@@ -92,6 +92,21 @@ export function OrganizeStage() {
     if (it) placeSentence(sectionId, it);
   }, [place, placeSentence, basket]);
   const dnd = useDragToDrop(onDrop);
+  // 끄는 카드가 왼쪽 목록(스크롤 칸)에 잘려 안 보이지 않게, 목록이 한 화면에 다 들어올 때는 끄는 동안 넘침을 풀어 준다
+  // ponytail: 목록이 길어 스크롤되는 경우는 그대로 잘린다 — 필요해지면 끄는 카드를 body 로 옮겨 그리기(portal)
+  const listRef = useRef<HTMLDivElement>(null);
+  const [spill, setSpill] = useState(false);
+  const lift = {
+    ...dnd,
+    handlers: (id: string) => {
+      const h = dnd.handlers(id);
+      return {
+        ...h,
+        onDragStart: () => { const el = listRef.current; setSpill(!!el && el.scrollHeight <= el.clientHeight + 1); h.onDragStart(); },
+        onDragEnd: (...a: Parameters<typeof h.onDragEnd>) => { setSpill(false); h.onDragEnd(...a); },
+      };
+    },
+  };
 
   if (!materials || !gen.ready) {
     return (
@@ -123,7 +138,8 @@ export function OrganizeStage() {
       <PlanSummary className={gen.merged ? "mb-3" : "mb-8"} />
       {gen.merged ? <p className="mb-8 text-[13px] text-ink-3">자료 모으기·분석하기를 각자 했어요. 모둠원 각자가 선정한 자료를 모아 보여 줘요.</p> : null}
       <div className="grid gap-10 lg:grid-cols-[300px_1fr]">
-        <aside className="panel p-5 lg:sticky lg:top-24 lg:self-start">
+        {/* 끄는 카드가 오른쪽 개요 칸 밑으로 숨지 않게, 끄는 동안 이 칸을 위로 올린다 */}
+        <aside className={clsx("panel p-5 lg:sticky lg:top-24 lg:self-start", dnd.dragging && "z-30")}>
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="text-lg font-bold tracking-tight">자료</h2>
             <Segmented
@@ -146,8 +162,8 @@ export function OrganizeStage() {
           {selectedTotal === 0 && !basket.length && filter === "selected" ? (
             <Empty title="선정한 자료가 없어요">자료 분석하기의 <StepNum n={5} stage="analyze" /> 이름·선별에서 자료를 ‘선정’해 주세요.<MissingLink action="organize.place" /></Empty>
           ) : (
-            <div className="max-h-[65vh] space-y-5 overflow-y-auto pr-1">
-              <BasketCards items={basket} byId={byId} placed={sentencePlaced} canEdit={canEdit} dnd={dnd} onOpen={setViewing} />
+            <div ref={listRef} className={clsx("max-h-[65vh] space-y-5 pr-1", spill ? "overflow-visible" : "overflow-y-auto")}>
+              <BasketCards items={basket} byId={byId} placed={sentencePlaced} canEdit={canEdit} dnd={lift} onOpen={setViewing} />
               {groups.map((c, i) => {
                 const ids = c.materialIds.filter(visible);
                 if (!ids.length) return null;
@@ -172,7 +188,7 @@ export function OrganizeStage() {
                             key={id}
                             id={id}
                             enabled={canEdit}
-                            handlers={dnd.handlers(id)}
+                            handlers={lift.handlers(id)}
                             className={clsx("flex items-center gap-2 rounded-xl px-3 py-2 text-sm", canEdit && "cursor-grab active:cursor-grabbing", n ? "text-ink-3" : "card-sm")}
                           >
                             {canEdit ? <GripVertical size={14} className="shrink-0 text-ink-3/70" aria-hidden /> : null}
@@ -332,7 +348,7 @@ function SectionCard({
   };
 
   return (
-    <motion.li layout transition={springs.default} data-drop={s.id} onMouseEnter={onFocus} onFocusCapture={onFocus} className={clsx("card transition-[box-shadow] duration-150", dropClass(over))}>
+    <motion.li layout transition={springs.default} data-drop={s.id} onMouseEnter={onFocus} onFocusCapture={onFocus} className={clsx("card", dropClass(over, !!dragging, !dragging || !s.materialIds.includes(dragging)))}>
       <div className="flex items-start gap-3 px-5 pt-4">
         <span className={clsx("mt-2 shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold", s.role === "intro" ? "bg-accent-soft text-accent" : s.role === "conclusion" ? "bg-ok-soft text-ok" : "bg-paper-2 text-ink-2")}>
           {ROLES[s.role]}
@@ -395,8 +411,7 @@ function SectionCard({
         </PopMenu>
       </div>
 
-      <div className={clsx("px-5 pb-4 pt-3 rounded-xl", SCAFFOLD_CONFIG.dropPulse && dragging && (s.materialIds.includes(dragging) ? "drop-muted" : `drop-pulse ${over ? "drop-over" : ""}`))}>
-        {SCAFFOLD_CONFIG.dropPulse && dragging && !s.materialIds.includes(dragging) ? <p className="mb-2 text-xs font-semibold text-accent">여기에 놓아요</p> : null}
+      <div className="px-5 pb-4 pt-3">
         {SCAFFOLD_CONFIG.enabled ? (
           <label className="mb-3 block text-sm font-semibold">
             이 문단의 근거 묶음

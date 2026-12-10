@@ -49,3 +49,63 @@ li.paper-card::before {
   box-shadow: 0 1px 1px rgb(0 0 0 / 0.08);
   pointer-events: none;
 }
+
+/* ── 놓을 자리 표시 (dnd.tsx 의 dropClass · Analyze2Stage 가 붙이는 같은 이름 클래스) ──
+   globals.css 의 옛 .drop-pulse/.drop-over/.drop-muted 보다 우선하도록 클래스를 겹쳐 쓴다.
+   색만으로 가르지 않는다: 놓을 수 있는 자리 = 점선 2px, 놓으면 들어갈 한 곳 = 실선 3px + 바깥 빛 + 커짐, 못 놓는 자리 = 빗금 + 흐림. */
+.drop-pulse.drop-pulse {
+  position: relative;
+  outline: 2px dashed var(--accent-active);
+  outline-offset: 2px;
+  background-color: color-mix(in oklch, var(--accent) 13%, var(--surface));
+  animation: none;
+  transform: none;
+  transition: outline-color 0.18s ease-out, background-color 0.18s ease-out, box-shadow 0.18s ease-out, scale 0.18s ease-out;
+}
+.drop-pulse.drop-pulse::after {
+  content: "여기에 놓기";
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 2;
+  padding: 1px 9px;
+  border: 1.5px dashed var(--accent-active);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--accent-active);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.drop-pulse.drop-over {
+  z-index: 1;
+  outline: 3px solid var(--accent-active);
+  background-color: color-mix(in oklch, var(--accent) 30%, var(--surface));
+  box-shadow:
+    0 0 0 8px color-mix(in oklch, var(--accent) 38%, transparent),
+    0 14px 30px -12px color-mix(in oklch, var(--accent-active) 55%, transparent);
+  scale: 1.02;
+}
+.drop-pulse.drop-over::after {
+  content: "↓ 놓으면 여기로";
+  border-style: solid;
+  background: var(--accent-active);
+  color: #fff;
+}
+/* 못 놓는 자리: 칸은 빗금, 안의 것은 흐리게. 끌고 있는 카드(:active)는 흐리게 하지 않는다 */
+.drop-muted.drop-muted {
+  opacity: 1;
+  outline: none;
+  background-image: repeating-linear-gradient(-45deg, transparent 0 9px, color-mix(in oklch, var(--ink) 6%, transparent) 9px 18px);
+}
+.drop-muted.drop-muted > :not(:has(li.paper-card:active)),
+.drop-muted.drop-muted > :has(li.paper-card:active) li.paper-card:not(:active) {
+  opacity: 0.4;
+  transition: opacity 0.18s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .drop-pulse.drop-over { scale: 1; }
+}

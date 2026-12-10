@@ -309,7 +309,7 @@ function ClusterCard({
       onFocusCapture={onFocus}
       onMouseEnter={onFocus}
       // 둥근 모서리 밖으로 자료 행이 각지게 나오지 않도록 잘라 내되, 자료를 다른 묶음으로 끄는 동안에는 잘리지 않게 푼다
-      className={clsx("card relative transition-[box-shadow] duration-150", !lifting && "overflow-clip", dropClass(over))}
+      className={clsx("card relative", !dnd.dragging && "overflow-clip", dropClass(over, !!dnd.dragging, !lifting))}
       style={{ zIndex: lifting ? 50 : undefined }}
     >
       <div className="flex flex-wrap items-start gap-3 p-4 pb-3">

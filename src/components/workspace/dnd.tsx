@@ -81,7 +81,12 @@ export function DraggableItem({
   );
 }
 
-/** 놓을 자리 강조 */
-export function dropClass(active: boolean) {
-  return active ? "shadow-[0_0_0_2px_var(--accent),0_0_0_6px_color-mix(in_srgb,var(--accent)_18%,transparent)]" : "";
+/**
+ * 놓을 자리 표시(모양은 dnd-paper.css). 색만이 아니라 테두리 모양·굵기도 다르다.
+ * - 끄는 동안 놓을 수 있는 자리 전부: 점선 2px + 옅은 파랑 + 「여기에 놓기」
+ * - 지금 놓으면 들어갈 한 곳(over): 실선 3px + 바깥 빛 + 살짝 커짐
+ * - 놓을 수 없는 자리(valid=false): 흐리게
+ */
+export function dropClass(over: boolean, dragging = over, valid = true) {
+  return !dragging ? "" : !valid ? "drop-muted" : over ? "drop-pulse drop-over" : "drop-pulse";
 }
