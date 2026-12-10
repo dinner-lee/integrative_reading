@@ -25,6 +25,7 @@ import { MaterialDetail } from "../MaterialDetail";
 import { PlanSummary } from "../PlanSummary";
 import { FocusDots } from "../Presence";
 import type { Material } from "../types";
+import { MissingLink } from "../Missing";
 
 const ROLES = { intro: "처음", body: "가운데", conclusion: "끝" } as const;
 type Role = keyof typeof ROLES;
@@ -143,7 +144,7 @@ export function OrganizeStage() {
             )}
           </p>
           {selectedTotal === 0 && !basket.length && filter === "selected" ? (
-            <Empty title="선정한 자료가 없어요">자료 분석하기의 <StepNum n={5} stage="analyze" /> 이름·선별에서 자료를 ‘선정’해 주세요.</Empty>
+            <Empty title="선정한 자료가 없어요">자료 분석하기의 <StepNum n={5} stage="analyze" /> 이름·선별에서 자료를 ‘선정’해 주세요.<MissingLink action="organize.place" /></Empty>
           ) : (
             <div className="max-h-[65vh] space-y-5 overflow-y-auto pr-1">
               <BasketCards items={basket} byId={byId} placed={sentencePlaced} canEdit={canEdit} dnd={dnd} onOpen={setViewing} />

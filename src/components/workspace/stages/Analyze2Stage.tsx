@@ -22,6 +22,7 @@ import { useScopedMaterials, useSource } from "../Space";
 import type { Material } from "../types";
 import { AnalyzeStage } from "./AnalyzeStage";
 import { FloatingWordMap } from "../analysis/WordMap";
+import { MissingLink } from "../Missing";
 
 /*
  * 3단계 자료 분석하기 2.0 — 내 질문에서 시작해 실제 문장을 고르고 바구니 3개에 나눠 담는다.
@@ -267,6 +268,7 @@ export function Analyze2Stage() {
         ) : (
           <Notice className="mt-2">
             아직 고른 질문이 없어요. 위쪽 단계 막대의 <b><StepNum n={1} stage="plan" /> 계획하기</b>에서 「질문 만들기」로 질문을 1~3위로 골라 오면 여기서 바로 문장을 찾아 줘요.
+            <MissingLink action="analyze.find" />
           </Notice>
         )}
       </section>
@@ -319,7 +321,7 @@ export function Analyze2Stage() {
           {!editable ? (
             <Notice className="mt-3">내 활동 공간에서 문장을 찾고 바구니에 담을 수 있어요.</Notice>
           ) : !question ? null : !list.length ? (
-            <Notice className="mt-3">자료가 아직 없어요. 「자료 불러오기」로 뉴스를 찾아 넣어 주세요.</Notice>
+            <Notice className="mt-3">자료가 아직 없어요. 「자료 불러오기」로 뉴스를 찾아 넣어 주세요.<MissingLink action="analyze.find" /></Notice>
           ) : found.loading ? (
             <p className="mt-4 flex items-center gap-2 text-sm text-ink-3"><Spinner /> 뜻이 가까운 문장을 찾는 중… <Elapsed typical="1~2초" note="처음 한 번은 뜻 모델을 불러오느라 10초쯤 걸려요" /></p>
           ) : found.error ? (

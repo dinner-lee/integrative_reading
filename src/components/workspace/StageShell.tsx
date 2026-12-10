@@ -15,6 +15,8 @@ import { Badge, StepNum, clsx } from "../ui";
 import { useRoomCtx } from "./context";
 import { prefetchGroup } from "./hooks";
 import { ScaffoldGuide } from "./ScaffoldGuide";
+import { GO_STAGE } from "./Missing";
+import { StepChecklist } from "./StepChecklist";
 import { StageSpace } from "./Space";
 import { AnalyzeStage } from "./stages/AnalyzeStage";
 import { Analyze2Stage } from "./stages/Analyze2Stage";
@@ -56,7 +58,7 @@ export function StageShell({
   /** 본문 맨 위에 덧붙일 줄 (예시 창의 예시 고르기) */
   top?: ReactNode;
 }) {
-  const { groupId, isOwnGroup, canEdit } = useRoomCtx();
+  const { groupId, isOwnGroup, canEdit, viewer } = useRoomCtx();
   // 단계마다 쓰는 데이터를 들어오자마자 받아 두어, 단계를 옮길 때 기다리지 않게 한다
   useEffect(() => {
     if (groupId) prefetchGroup(groupId, canEdit);
@@ -89,6 +91,12 @@ export function StageShell({
   }, [stage, updatePresence, groupId, isOwnGroup]);
 
   const go = (k: StageKey) => openStages.includes(k) && setStage(k);
+  // 빠진 곳 안내(Missing)·체크리스트가 다른 단계로 보낼 때
+  useEffect(() => {
+    const on = (e: Event) => { const k = (e as CustomEvent<StageKey>).detail; if (openStages.includes(k)) setStage(k); };
+    window.addEventListener(GO_STAGE, on);
+    return () => window.removeEventListener(GO_STAGE, on);
+  }, [openStages]);
   const current = stages.find((s) => s.key === stage);
 
   return (
@@ -123,8 +131,10 @@ export function StageShell({
           </nav>
         </div>
       </header>
+      {/* --check-inset: 체크리스트 창(StepChecklist)이 오른쪽 기본 자리에 펼쳐진 동안 그만큼 본문을 왼쪽으로 민다 */}
       {/* --guide-inset: 단계 안내 말풍선(StepGuide)이 펼쳐진 동안 그 자리만큼 본문을 오른쪽으로 민다 */}
-      <main className="mx-auto max-w-[1400px] px-4 py-6 transition-[padding] duration-200 sm:px-6 pl-[max(1rem,var(--guide-inset,0px))] sm:pl-[max(1.5rem,var(--guide-inset,0px))]">
+      {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.stepGuide && canEdit && viewer.role === "student" ? <StepChecklist stage={stage} next={stages[stages.findIndex((s) => s.key === stage) + 1]?.key} nextOpen={openStages.includes(stages[stages.findIndex((s) => s.key === stage) + 1]?.key)} /> : null}
+      <main className="mx-auto max-w-[1400px] px-4 py-6 transition-[padding] duration-200 sm:px-6 pl-[max(1rem,var(--guide-inset,0px))] sm:pl-[max(1.5rem,var(--guide-inset,0px))] pr-[max(1rem,var(--check-inset,0px))] sm:pr-[max(1.5rem,var(--check-inset,0px))]">
         {top}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div

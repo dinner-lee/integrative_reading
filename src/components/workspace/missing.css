@@ -1,0 +1,30 @@
+/* 빠진 곳 안내: 이동한 자리의 붉은 테두리(2초), 빈 칸 자리표시(빗금 점선), 카드를 가리키는 붉은 화살표 */
+@keyframes missing-flash { 0%, 100% { outline-color: transparent; } 15%, 85% { outline-color: var(--bad); } }
+.missing-flash { outline: 3px solid transparent; outline-offset: 3px; border-radius: 14px; animation: missing-flash 2s ease-in-out; }
+
+.empty-slot {
+  display: flex; width: 100%; min-height: 5.5rem; margin-top: 0.5rem; padding: 0.75rem;
+  flex-direction: column; align-items: center; justify-content: center; gap: 0.15rem;
+  border: 2px dashed color-mix(in oklch, var(--bad) 45%, var(--line));
+  border-radius: 12px; cursor: pointer; text-align: center;
+  background: repeating-linear-gradient(-45deg, transparent 0 9px, color-mix(in oklch, var(--bad) 9%, transparent) 9px 11px);
+  transition: border-color 0.2s, background-color 0.2s;
+}
+.empty-slot:hover { border-color: var(--bad); background-color: color-mix(in oklch, var(--bad) 5%, transparent); }
+.empty-slot strong { font-size: 0.875rem; color: color-mix(in oklch, var(--bad) 80%, var(--ink)); }
+.empty-slot small { font-size: 0.72rem; line-height: 1.35; color: var(--ink-3); }
+
+@keyframes point-arrow { 0%, 100% { transform: translate(0, -50%); } 50% { transform: translate(12px, -50%); } }
+.point-arrow {
+  position: absolute; left: -14px; top: 50%; z-index: 30; pointer-events: none;
+  font-size: 28px; font-weight: 900; line-height: 1; color: var(--bad);
+  text-shadow: 0 0 3px var(--surface), 0 0 3px var(--surface);
+  transform: translate(0, -50%); animation: point-arrow 0.4s ease-in-out 3;
+}
+@media (prefers-reduced-motion: reduce) { .missing-flash, .point-arrow { animation-duration: 0.01s; } .missing-flash { outline-color: var(--bad); } }
+
+/* 1-2 질문 목록 판: 줄 공책 */
+.q-board li { display: flex; gap: 0.5rem; align-items: baseline; min-height: 2.25rem; padding: 0.4rem 0.25rem; border-bottom: 1px dashed var(--line); }
+.q-board li:last-child { border-bottom: 0; }
+.q-board .n { width: 1.5rem; flex-shrink: 0; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.q-board .ph { font-style: italic; color: color-mix(in oklch, var(--ink-3) 70%, transparent); }

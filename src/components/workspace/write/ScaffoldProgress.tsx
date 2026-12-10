@@ -4,6 +4,7 @@ import type { Editor } from "@tiptap/react";
 import { useEffect, useState } from "react";
 import { scaffoldLength, SCAFFOLD_CONTENT, SCAFFOLD_EXAMPLE } from "@/lib/scaffold-content";
 import { Button, Modal } from "../../ui";
+import { reportFacts } from "../Missing";
 
 export function ScaffoldProgress({ editor }: { editor: Editor | null }) {
   const [text, setText] = useState("");
@@ -15,6 +16,7 @@ export function ScaffoldProgress({ editor }: { editor: Editor | null }) {
     return () => { editor?.off("update", update); };
   }, [editor]);
   const { chars, percent, status } = scaffoldLength(text);
+  useEffect(() => reportFacts({ writeChars: chars }), [chars]);
   return (
     <div className="border-b border-line px-6 py-3 sm:px-10">
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">

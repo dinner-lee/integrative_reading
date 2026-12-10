@@ -1,6 +1,5 @@
 "use client";
 
-import { LiveObject } from "@liveblocks/client";
 import { useMutation, useStorage } from "../live";
 import { useState } from "react";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
@@ -44,28 +43,12 @@ export function PlanStage() {
   const personal = space.kind === "personal" ? space.owner : null;
   const plan = useStorage((root) => root.plan);
   const memberPlans = useStorage((root) => root.memberPlans);
-  const myKey = userKey(viewer.role, viewer.id);
 
   const setPlan = useMutation(({ storage }, field: "topic" | "purpose" | "audience" | "format", value: string) => {
     storage.get("plan").set(field, value);
     trackDebounced(`plan.${field}`, "plan.edit", { field, value }, { stage: "plan" });
   }, []);
 
-  const setMine = useMutation(
-    ({ storage }, field: "purpose" | "audience" | "questions", value: string) => {
-      const map = storage.get("memberPlans");
-      let mine = map.get(myKey);
-      if (!mine) {
-        mine = new LiveObject({ purpose: "", audience: "", questions: "" });
-        map.set(myKey, mine);
-      }
-      mine.set(field, value);
-      trackDebounced(`plan.mine.${field}`, "plan.member_edit", { field, value }, { stage: "plan" });
-    },
-    [myKey],
-  );
-
-  const mine = memberPlans?.[myKey];
   const isMember = viewer.role === "student" && canEdit;
 
   return (
@@ -92,7 +75,7 @@ export function PlanStage() {
         ) : null}
         <Section
           panel
-          title={personal ? (personal.id === viewer.id ? "나의 글" : `${personal.name}의 글`) : "우리 모둠의 글"}
+          title={personal ? (personal.id === viewer.id ? "나의 글" : `${personal.name}의 글`) : "우리의 글"}
           desc={personal ? "화제, 형식, 목적, 독자를 각자 정해요." : "화제, 형식, 목적, 독자를 함께 정해요."}
         >
         <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
@@ -131,24 +114,7 @@ export function PlanStage() {
         </div>
         </Section>
 
-        {isMember ? (
-          <Section panel title="나의 생각" desc={personal ? "내 계획에 질문을 적어요." : "모둠원이 함께 봐요."}>
-            <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
-              <Field label="내가 생각하는 목적" hint={<LimitHint value={mine?.purpose ?? ""} max={400} />}>
-                <Textarea rows={2} value={mine?.purpose ?? ""} onChange={(e) => setMine("purpose", e.target.value)} maxLength={400} />
-              </Field>
-              <Field label="내가 생각하는 독자" hint={<LimitHint value={mine?.audience ?? ""} max={200} />}>
-                <Input value={mine?.audience ?? ""} onChange={(e) => setMine("audience", e.target.value)} maxLength={200} />
-              </Field>
-              <div className="md:col-span-2">
-                <Field label="독자가 궁금해할 것, 찾아야 할 자료" hint={<LimitHint value={mine?.questions ?? ""} max={1000}>한 줄에 하나씩</LimitHint>}>
-                  <Textarea rows={4} value={mine?.questions ?? ""} onChange={(e) => setMine("questions", e.target.value)} maxLength={1000} />
-                </Field>
-              </div>
-            </div>
-          </Section>
-        ) : null}
-
+        {/* 「나의 생각」 칸은 화면에서 뺐다(사장님 12/10). 저장된 memberPlans 값은 그대로 두고 1-5·모둠원의 생각·분석 단계가 계속 읽는다. */}
         {personal ? null : (
         <Section panel title="모둠원의 생각">
           <ul className="divide-y divide-line">

@@ -69,11 +69,11 @@ export function DraggableItem({
       dragSnapToOrigin
       dragMomentum={false}
       dragElastic={1}
-      whileHover={enabled ? { y: -2, rotate: -0.4, boxShadow: "0 2px 2px rgb(0 0 0 / 0.06), 4px 12px 20px -8px rgb(0 0 0 / 0.3)" } : undefined}
-      whileDrag={{ scale: 1.04, rotate: 1.2, zIndex: 40, boxShadow: "0 4px 6px rgb(0 0 0 / 0.08), 8px 24px 40px -14px rgb(0 0 0 / 0.45)" }}
+      whileHover={enabled ? { y: -3, rotate: -0.4 } : undefined}
+      whileDrag={{ scale: 1.04, rotate: 1.2, zIndex: 40 }}
       transition={{ ...springs.drop, layout: { type: "spring", bounce: 0.1, duration: 0.3 } }}
       data-item={id}
-      className={clsx("relative", "paper-card", enabled && "touch-none", className)}
+      className={clsx("relative", "paper-card", enabled && "paper-lift touch-none", className)}
       {...(enabled ? handlers : {})}
     >
       {children}

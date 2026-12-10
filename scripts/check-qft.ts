@@ -47,6 +47,7 @@ const mocks: Record<string, any> = {
   react: { ...createRequire(import.meta.url)("react"), useState: (initial: unknown) => [initial, () => {}], useRef: (initial: unknown) => ({ current: initial }), useEffect: () => {} },
   "@/lib/scaffold-config": { SCAFFOLD_CONFIG: {} },
   "../CoachButton": { CoachButton: () => null },
+  "../Missing": { pointAt: () => {}, useMissing: () => ({ check: () => false, bubble: () => null }) },
   "@/lib/qft-content": { QFT_CONTENT: [] },
   "@/lib/client/logger": { track: () => {}, trackDebounced: () => {} },
   "../../ui": { Input: "input", Section: "section", Textarea: "textarea" },

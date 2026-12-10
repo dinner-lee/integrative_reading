@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
 import { Field, Notice, Section, SectionTitle, Sections, Spinner, Textarea } from "../../ui";
 import { useRoomCtx } from "../context";
+import { reportFacts } from "../Missing";
 
 export const REFLECTION_QUESTIONS = [
   { key: "compare", q: "분석이 만든 묶음과 우리가 최종으로 고른 자료는 어떻게 달랐나요? 왜 달랐을까요?" },
@@ -51,6 +52,8 @@ export function ReflectStage() {
       if (t) clearInterval(t);
     };
   }, [viewer.role, canEdit, url, group]);
+
+  useEffect(() => { if (answers) reportFacts({ reflect: REFLECTION_QUESTIONS.filter((x) => answers[x.key]?.trim()).length, reflectTotal: REFLECTION_QUESTIONS.length }); }, [answers]);
 
   async function save() {
     editing.current = null;
