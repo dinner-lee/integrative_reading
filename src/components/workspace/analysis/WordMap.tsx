@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, ChevronDown, CircleHelp, EyeOff, Maximize2, Minimize2, Minus, SquareArrowOutUpRight, Undo2, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, CircleHelp, EyeOff, Maximize2, Minimize2, Minus, Settings, SquareArrowOutUpRight, Undo2, X } from "lucide-react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { Notice, Spinner, clsx } from "../../ui";
@@ -24,13 +24,16 @@ import { DetailBody, closeUnpinned, openDetail, setDetailLive, setDocked, useDet
 
 type Hit = { materialId: string; sentenceNumber: number; sentence: string };
 /** distinctiveness(낱말 개성 0~1)·influence(영향력)는 분석 서버가 주면 쓰고, 없으면 wordScores가 대신 계산 */
-type PNode = { id: string; kind: "phrase" | "predicate"; text: string; count: number; cluster: number; inQuestion: boolean; forms: string[]; hits: Hit[]; distinctiveness?: number; influence?: number };
-type PLink = { source: string; target: string; count: number; pmi: number; w: number; words: string[] };
-type PhraseMap = { nodes: PNode[]; links: PLink[]; sentences: number };
+type PNode = { id: string; kind: "phrase" | "predicate"; text: string; count: number; cluster: number; inQuestion: boolean; forms: string[]; hits: Hit[]; distinctiveness?: number; influence?: number; /** LDA 방식일 때 주제 번호 */ topic?: number | null };
+type PLink = { source: string; target: string; count: number; pmi: number; w: number; words: string[]; /** 딥러닝 방식: 뜻이 가까워서 이은 선 */ semantic?: boolean };
+type PhraseMap = { nodes: PNode[]; links: PLink[]; sentences: number; methodUsed?: string; topics?: { id: number; name: string }[] };
 type BasketOpt = { key: string; label: string };
 type MiningSaved = { settings: { exclude: string[] } & Record<string, unknown> };
 
 // 색약도 구분되는 색(Okabe–Ito + Paul Tol). 낱말 순서대로 하나씩, 12개가 넘으면 처음부터 다시
+// LDA 방식: 주제마다 한 색(2~8개, 색약 구분). 같은 주제 안에서는 낱말 개성에 따라 진하기만 달라진다
+const TOPIC_COLORS = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#BBBBBB"];
+const openSettings = () => window.dispatchEvent(new Event("analyze2:open-settings")); // 받는 쪽: Analyze2Tabs
 const SPHERE_COLORS = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#44AA99", "#DDCC77", "#AA4499", "#88CCEE", "#EE8866"];
 const clampBall = (v: number) => (Number.isFinite(v) ? Math.round(Math.max(50, Math.min(200, v))) : 100); // 구 크기 50~200%
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -149,12 +152,17 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const data = state.req === request ? state.data : undefined;
   // Graph는 data가 바뀔 때만 다시 배치한다 → 같은 결과면 같은 객체
   const docs = materials.length;
+  // LDA 방식일 때만 주제가 온다 → 주제별 색. 범례에서 주제를 누르면 그 주제 낱말만 또렷하게
+  const topics = useMemo(() => (data?.methodUsed === "lda" ? (data.topics ?? []) : []), [data]);
+  const [topicFocus, setTopicFocus] = useState<number | null>(null);
+  const faded = useMemo(() => (data && topics.some((t) => t.id === topicFocus) ? new Set(data.nodes.filter((n) => n.topic !== topicFocus).map((n) => n.id)) : undefined), [data, topics, topicFocus]);
+  const hasSemantic = !!data?.links.some((l) => l.semantic);
   const scores = useMemo(() => wordScores(data?.nodes ?? [], docs), [data, docs]);
   // 구: 색 = 낱말마다, 크기(반지름 16~44px) = 영향력, 진하기(35~100%) = 낱말 개성.
   // 둘 다 이 지도 안에서 가장 낮은 값~가장 높은 값으로 펼쳐서 차이가 눈에 보이게 한다
   const graph = useMemo<{ nodes: Node[]; links: Link[] } | null>(
-    () => { const all = [...scores.values()]; const spread = (pick: (v: { distinct: number; influence: number }) => number) => { const lo = Math.min(...all.map(pick)), hi = Math.max(...all.map(pick)); return (v: number) => (hi > lo ? (v - lo) / (hi - lo) : 1); }; const sizeOf = spread((v) => v.influence), toneOf = spread((v) => v.distinct); const off = new Set(hidden); return (data ? { nodes: data.nodes.filter((n) => !off.has(n.text)).map((n, i) => { const sc = scores.get(n.id)!; return { id: n.id, type: "s" as const, text: n.text, cluster: n.cluster, size: n.count, ring: n.inQuestion, kind: n.kind === "predicate" ? "서술어" : "낱말", r: 16 + 28 * sizeOf(sc.influence), color: SPHERE_COLORS[i % SPHERE_COLORS.length], tone: 0.35 + 0.65 * toneOf(sc.distinct) }; }), links: data.links.filter((l) => !off.has(l.source) && !off.has(l.target)).map((l) => ({ source: l.source, target: l.target, w: l.w, words: [], width: l.w })) } : null); },
-    [data, scores, hidden],
+    () => { const all = [...scores.values()]; const spread = (pick: (v: { distinct: number; influence: number }) => number) => { const lo = Math.min(...all.map(pick)), hi = Math.max(...all.map(pick)); return (v: number) => (hi > lo ? (v - lo) / (hi - lo) : 1); }; const sizeOf = spread((v) => v.influence), toneOf = spread((v) => v.distinct); const off = new Set(hidden); return (data ? { nodes: data.nodes.filter((n) => !off.has(n.text)).map((n, i) => { const sc = scores.get(n.id)!; return { id: n.id, type: "s" as const, text: n.text, cluster: n.cluster, size: n.count, ring: n.inQuestion, kind: n.kind === "predicate" ? "서술어" : "낱말", r: 16 + 28 * sizeOf(sc.influence), color: topics.length ? (topics.some((t) => t.id === n.topic) ? TOPIC_COLORS[topics.findIndex((t) => t.id === n.topic) % TOPIC_COLORS.length] : "#8a8a96") : SPHERE_COLORS[i % SPHERE_COLORS.length], tone: 0.35 + 0.65 * toneOf(sc.distinct) }; }), links: data.links.filter((l) => !off.has(l.source) && !off.has(l.target)).map((l) => ({ source: l.source, target: l.target, w: l.w, words: [], width: l.w, dashed: l.semantic })) } : null); },
+    [data, scores, hidden, topics],
   );
   const byId = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials]);
   /** 낱말 하나의 상세 자료(문장·함께 나온 말·점수). 떠 있는 창은 고정할 때 이 값을 통째로 기억한다 */
@@ -208,6 +216,17 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
                   <span className="inline-block h-3 w-3 rounded-full bg-[#56B4E9]/35" /><span className="inline-block h-3 w-3 rounded-full bg-[#56B4E9]" /> 진하기 = 낱말 개성
                 </span>
                 {question ? <span><span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#ffd166] align-middle" /> 내 질문에 있는 말</span> : null}
+                {hasSemantic ? <span data-testid="wordmap-legend-semantic" title="같은 문장에 같이 나오지 않아도 뜻이 가까운 말끼리 이은 선이에요"><span className="mr-1 inline-block w-5 border-t-2 border-dashed border-gray-300 align-middle" />점선 = 뜻이 가까운 말</span> : null}
+                {topics.length ? (
+                  <span data-testid="wordmap-legend-topics" className="flex basis-full flex-wrap items-center gap-1">
+                    <span className="text-gray-300">색 = 주제</span>
+                    {topics.map((t, i) => (
+                      <button key={t.id} type="button" aria-pressed={topicFocus === t.id} onClick={() => setTopicFocus(topicFocus === t.id ? null : t.id)} title={topicFocus === t.id ? "한 번 더 누르면 모두 보여요" : "이 주제 낱말만 또렷하게"} className={clsx("flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 transition-colors duration-200", topicFocus === t.id ? "bg-white/20 font-semibold" : "hover:bg-[#454552]")}>
+                        <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: TOPIC_COLORS[i % TOPIC_COLORS.length] }} /> {t.name}
+                      </button>
+                    ))}
+                  </span>
+                ) : null}
               </>
             ) : null}
             <span tabIndex={0} role="note" aria-label="조작 안내" title={"바탕을 옆으로 끌기 = 돌리기 · 위아래로 = 기울이기\n⇧ 누르고 끌기 = 옮기기(위아래 포함)\n←→ = 좌우로 옮기기 · ↑↓ = 확대·축소 (⇧ 같이 누르면 크게)\n[ ] = 구 크기 줄이기·키우기\n빈 곳 누르기 · Esc = 돌아가기"} className="flex cursor-help items-center gap-0.5 rounded-full px-1.5 py-0.5 text-gray-300 hover:bg-[#454552]">
@@ -245,9 +264,10 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             </div>
           ) : null}
           {menu ? createPortal(
-            <div data-wordmap-menu role="menu" aria-label={`「${menu.text}」 메뉴`} className="fixed z-[61] min-w-[170px] rounded-[12px] border border-[#5a5a68] bg-[#292933] p-1 text-[13px] text-white shadow-2xl" style={{ left: Math.min(menu.x, window.innerWidth - 190), top: Math.min(menu.y, window.innerHeight - 90) }}>
+            <div data-wordmap-menu role="menu" aria-label={`「${menu.text}」 메뉴`} className="fixed z-[61] min-w-[170px] rounded-[12px] border border-[#5a5a68] bg-[#292933] p-1 text-[13px] text-white shadow-2xl" style={{ left: Math.min(menu.x, window.innerWidth - 190), top: Math.min(menu.y, window.innerHeight - 124) }}>
               <button type="button" role="menuitem" onClick={() => { hide(menu.id, menu.text); setMenu(null); }} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[#454552]">🙈 이 낱말 숨기기</button>
               <button type="button" role="menuitem" onClick={() => { go(menu.id); setMenu(null); }} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[#454552]">📄 이 낱말 문장 보기</button>
+              <button type="button" role="menuitem" onClick={() => { setMenu(null); openSettings(); }} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[#454552]">⚙ 설정에서 보기</button>
             </div>,
             document.body,
           ) : null}
@@ -272,6 +292,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             label="낱말 지도"
             sphere
             ballScale={prefs.ball / 100}
+            faded={faded}
             onContext={canHide ? (n, x, y) => setMenu({ id: n.id, text: n.text, x, y }) : undefined}
             selected={selected}
             select={(n) => {
@@ -355,6 +376,7 @@ const subscribeWin = (f: () => void) => {
 
 export function FloatingWordMap<B extends string>(props: Parameters<typeof WordMap<B>>[0]) {
   const { viewer } = useRoomCtx();
+  const exampleView = useExampleLive();
   const key = `wordmapWin:${viewer.id}`;
   // 저장값 + 창 크기(창 크기가 바뀌면 다시 맞춘다). 서버 렌더에서는 null → 아무것도 안 그림
   const snap = useSyncExternalStore(subscribeWin, () => `${localStorage.getItem(key) ?? ""}\n${window.innerWidth}x${window.innerHeight}`, () => null);
@@ -448,6 +470,7 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
           <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#454552] bg-[#1e1e24]">
             <header onPointerDown={big ? undefined : drag("move")} onDoubleClick={() => setWin({ ...win, mode: big ? "win" : "big" }, big ? "shrink" : "enlarge")} className={clsx("flex shrink-0 items-center gap-1 bg-[#292933] py-1.5 pl-3.5 pr-1.5 text-white select-none", !big && "cursor-move")}>
               <p className="min-w-0 flex-1 truncate text-[13px] font-semibold" title="자료에서 같은 문장에 함께 나온 말">🕸 낱말 지도 <span className="font-normal text-gray-300">· 함께 나온 말</span></p>
+              {!exampleView ? <button type="button" className={clsx(iconBtn, "w-auto gap-1 px-2 text-[12px]")} onClick={openSettings} title="텍스트 마이닝 설정 열기" aria-label="설정"><Settings size={14} /> 설정</button> : null}
               <button type="button" className={iconBtn} onClick={() => setWin({ ...win, mode: big ? "win" : "big" }, big ? "shrink" : "enlarge")} title={big ? "작게 (원래 자리로)" : "크게 (가운데 큰 창)"} aria-label={big ? "작게" : "크게"}>{big ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
               <button type="button" className={iconBtn} onClick={() => setWin({ ...win, mode: "min" }, "minimize")} title="최소화" aria-label="최소화"><Minus size={15} /></button>
               <button type="button" className={iconBtn} onClick={() => setWin({ ...win, mode: "closed" }, "close")} title="닫기" aria-label="닫기"><X size={15} /></button>

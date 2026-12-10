@@ -15,7 +15,8 @@ import { showKwic } from "./Relations";
  *  낱말 지도(구 모양): r = 반지름(화면 픽셀), color = 구 색, tone = 진하기 0~1(낮으면 회색에 가깝게) */
 export type Node = { id: string; type: "q" | "s"; text: string; title?: string; cluster?: number; size?: number; ring?: boolean; kind?: string; r?: number; color?: string; tone?: number };
 /** width = 선 굵기 0~1(없으면 같은 굵기) */
-export type Link = { source: string; target: string; w: number; words: string[]; width?: number };
+/** dashed = 점선(낱말 지도: 뜻이 가까워서 이은 선) */
+export type Link = { source: string; target: string; w: number; words: string[]; width?: number; dashed?: boolean };
 type MapData = { nodes: Node[]; links: Link[]; clusters: { id: number; name: string }[]; fallback: boolean };
 export const colors = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc949", "#af7aa1", "#ff9da7", "#9c755f", "#bab0ac"];
 
@@ -41,11 +42,27 @@ function zOf(p: { id: string; r?: number }) {
   return p.r === undefined ? byName : 0.5 * byName + 0.5 * clamp(((p.r - 16) / 28) * 2 - 1, -1, 1);
 }
 const DRAG_PX = 4; // 이보다 많이 움직이면 끌기(클릭 아님)
+const MIN_LABEL_PX = 11; // 구 이름을 줄여도 이보다 작게는 안 쓴다
+const textW = (s: string, font: number) => [...s].reduce((w, ch) => w + (/[\u1100-\uffff]/.test(ch) ? 1 : ch === " " ? 0.3 : 0.58), 0) * font;
+/** 구 위 이름 놓기: 한 줄 → 띄어쓰기에서 두 줄 → 글자를 최소 크기까지 줄이기 → 그래도 넘치면 구 아래에 쓴다 */
+function fitLabel(text: string, font: number, diameter: number) {
+  const room = diameter - 6, words = text.split(" ");
+  let two: string[] | null = null;
+  for (let i = 1; i < words.length; i++) {
+    const cut = [words.slice(0, i).join(" "), words.slice(i).join(" ")];
+    if (!two || Math.max(textW(cut[0], 1), textW(cut[1], 1)) < Math.max(textW(two[0], 1), textW(two[1], 1))) two = cut;
+  }
+  for (const f of font > MIN_LABEL_PX ? [font, MIN_LABEL_PX] : [font]) {
+    if (textW(text, f) <= room) return { lines: [text], font: f, below: false };
+    if (two && Math.max(textW(two[0], f), textW(two[1], f)) <= room * 0.92) return { lines: two, font: f, below: false }; // 위아래 줄은 구가 좁아진다
+  }
+  return { lines: [text], font: Math.min(font, MIN_LABEL_PX), below: true };
+}
 const LABEL_PX = 15; // 라벨 글자 크기(화면 픽셀)
 const LABEL_W = 260; // 라벨 줄 폭(화면 픽셀)
 
 /** sphere = 점을 입체 구로 그리고 이름을 구 위에 쓴다(낱말 지도). onBackground = 빈 곳을 (끌지 않고) 눌렀을 때 */
-export function Graph({ data, selected, select, label = "생각 지도", sphere, onBackground, ballScale = 1, onContext }: { data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number; /** 구를 오른쪽 마우스로 누르거나(터치: 길게) 했을 때 */ onContext?: (node: Node, x: number, y: number) => void }) {
+export function Graph({ data, selected, select, label = "생각 지도", sphere, onBackground, ballScale = 1, onContext, faded }: { data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number; /** 구를 오른쪽 마우스로 누르거나(터치: 길게) 했을 때 */ onContext?: (node: Node, x: number, y: number) => void; /** 흐리게 둘 점(낱말 지도: 고른 주제가 아닌 낱말) */ faded?: Set<string> }) {
   const press = useRef(0); // 터치 길게 누르기 타이머
   const lightId = `sphere${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const svg = useRef<SVGSVGElement>(null);
@@ -190,7 +207,8 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     const x = Math.abs(ca) > 0.2 ? (at.x / f - z * sa) / ca : cur.x;
     return { x, y: (at.y / f + (-x * sa + z * ca) * Math.sin(vv.tilt)) / Math.cos(vv.tilt) };
   };
-  const dim = (p: Point) => (m?.opacity.get(p.id) ?? 1) * (p.depth === undefined ? 1 : 0.4 + 0.6 * p.depth); // 뒤로 간 구는 흐리게
+  const fade = (id: string) => (faded?.has(id) ? 0.15 : 1);
+  const dim = (p: Point) => (m?.opacity.get(p.id) ?? 1) * fade(p.id) * (p.depth === undefined ? 1 : 0.4 + 0.6 * p.depth); // 뒤로 간 구는 흐리게
   const emphasized = hover ?? selected;
   const labelFont = (p: Point) => LABEL_PX + (p.type === "q" ? 1 : 0);
   const labelLines = (p: Point) => {
@@ -266,12 +284,12 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       </defs>
     ) : null}
     <g transform={`translate(${size.width / 2 + v.x} ${size.height / 2 + v.y}) scale(${v.scale})`}>
-      {data.links.map((l, i) => { const a = m?.byId.get(l.source), b = m?.byId.get(l.target); if (!a || !b || (!visible(a, 300) && !visible(b, 300))) return null; const highlighted = (hover ?? selected) && (l.source === (hover ?? selected) || l.target === (hover ?? selected)); return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={highlighted ? "#D97757" : "rgba(170,170,180,.5)"} style={{ transition: "stroke 160ms" }} pointerEvents="none" strokeWidth={((highlighted ? 2.5 : 1.2) + (l.width ?? 0) * 5) / v.scale} opacity={(m?.links[i] ?? 1) * (a.depth === undefined ? 1 : 0.35 + 0.65 * ((a.depth + (b.depth ?? 0)) / 2))} />; })}
+      {data.links.map((l, i) => { const a = m?.byId.get(l.source), b = m?.byId.get(l.target); if (!a || !b || (!visible(a, 300) && !visible(b, 300))) return null; const highlighted = (hover ?? selected) && (l.source === (hover ?? selected) || l.target === (hover ?? selected)); return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={highlighted ? "#D97757" : "rgba(170,170,180,.5)"} style={{ transition: "stroke 160ms" }} pointerEvents="none" strokeWidth={((highlighted ? 2.5 : 1.2) + (l.width ?? 0) * 5) / v.scale} strokeDasharray={l.dashed ? `${7 / v.scale} ${6 / v.scale}` : undefined} data-dashed={l.dashed || undefined} opacity={(m?.links[i] ?? 1) * Math.min(fade(l.source), fade(l.target)) * (a.depth === undefined ? 1 : 0.35 + 0.65 * ((a.depth + (b.depth ?? 0)) / 2))} />; })}
       {m?.points.map((p) => { if (!visible(p, 300)) return null; const radius = rpx(p), emphasis = (hover ?? selected) === p.id; return <g key={p.id} role="button" tabIndex={0} aria-label={`${p.kind ?? (p.type === "q" ? "질문" : "자료 문장")}: ${p.text}`} className="cursor-pointer outline-none" onPointerEnter={() => setHover(p.id)} onPointerLeave={() => { if (gesture.current?.id !== p.id) setHover(null); }} onFocus={() => setHover(p.id)} onBlur={() => setHover(null)} onContextMenu={(e) => { if (!onContext) return; e.preventDefault(); onContext(p, e.clientX, e.clientY); }} onPointerDown={(e) => { e.stopPropagation(); if (e.button !== 0) return; if (onContext && e.pointerType === "touch") { const x = e.clientX, y = e.clientY; window.clearTimeout(press.current); press.current = window.setTimeout(() => { const g = gesture.current; if (g && g.id === p.id && !g.moved) { g.moved = true; onContext(p, x, y); } }, 550); } gesture.current = { id: p.id, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; svg.current?.setPointerCapture(e.pointerId); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(p); } }}>
         <circle cx={p.x} cy={p.y} r={(radius + 12) * nodeScale} fill="transparent" />
         {p.color ? (
           // 색은 낱말마다, 진하기(tone)가 낮으면 회색 쪽으로 섞는다
-          <circle data-sphere={p.id} cx={p.x} cy={p.y} r={radius * nodeScale} style={{ fill: `color-mix(in oklab, ${p.color} ${Math.round(clamp(p.tone ?? 1, 0, 1) * 100)}%, #5d5d6b)` }} opacity={dim(p)} data-depth={p.depth?.toFixed(3)} stroke={emphasis ? "#ffffff" : p.ring ? "#ffd166" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : p.ring ? 4 : 1.5) / v.scale} />
+          <circle data-sphere={p.id} data-color={p.color} cx={p.x} cy={p.y} r={radius * nodeScale} style={{ fill: `color-mix(in oklab, ${p.color} ${Math.round(clamp(p.tone ?? 1, 0, 1) * 100)}%, #5d5d6b)` }} opacity={dim(p)} data-depth={p.depth?.toFixed(3)} stroke={emphasis ? "#ffffff" : p.ring ? "#ffd166" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : p.ring ? 4 : 1.5) / v.scale} />
         ) : (
           <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={p.degree === 0 ? "#9a9aa5" : p.type === "q" ? "#D97757" : colors[(((p.cluster ?? 0) % colors.length) + colors.length) % colors.length]} style={p.type === "s" && p.degree ? { filter: "saturate(0.65)" } : undefined} fillOpacity={p.degree === 0 ? 0.5 : 1} opacity={m.opacity.get(p.id)} stroke={emphasis ? "#ffffff" : p.ring ? "#ffd166" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : p.ring ? 4 : 1.5) / v.scale} />
         )}
@@ -279,7 +297,14 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
         {(sphere || shownLabels.has(p.id)) && !emphasis ? (
           sphere ? (
             // 구 위 글자: 흰 글자 + 어두운 테두리라 어떤 색 구 위에서도, 구 밖으로 넘쳐도 읽힌다
-            <text data-label={p.id} x={p.x} y={p.y} textAnchor="middle" dominantBaseline="central" fontSize={labelFont(p) * clamp(p.k ?? 1, 0.85, 1.15) * clamp(ballScale, 0.8, 1.6) * nodeScale} fontWeight={700} fill="#ffffff" stroke="#16161b" strokeWidth={3.5 * nodeScale} strokeLinejoin="round" paintOrder="stroke" opacity={Math.max(0.5, p.depth === undefined ? 1 : 0.4 + 0.6 * p.depth) * (m.opacity.get(p.id) ?? 1)} pointerEvents="none">{shortLabel(p)}</text>
+            (() => {
+              const fit = fitLabel(shortLabel(p), labelFont(p) * clamp(p.k ?? 1, 0.85, 1.15) * clamp(ballScale, 0.8, 1.6), radius * 2);
+              return (
+                <text data-label={p.id} data-below={fit.below || undefined} x={p.x} y={fit.below ? p.y + (radius + 3) * nodeScale : p.y} textAnchor="middle" dominantBaseline={fit.below ? "hanging" : "central"} fontSize={fit.font * nodeScale} fontWeight={700} fill="#ffffff" stroke="#16161b" strokeWidth={3.5 * nodeScale} strokeLinejoin="round" paintOrder="stroke" opacity={Math.max(0.5, p.depth === undefined ? 1 : 0.4 + 0.6 * p.depth) * (m.opacity.get(p.id) ?? 1) * fade(p.id)} pointerEvents="none">
+                  {fit.lines.length > 1 ? fit.lines.map((line, i) => <tspan key={i} x={p.x} dy={i ? "1.15em" : "-0.575em"}>{line}</tspan>) : fit.lines[0]}
+                </text>
+              );
+            })()
           ) : (
             <text data-label={p.id} x={p.x} y={p.y + (radius + 5) * nodeScale} textAnchor="middle" dominantBaseline="hanging" fontSize={labelFont(p) * nodeScale} fill="#dcddde" opacity={m.opacity.get(p.id) ?? 1} pointerEvents="none">{shortLabel(p)}</text>
           )
