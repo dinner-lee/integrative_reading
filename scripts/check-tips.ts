@@ -16,3 +16,13 @@ for (const x of QFT_CONTENT) {
   assert.ok(w.length >= 1 && w.length <= 3 && w.every((v) => !/[?.\s]/.test(v)), `${x.id}: ${w}`);
 }
 console.log("Tip 검증 통과 · 예:", focusWords(QFT_CONTENT[0].text).join(" · "), "/", focusWords(QFT_CONTENT[5].text).join(" · "));
+
+// 글감: 상황 글만으로도 후보가 나오고, 한 대목은 120자 이하·출처가 붙는다
+import { SCENARIO_DETAILS } from "../src/lib/qft-scenario-details";
+import { passages } from "../src/lib/tips";
+const counts = QFT_CONTENT.slice(0, 3).map((x) => {
+  const ps = passages([{ title: x.tags.join(" · "), meta: "가상 상황 글", text: `${SCENARIO_DETAILS[x.id]?.background ?? ""} ${x.text}` }], focusWords(x.text, 5));
+  assert.ok(ps.length >= 1 && ps.every((p) => p.text.length <= 120 && p.title), x.id);
+  return `${x.id}:${ps.length}`;
+});
+console.log("글감 후보 수(상황 3개):", counts.join(" "));

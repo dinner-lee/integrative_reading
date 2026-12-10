@@ -8,7 +8,8 @@ import type { QftQuestion } from "../../../../liveblocks.config";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { CoachButton } from "../CoachButton";
 import { TipButton } from "../TipButton";
-import { questionTip, reasonTip } from "@/lib/tips";
+import { focusWords, passages, questionTip, reasonTip, type Tip } from "@/lib/tips";
+import { useMaterials } from "../hooks";
 import { QFT_CONTENT } from "@/lib/qft-content";
 import { SCENARIO_DETAILS } from "@/lib/qft-scenario-details";
 import { track, trackDebounced } from "@/lib/client/logger";
@@ -23,6 +24,22 @@ const QUESTION_PLACEHOLDERS = ["이 일로 가장 크게 달라지는 사람은 
 const BOARD_ROWS = 5;
 
 const SCENARIO_PARTS = ["무슨 일", "좋다고 보는 쪽", "걱정하는 쪽", "정해지지 않은 것"];
+
+/** 「자세히 보기」 풀 버전(1-1 카드와 1-2 「내가 고른 상황」이 같이 쓴다): 배경 · 궁금할 수 있는 점 · 한눈에 정리 · 관련 기사 */
+function ScenarioDetailBody({ x }: { x: (typeof QFT_CONTENT)[number] }) {
+  const detail = SCENARIO_DETAILS[x.id];
+  const sentences = x.text.replace("[가상 상황] ", "").split(/(?<=다\.) /);
+  return <>
+          <p className="pr-9 text-xs text-ink-3">[가상 상황] 수업용으로 지어낸 상황이에요. 아래 기사는 비슷한 주제의 실제 기사예요.</p>
+          {detail ? <>
+            <div><p className="mb-1 font-semibold">어떤 상황인가요</p><p className="leading-relaxed">{detail.background}</p></div>
+            <div className="rounded-xl bg-paper-2 p-3"><p className="mb-1 font-semibold">이런 점이 궁금할 수 있어요</p><ul className="list-disc space-y-0.5 pl-5 leading-relaxed">{detail.hints.map((h) => <li key={h}>{h}</li>)}</ul><p className="mt-1.5 text-xs text-ink-3">방향만 적어 둔 거예요. 질문은 여러분의 말로 직접 만들어요.</p></div>
+            <p className="font-semibold">한눈에 정리</p>
+          </> : null}
+          <dl className="space-y-1.5 leading-relaxed">{sentences.map((t, i) => <div key={i} className="flex gap-2"><dt className="w-28 shrink-0 font-semibold text-ink-2">{SCENARIO_PARTS[i] ?? ""}</dt><dd>{t}</dd></div>)}</dl>
+          {x.articles.length ? <div><p className="mb-1 font-semibold">관련 기사</p><ul className="space-y-1">{x.articles.map((a) => <li key={a.url}><a href={a.url} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">{a.title}</a> <span className="text-xs text-ink-3">{[a.source, a.date].filter(Boolean).join(" · ")}</span></li>)}</ul></div> : null}
+  </>;
+}
 
 /** 추천 상황 카드: 그림 + 장면 설명(2~3문장)과 왜 고민인지 한 문장, 「자세히 보기」로 배경·실마리·한눈에 정리·관련 기사를 펼친다. */
 function ScenarioCard({ x, chosen, disabled, onPick }: { x: (typeof QFT_CONTENT)[number]; chosen: boolean; disabled: boolean; onPick: () => void }) {
@@ -57,14 +74,7 @@ function ScenarioCard({ x, chosen, disabled, onPick }: { x: (typeof QFT_CONTENT)
       <div className="overflow-hidden" inert={!open}>
         <div className="relative mt-3 space-y-3 border-t border-line pt-3">
           <button type="button" aria-label="자세히 보기 닫기" title="닫기" onClick={() => setOpen(false)} className="absolute right-0 top-2 h-7 w-7 cursor-pointer rounded-full border border-line bg-surface text-sm text-ink-2">✕</button>
-          <p className="pr-9 text-xs text-ink-3">[가상 상황] 수업용으로 지어낸 상황이에요. 아래 기사는 비슷한 주제의 실제 기사예요.</p>
-          {detail ? <>
-            <div><p className="mb-1 font-semibold">어떤 상황인가요</p><p className="leading-relaxed">{detail.background}</p></div>
-            <div className="rounded-xl bg-paper-2 p-3"><p className="mb-1 font-semibold">이런 점이 궁금할 수 있어요</p><ul className="list-disc space-y-0.5 pl-5 leading-relaxed">{detail.hints.map((h) => <li key={h}>{h}</li>)}</ul><p className="mt-1.5 text-xs text-ink-3">방향만 적어 둔 거예요. 질문은 여러분의 말로 직접 만들어요.</p></div>
-            <p className="font-semibold">한눈에 정리</p>
-          </> : null}
-          <dl className="space-y-1.5 leading-relaxed">{sentences.map((t, i) => <div key={i} className="flex gap-2"><dt className="w-28 shrink-0 font-semibold text-ink-2">{SCENARIO_PARTS[i] ?? ""}</dt><dd>{t}</dd></div>)}</dl>
-          {x.articles.length ? <div><p className="mb-1 font-semibold">관련 기사</p><ul className="space-y-1">{x.articles.map((a) => <li key={a.url}><a href={a.url} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">{a.title}</a> <span className="text-xs text-ink-3">{[a.source, a.date].filter(Boolean).join(" · ")}</span></li>)}</ul></div> : null}
+          <ScenarioDetailBody x={x} />
         </div>
       </div>
     </div>
@@ -78,7 +88,7 @@ function ScenarioCard({ x, chosen, disabled, onPick }: { x: (typeof QFT_CONTENT)
 
 /**
  * 「내가 고른 상황」 한 줄(읽기 전용): 1-1 에서 고르거나 직접 쓴 상황을 질문 만드는 자리에서 다시 보여 준다.
- * 접힌 높이 90px 안팎, 「자세히 ▾」로 배경·실마리 펼침(0.2초), 「바꾸기」는 1-1 로 이동. 지금은 1-2 에만 쓴다(1-3·1-4 에도 그대로 붙일 수 있다).
+ * 접힌 높이 90px 안팎, 「자세히 ▾」로 1-1 과 똑같은 풀 버전(ScenarioDetailBody) 펼침(0.2초, 길면 화면의 60% 안에서 스크롤), 「바꾸기」는 1-1 로 이동. 지금은 1-2 에만 쓴다(1-3·1-4 에도 그대로 붙일 수 있다).
  */
 function ChosenScenario({ focus }: { focus: string }) {
   const [open, setOpen] = useState(false);
@@ -102,9 +112,9 @@ function ChosenScenario({ focus }: { focus: string }) {
     </div>
     <div className={`grid transition-[grid-template-rows] duration-200 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
       <div className="overflow-hidden" inert={!open}>
-        {detail ? <div className="mt-2.5 space-y-2.5 border-t border-line pt-2.5">
-          <div><p className="mb-1 font-semibold">어떤 상황인가요</p><p className="leading-relaxed">{detail.background}</p></div>
-          <div><p className="mb-1 font-semibold">이런 점이 궁금할 수 있어요</p><ul className="list-disc space-y-0.5 pl-5 leading-relaxed">{detail.hints.map((h) => <li key={h}>{h}</li>)}</ul><p className="mt-1.5 text-xs text-ink-3">방향만 적어 둔 거예요. 질문은 여러분의 말로 직접 만들어요.</p></div>
+        {x ? <div className="relative mt-2.5 max-h-[60vh] space-y-3 overflow-y-auto border-t border-line pt-2.5">
+          <button type="button" aria-label="자세히 보기 닫기" title="닫기" onClick={() => setOpen(false)} className="sticky top-0 float-right ml-2 h-7 w-7 cursor-pointer rounded-full border border-line bg-surface text-sm text-ink-2">✕</button>
+          <ScenarioDetailBody x={x} />
         </div> : null}
       </div>
     </div>
@@ -112,7 +122,9 @@ function ChosenScenario({ focus }: { focus: string }) {
 }
 
 export function QftPanel() {
-  const { viewer, canEdit } = useRoomCtx();
+  const { viewer, canEdit, groupId } = useRoomCtx();
+  const { materials } = useMaterials(groupId);
+  const lastPassage = useRef(-1);
   const editable = canEdit && viewer.role === "student";
   const qft = useStorage((root) => root.qft);
   const memberPlans = useStorage((root) => root.memberPlans);
@@ -213,6 +225,25 @@ export function QftPanel() {
   const focus = qft?.focus ?? "";
   const writing = editing;
   /** 말풍선 단계 배지와 같은 번호·모양으로 하위 단계마다 따로 카드 */
+  /**
+   * 1-2 Tip: 이미 가진 글에서 질문거리가 될 만한 대목(글감)을 무작위로 하나 — 모둠이 모은 뉴스 자료 본문이 있으면 거기서, 없으면 고른 상황 글에서.
+   * (상황의 「관련 기사」는 제목·언론사·날짜·링크만 저장돼 있어 대목을 뽑을 본문이 없다. 새로 긁어 오지 않는다.)
+   * 방금 본 대목은 연달아 나오지 않는다. 글감이 없으면 질문 머리 Tip. 질문 문장은 만들지 않는다.
+   */
+  const passageTip = (n: number, rand: number): Tip => {
+    const base = questionTip({ questions, focus }, n);
+    const chosen = QFT_CONTENT.find((c) => c.text === focus);
+    const words = [...new Set([...focusWords(focus, 5), ...(chosen?.tags ?? []).flatMap((t) => t.split(/\s+/))])].filter((w) => w.length >= 2);
+    const news = (materials ?? []).filter((m) => m.mediaType === "news" && m.content.trim());
+    const pool = news.length
+      ? passages(news.map((m) => ({ title: m.title, meta: [m.source, m.publishedAt].filter(Boolean).join(" · "), url: m.url ?? undefined, text: m.content })), words)
+      : focus.trim() ? passages([{ title: chosen ? chosen.tags.join(" · ") : "직접 쓴 상황", meta: chosen ? "가상 상황 글" : "", text: [chosen ? SCENARIO_DETAILS[chosen.id]?.background ?? "" : "", focus].join(" ") }], words) : [];
+    if (!pool.length) return base;
+    let i = Math.min(pool.length - 1, Math.floor(rand * pool.length));
+    if (pool.length > 1 && i === lastPassage.current) i = (i + 1) % pool.length;
+    lastPassage.current = i;
+    return { title: "글감에서 질문 찾기", body: "이 대목에서 궁금한 점을 질문으로 적어 보세요. 아래 머리로 시작해도 좋아요.", heads: base.heads, words, passage: pool[i] };
+  };
   const block = (key: string, children: React.ReactNode, title?: string, status?: string) => {
     const g = STEP_GUIDE_CONTENT[key];
     return <section data-guide={key} aria-label={`${g.step} 단계 ${title ?? g.title}`} className="panel px-6 py-6 text-sm sm:px-8 sm:py-7">
@@ -249,7 +280,7 @@ export function QftPanel() {
       <ChosenScenario focus={focus} />
       <div><p className="font-semibold">지금 {questions.length}개 · 10개 이상을 권장해요. 10개 미만이어도 괜찮아요.</p><div className="mt-2 h-2 rounded bg-paper-3"><div className="h-2 rounded bg-primary" style={{ width: `${Math.min(questions.length * 10, 100)}%` }} /></div></div>
       <ul className="grid gap-2 sm:grid-cols-2"><li><StepNum n={1} className="mr-1.5" />최대한 많이 만들기</li><li><StepNum n={2} className="mr-1.5" />토론·판단·정답 말하기 금지</li><li><StepNum n={3} className="mr-1.5" />말한 그대로 적기</li><li><StepNum n={4} className="mr-1.5" />진술문은 질문으로 바꾸기</li></ul>
-      <div className="relative flex gap-2"><Input ref={draftRef} aria-label="새 질문" value={draft} disabled={!editable} onChange={(e) => setDraft(e.target.value)} />{/* 막막할 때: 질문을 대신 쓰지 않는 실마리. 머리 칩은 머리 글자만 넣는다 */}<TipButton tip={(n) => questionTip({ questions, focus }, n)} onHead={editable ? (h) => { setDraft((d) => h + d.replace(/^\s+/, "")); draftRef.current?.focus(); track("qft.tip_head", { head: h.trim() }, { stage: "plan" }); } : undefined} /><button type="button" disabled={!editable || !draft.trim()} onClick={() => { mutate("add", draft); setDraft(""); }} className="shrink-0 whitespace-nowrap rounded-xl border border-line px-3">질문 추가</button></div>
+      <div className="relative flex gap-2"><Input ref={draftRef} aria-label="새 질문" value={draft} disabled={!editable} onChange={(e) => setDraft(e.target.value)} />{/* 막막할 때: 질문을 대신 쓰지 않는 실마리. 머리 칩은 머리 글자만 넣는다 */}<TipButton tip={passageTip} onHead={editable ? (h) => { setDraft((d) => h + d.replace(/^\s+/, "")); draftRef.current?.focus(); track("qft.tip_head", { head: h.trim() }, { stage: "plan" }); } : undefined} /><button type="button" disabled={!editable || !draft.trim()} onClick={() => { mutate("add", draft); setDraft(""); }} className="shrink-0 whitespace-nowrap rounded-xl border border-line px-3">질문 추가</button></div>
       <div data-qboard className="rounded-xl border border-line bg-surface px-4 py-3">
         <p className="mb-1 flex flex-wrap items-baseline justify-between gap-2 font-semibold">질문 목록 <span className="text-xs font-normal text-ink-3">{questions.length ? "여기 쌓인 질문이 1-3 질문 모음으로 가요" : "아직 비어 있어요. 흐린 글 「(예시 문장)」은 보기일 뿐, 저장되지 않아요."}</span></p>
         <ol className="q-board">

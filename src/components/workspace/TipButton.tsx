@@ -6,31 +6,42 @@ import { useFloatDrag } from "./useFloatDrag";
 
 /**
  * 「💡 Tip」 단추 + 작은 말풍선(공용). 누를 때마다 다음 Tip. 말풍선은 머리줄을 끌어 옮길 수 있고 ✕ 는 오른쪽 위.
- * tip(turn) 은 정해진 실마리를 돌려준다(src/lib/tips.ts). 질문·글을 대신 써 주지 않는다 — 머리 칩을 누르면 머리 글자만 onHead 로 넘긴다.
+ * tip(turn) 은 정해진 실마리를 돌려준다(src/lib/tips.ts). passage 가 있으면 글감 대목(출처·원문 링크 포함)을 먼저 보여 준다. 질문·글을 대신 써 주지 않는다 — 머리 칩을 누르면 머리 글자만 onHead 로 넘긴다.
  * onHead 가 없으면(읽기 전용·예시 창) 칩은 보기만 한다.
  * 휴대폰 폭에서는 말풍선이 단추가 든 줄(부모에 relative 를 줄 것) 아래에 줄 너비로 깔려 입력칸을 가리지 않는다.
  * AI Tip 자리: 코치 API 가 켜지고 키가 있을 때 ai() 를 넘기면 같은 말풍선에 그 글을 쓴다(지금은 아무 데서도 넘기지 않는다. 학번·이름은 보내지 않을 것).
  */
-export function TipButton({ tip, onHead, ai, className = "" }: { tip: (turn: number) => Tip; onHead?: (head: string) => void; ai?: (turn: number) => Promise<Tip | null>; className?: string }) {
-  const [turn, setTurn] = useState<number | null>(null);
-  const [fromAi, setFromAi] = useState<{ turn: number; tip: Tip } | null>(null);
+export function TipButton({ tip, onHead, ai, className = "" }: { tip: (turn: number, rand: number) => Tip; onHead?: (head: string) => void; ai?: (turn: number) => Promise<Tip | null>; className?: string }) {
+  // 누르는 순간 Tip 을 정해 담아 둔다(무작위 글감이 다시 그릴 때 바뀌지 않게)
+  const [shown, setShown] = useState<{ turn: number; tip: Tip } | null>(null);
   const [attach, float] = useFloatDrag(null);
   const press = () => {
-    const n = turn === null ? 0 : turn + 1;
-    setTurn(n);
-    if (ai) ai(n).then((t) => { if (t) setFromAi({ turn: n, tip: t }); }).catch(() => { /* 정해진 Tip 그대로 */ });
+    const n = shown ? shown.turn + 1 : 0;
+    setShown({ turn: n, tip: tip(n, Math.random()) }); // rand: 무작위 글감 고르기용(0~1)
+    if (ai) ai(n).then((t) => { if (t) setShown((cur) => (cur?.turn === n ? { turn: n, tip: t } : cur)); }).catch(() => { /* 정해진 Tip 그대로 */ });
   };
-  const t = turn === null ? null : fromAi?.turn === turn ? fromAi.tip : tip(turn);
+  const t = shown?.tip ?? null;
+  const bold = (text: string, words: string[] = []) => {
+    const ws = words.filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    if (!ws.length) return text;
+    return text.split(new RegExp(`(${ws.join("|")})`, "g")).map((part, i) => (i % 2 ? <strong key={i} className="text-ink">{part}</strong> : part));
+  };
   return (
     <span className={`inline-flex shrink-0 sm:relative ${className}`} onPointerDown={(e) => e.stopPropagation()}>
-      <button type="button" data-testid="tip-button" aria-expanded={turn !== null} onClick={press} title="막막할 때 실마리를 봐요. 누를 때마다 다른 Tip" className="cursor-pointer whitespace-nowrap rounded-xl border border-line px-3 py-1.5 text-sm hover:bg-paper-2">💡 Tip</button>
+      <button type="button" data-testid="tip-button" aria-expanded={!!shown} onClick={press} title="막막할 때 실마리를 봐요. 누를 때마다 다른 Tip" className="cursor-pointer whitespace-nowrap rounded-xl border border-line px-3 py-1.5 text-sm hover:bg-paper-2">💡 Tip</button>
       {t ? (
         <span ref={attach} onKeyDown={float.onKeyDown} role="status" data-testid="tip-bubble" className="absolute right-0 top-full z-30 mt-2 block w-[min(320px,calc(100vw-2rem))] max-sm:left-0 max-sm:w-auto rounded-xl border border-line bg-surface text-left text-sm font-normal shadow-lg" style={{ animation: "enter-fade 0.2s ease-out", ...(float.moved ? { position: "fixed", marginTop: 0, ...float.style } : {}) }}>
           <span {...float.handle} title="끌어서 옮겨요" className={`flex touch-none select-none items-center gap-2 px-3.5 pb-1 pt-3 ${float.dragging ? "cursor-grabbing" : "cursor-grab"}`}>
-            <strong className="min-w-0 flex-1">💡 {t.title}</strong>
-            <button type="button" aria-label="Tip 닫기" onClick={() => setTurn(null)} className="cursor-pointer">✕</button>
+            <strong data-testid="tip-title" className="min-w-0 flex-1">💡 {t.title}</strong>
+            <button type="button" aria-label="Tip 닫기" onClick={() => setShown(null)} className="cursor-pointer">✕</button>
           </span>
           <span className="block px-3.5 pb-3.5">
+            {t.passage ? (
+              <span data-testid="tip-passage" className="mb-2 block rounded-lg border-l-4 border-accent bg-paper-2 px-3 py-2">
+                <span className="block leading-relaxed text-ink-2">“{bold(t.passage.text, t.words)}”</span>
+                <span className="mt-1 block text-xs text-ink-3">{t.passage.title}{t.passage.meta ? ` · ${t.passage.meta}` : ""}{t.passage.url ? <> · <a href={t.passage.url} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">원문 보기</a></> : null}</span>
+              </span>
+            ) : null}
             <span className="block leading-relaxed text-ink-2">{t.body}</span>
             {t.heads?.length ? (
               <span className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -38,8 +49,8 @@ export function TipButton({ tip, onHead, ai, className = "" }: { tip: (turn: num
                 {t.heads.map((h) => <button type="button" key={h} data-tip-head={h.trim()} disabled={!onHead} onClick={() => onHead?.(h)} className="cursor-pointer rounded-full border border-line bg-paper-2 px-2.5 py-1 text-xs font-semibold hover:bg-paper-3 disabled:cursor-default">{h.trim()}…</button>)}
               </span>
             ) : null}
-            {t.words?.length ? <span className="mt-2 block text-xs text-ink-3">이 낱말로 시작해 볼까요?: <span className="font-semibold text-ink-2">{t.words.join(" · ")}</span></span> : null}
-            <span className="mt-2 flex items-center justify-between text-xs text-ink-3"><span>문장은 내가 직접 써요.</span><button type="button" onClick={press} className="cursor-pointer underline">다른 Tip ↻</button></span>
+            {t.words?.length && !t.passage ? <span className="mt-2 block text-xs text-ink-3">이 낱말로 시작해 볼까요?: <span className="font-semibold text-ink-2">{t.words.join(" · ")}</span></span> : null}
+            <span className="mt-2 flex items-center justify-between text-xs text-ink-3"><span>문장은 내가 직접 써요.</span><button type="button" onClick={press} className="cursor-pointer underline">{t.passage ? "다른 글감 🔀" : "다른 Tip ↻"}</button></span>
           </span>
         </span>
       ) : null}

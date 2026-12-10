@@ -2,7 +2,7 @@
  * 「💡 Tip」에 나오는 정해진 실마리(AI 호출 없음). 원칙: 질문·글을 대신 써 주지 않는다 — 방법과 질문 머리만 준다.
  * heads 는 눌러서 입력칸에 넣는 머리 글자, words 는 고른 상황 글에서 뽑은 낱말(완성된 문장은 만들지 않는다).
  */
-export type Tip = { title: string; body: string; heads?: string[]; words?: string[] };
+export type Tip = { title: string; body: string; heads?: string[]; words?: string[]; passage?: Passage };
 
 const QUESTION_TIPS: Tip[] = [
   { title: "육하원칙으로 묻기", body: "누가·언제·어디서·무엇을·어떻게·왜 중 하나를 골라, 상황 글에서 궁금한 낱말 하나를 붙여 보세요.", heads: ["누가 ", "왜 ", "어떻게 ", "언제 "] },
@@ -54,3 +54,26 @@ const REASON_TIPS: Tip[] = [
 ];
 /** 1-4 고른 이유 Tip */
 export const reasonTip = (turn: number): Tip => REASON_TIPS[turn % REASON_TIPS.length];
+
+/** 글감: 이미 가진 글(모둠이 모은 뉴스 자료 본문, 없으면 고른 상황 글)에서 질문거리가 될 만한 대목 1~2문장. 새로 긁어 오지 않는다 */
+export type Passage = { text: string; title: string; meta: string; url?: string };
+export type PassageSource = { title: string; meta: string; url?: string; text: string };
+const CONTRAST = /하지만|그러나|반면|우려|논란|책임|아직|없다|않았|전망|걱정|비판|지적|불안|위험|문제/;
+const clip = (t: string, n = 120) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+/** 숫자·비율, 대비·걱정 낱말, 따옴표 인용, 핵심 낱말이 든 문장에 점수를 주고 2점 이상인 대목을 출처마다 6개까지 */
+export function passages(sources: PassageSource[], keywords: string[]): Passage[] {
+  const out: Passage[] = [];
+  for (const s of sources) {
+    const sents = s.text.replace(/\[[^\]]*\]/g, " ").split(/(?<=[.!?。])["'”’]?\s+|\n+/).map((t) => t.trim()).filter((t) => t.length >= 20 && t.length <= 300);
+    const scored = sents.map((t, i) => {
+      let score = 0;
+      if (/\d/.test(t)) score += 2;
+      if (CONTRAST.test(t)) score += 2;
+      if (/["“”‘’']/.test(t)) score += 1;
+      score += Math.min(2, keywords.filter((k) => t.includes(k)).length);
+      return { t, i, score };
+    }).filter((c) => c.score >= 2).sort((a, b) => b.score - a.score).slice(0, 6);
+    for (const c of scored) out.push({ text: clip(c.t.length < 60 && sents[c.i + 1] ? `${c.t} ${sents[c.i + 1]}` : c.t), title: s.title, meta: s.meta, url: s.url });
+  }
+  return out;
+}
