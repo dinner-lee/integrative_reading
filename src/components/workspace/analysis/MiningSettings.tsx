@@ -1,6 +1,6 @@
 "use client";
 
-import { Ban, ChevronDown, ChevronRight, CircleHelp, Network, RotateCcw, Table2, X } from "lucide-react";
+import { Ban, ChevronDown, ChevronRight, CircleHelp, Maximize2, Minimize2, Network, RotateCcw, Table2, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { api, ClientApiError } from "@/lib/client/api";
@@ -47,15 +47,17 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, M
 const NARROW = 520;
 
 function presetFor(_: "default", W: number, H: number): Layout<Tool> {
-  if (W < 900) {
-    // 좁은 칸: 표를 위에 가로로 꽉, 아래에 지도 미리보기와 뺀 낱말을 나란히 (작업 공간이 세로로 스크롤된다)
+  if (W < 1100) {
+    // 좁은 칸: 표를 위에 가로로 꽉, 아래에 지도 미리보기와 뺀 낱말을 나란히 — 모두 한 화면 안에 들어오게 높이를 나눈다
     const half = Math.round((W - G * 3) / 2);
-    const th = Math.max(300, Math.round(H * 0.62));
-    return { wins: { table: { x: G, y: G, w: W - G * 2, h: th }, map: { x: G, y: G * 2 + th, w: half, h: 300 }, excluded: { x: G * 2 + half, y: G * 2 + th, w: W - G * 3 - half, h: 300 } }, order: ["excluded", "map", "table"], max: null };
+    const low = H < 540 ? 190 : 230;
+    const th = Math.max(240, H - G * 3 - low);
+    return { wins: { table: { x: G, y: G, w: W - G * 2, h: th }, map: { x: G, y: G * 2 + th, w: half, h: low }, excluded: { x: G * 2 + half, y: G * 2 + th, w: W - G * 3 - half, h: low } }, order: ["excluded", "map", "table"], max: null };
   }
-  const left = Math.round((W - G * 3) * 0.62);
+  // 넓은 칸: 왼쪽 낱말 표(약 66%), 오른쪽 위 지도 미리보기 · 아래 뺀 낱말
+  const left = Math.round((W - G * 3) * 0.66);
   const right = W - G * 3 - left;
-  const top = Math.round((H - G * 3) * 0.62);
+  const top = Math.round((H - G * 3) * 0.64);
   return {
     wins: { table: { x: G, y: G, w: left, h: H - G * 2 }, map: { x: G * 2 + left, y: G, w: right, h: top }, excluded: { x: G * 2 + left, y: G * 2 + top, w: right, h: H - G * 3 - top } },
     order: ["excluded", "map", "table"],
@@ -129,7 +131,8 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [picked, setPicked] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
-  const L = useLayout<Tool, "default">({ storageKey: `miningWin:${ctx.viewer.id}`, initialPreset: "default", presetFor, homeOf });
+  const [wide, setWide] = useState(true); // 작업대 크게: 페이지 칸을 벗어나 화면 폭(최대 1280)까지
+  const L = useLayout<Tool, "default">({ storageKey: `miningWin3:${ctx.viewer.id}`, initialPreset: "default", presetFor, homeOf });
 
   const ids = useMemo(() => (materials ?? []).map((m) => m.id), [materials]);
   const request = materials ? JSON.stringify({ settings: draft, materialIds: ids, personal: ctx.space.kind === "personal", applied: saved.settings }) : "";
@@ -191,7 +194,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
     }
   };
   const focus = hover ?? picked;
-  const num = "h-7 w-12 rounded-md border border-line bg-surface px-1 text-right text-[12px] tabular-nums disabled:opacity-50";
+  const num = "h-6 w-9 rounded-md border border-line bg-surface px-1 text-right text-[12px] tabular-nums disabled:opacity-50";
   const head = (col: Col, label: string, hint: string) => (
     <button type="button" onClick={() => setSort((s) => ({ col, asc: s.col === col ? !s.asc : col === "text" || col === "rank" || col === "status" }))} title={`${hint} — 눌러서 정렬`} className={clsx("flex cursor-pointer items-center gap-0.5 whitespace-nowrap font-semibold hover:text-ink", sort.col === col ? "text-ink" : "text-ink-2")}>
       {label}
@@ -217,15 +220,15 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
             {r.mark ? <span className={clsx("shrink-0 rounded-full px-1.5 text-[10.5px] font-semibold", r.mark === "new" ? "bg-ok/20 text-ok" : "bg-bad/15 text-bad")}>{r.mark === "new" ? "＋새로" : "－빠짐"}</span> : null}
           </span>
         </td>
-        <td className={clsx("relative px-2 py-1.5 text-right tabular-nums", dim && "opacity-45")} title={r.total !== r.count ? `긴 말에 든 자리를 빼기 전 ${r.total}회` : undefined}><Bar value={r.count / table.most} mark={need / table.most} /><span className="relative">{r.count}</span></td>
-        <td className={clsx("relative px-2 py-1.5 text-right tabular-nums", dim && "opacity-45")}><Bar value={r.distinctiveness} tone="bg-[#59a14f]/25" /><span className="relative">{r.distinctiveness.toFixed(2)}</span></td>
-        <td className={clsx("relative px-2 py-1.5 text-right tabular-nums", dim && "opacity-45")}><Bar value={r.influence} tone="bg-[#f59e0b]/25" /><span className="relative">{r.influence.toFixed(2)}</span></td>
-        <td className="whitespace-nowrap px-2 py-1.5"><span className={clsx("rounded-full px-2 py-0.5 text-[11.5px] font-semibold", STATUS[r.status].tone)}>{r.status === "rank" ? `${draft.top}위 밖` : STATUS[r.status].label}</span></td>
-        <td className="px-2 py-1.5 text-right">
+        <td className="px-1 py-1.5">
           {editable ? (
             <button type="button" onClick={(e) => { e.stopPropagation(); if (isOut(r.text)) restore(r.text); else exclude(r.text); }} className="cursor-pointer whitespace-nowrap rounded-full border border-line px-2 py-0.5 text-[11.5px] text-ink-2 hover:bg-paper-3">{isOut(r.text) ? "되살리기" : "빼기"}</button>
           ) : null}
         </td>
+        <td className="whitespace-nowrap px-1 py-1.5"><span className={clsx("rounded-full px-1.5 py-0.5 text-[11.5px] font-semibold", STATUS[r.status].tone)}>{r.status === "rank" ? `${draft.top}위 밖` : STATUS[r.status].label}</span></td>
+        <td className={clsx("relative px-2 py-1.5 text-right tabular-nums", dim && "opacity-45")} title={r.total !== r.count ? `긴 말에 든 자리를 빼기 전 ${r.total}회` : undefined}><Bar value={r.count / table.most} mark={need / table.most} /><span className="relative">{r.count}</span></td>
+        <td className={clsx("relative px-2 py-1.5 text-right tabular-nums", dim && "opacity-45")}><Bar value={r.distinctiveness} tone="bg-[#59a14f]/25" /><span className="relative">{r.distinctiveness.toFixed(2)}</span></td>
+        <td className={clsx("relative px-2 py-1.5 text-right tabular-nums", dim && "opacity-45")}><Bar value={r.influence} tone="bg-[#f59e0b]/25" /><span className="relative">{r.influence.toFixed(2)}</span></td>
       </tr>
     );
   };
@@ -236,31 +239,35 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const content: Record<Tool, React.ReactNode> = {
     table: (
       <div className={clsx("transition-opacity duration-200", loading && "opacity-60")} data-testid="ms-table">
-        <table className="w-full min-w-[860px] table-fixed border-separate border-spacing-0 text-[13px]">
-          <colgroup><col style={{ width: 48 }} /><col /><col style={{ width: 204 }} /><col style={{ width: 96 }} /><col style={{ width: 184 }} /><col style={{ width: 104 }} /><col style={{ width: 80 }} /></colgroup>
+        <p className="border-b border-line bg-paper-2 px-3 py-1.5 text-[12px] text-ink-2"><b className="text-warn">기준 횟수</b> — 이보다 적게 나온 낱말은 지도에서 뺍니다. 열 머리를 누르면 정렬, 줄의 「빼기」로 낱말을 뺄 수 있어요.</p>
+        <table className="w-full min-w-[756px] table-fixed border-separate border-spacing-0 text-[13px]">
+          {/* 빼기·상태는 낱말 바로 옆(좁은 폭에서 가로로 밀지 않아도 뺄 수 있게), 숫자 열 3개는 같은 폭 */}
+          <colgroup><col style={{ width: 40 }} /><col /><col style={{ width: 66 }} /><col style={{ width: 88 }} /><col style={{ width: 150 }} /><col style={{ width: 150 }} /><col style={{ width: 150 }} /></colgroup>
           <thead className="sticky top-0 z-10 bg-surface-2 text-left align-top text-[12px] text-ink-3">
             <tr>
               <th className="w-10 px-2 py-2 text-right">{head("rank", "순위", "영향력 순위")}</th>
               <th className="px-2 py-2">{head("text", "낱말", "낱말·묶음")}</th>
+              <th className="px-1 py-2" />
+              <th className="px-1 py-2">{head("status", "상태", "지도에 보이는지와 그 이유")}</th>
               <th className="px-2 py-2">
                 <span className="flex justify-end">{head("count", "횟수", "이 말이 나온 문장 수")}</span>
-                <span className="mt-1 block text-[11px] font-normal leading-tight">기준 횟수 <b className="text-warn">{need}회</b> — 이보다 적게 나온 낱말은 지도에서 뺍니다</span>
-                <input type="range" min={1} max={Math.max(12, need)} step={1} value={need} disabled={!editable} onChange={(e) => setNeed(Number(e.target.value))} aria-label="기준 횟수 손잡이" data-testid="ms-need" className="mt-1 block w-full cursor-pointer accent-[var(--warn)] disabled:cursor-not-allowed" />
-                <span className="mt-1 flex items-center justify-end gap-1 whitespace-nowrap text-[11px] font-normal">글 <input type="number" min={1} max={1000} value={per} disabled={!editable} onChange={(e) => set({ ratio: 1 / clamp(Number(e.target.value), 1, 1000) })} className={num} aria-label="글 몇 개마다 1회" />개마다 1회 · 최소 <input type="number" min={1} max={50} value={draft.min} disabled={!editable} onChange={(e) => set({ min: clamp(Number(e.target.value), 1, 50) })} className={num} aria-label="기준 횟수 최솟값" /></span>
+                <span className="mt-1 flex items-center gap-1.5 text-[11px] font-normal" title="기준 횟수 — 이보다 적게 나온 낱말은 지도에서 뺍니다">
+                  <span className="shrink-0">기준 <b className="text-warn">{need}회</b></span>
+                  <input type="range" min={1} max={Math.max(12, need)} step={1} value={need} disabled={!editable} onChange={(e) => setNeed(Number(e.target.value))} aria-label="기준 횟수 손잡이" data-testid="ms-need" className="block min-w-0 flex-1 cursor-pointer accent-[var(--warn)] disabled:cursor-not-allowed" />
+                </span>
+                <span className="mt-1 flex flex-wrap items-center justify-end gap-x-1 gap-y-1 text-[11px] font-normal">글 <input type="number" min={1} max={1000} value={per} disabled={!editable} onChange={(e) => set({ ratio: 1 / clamp(Number(e.target.value), 1, 1000) })} className={num} aria-label="글 몇 개마다 1회" />개당 1 · 최소 <input type="number" min={1} max={50} value={draft.min} disabled={!editable} onChange={(e) => set({ min: clamp(Number(e.target.value), 1, 50) })} className={num} aria-label="기준 횟수 최솟값" /></span>
               </th>
               <th className="px-2 py-2"><span className="flex justify-end">{head("distinctiveness", "낱말 개성", "이 자료에만 유난히 많은 정도(0~1)")}</span></th>
               <th className="px-2 py-2">
                 <span className="flex justify-end">{head("influence", "영향력", "a×횟수 + b×낱말 개성")}</span>
                 {(["a", "b"] as const).map((k) => (
                   <label key={k} className="mt-1 flex items-center gap-1 text-[11px] font-normal">
-                    <span className="w-[52px] shrink-0">{k === "a" ? "횟수 a" : "개성 b"}</span>
+                    <span className="w-[38px] shrink-0">{k === "a" ? "횟수 a" : "개성 b"}</span>
                     <input type="range" min={0} max={1} step={0.05} value={draft[k]} disabled={!editable} onChange={(e) => set({ [k]: Number(e.target.value) })} className="min-w-0 flex-1 cursor-pointer accent-[var(--accent)] disabled:cursor-not-allowed" aria-label={k === "a" ? "횟수 계수 a" : "낱말 개성 계수 b"} />
                     <span className="w-7 shrink-0 text-right tabular-nums">{draft[k].toFixed(2)}</span>
                   </label>
                 ))}
               </th>
-              <th className="px-2 py-2">{head("status", "상태", "지도에 보이는지와 그 이유")}</th>
-              <th className="w-16 px-2 py-2" />
             </tr>
           </thead>
           <tbody>
@@ -293,7 +300,8 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const check = "flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-[12.5px]";
 
   return (
-    <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} aria-label="텍스트 마이닝 설정" data-testid="mining-settings" className="flex flex-col overflow-hidden rounded-2xl border border-line bg-surface" style={{ height: "min(820px, calc(100vh - 150px))", minHeight: 520 }}>
+    <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} aria-label="텍스트 마이닝 설정" data-testid="mining-settings" className="flex flex-col overflow-hidden rounded-2xl border border-line bg-surface transition-[width,margin] duration-300 ease-out max-sm:mb-24 motion-reduce:transition-none"
+      style={{ height: "min(860px, calc(100vh - 170px))", minHeight: 520, ...(wide ? { width: "min(1280px, calc(100vw - 2rem))", marginLeft: "calc(50% - min(640px, 50vw - 1rem))" } : {}) }}>
       {/* 위 도구 띠 */}
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel py-2.5 pl-4 pr-2">
         <h2 className="text-[15px] font-bold">텍스트 마이닝 설정</h2>
@@ -315,6 +323,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
         <span className="ml-auto flex items-center gap-1">
           {loading ? <span className="flex items-center gap-1.5 text-[12.5px] text-ink-3"><Spinner /> 다시 세는 중…</span> : null}
           <button type="button" onClick={() => setHow((v) => !v)} aria-expanded={how} aria-label="지금 실제로 어떻게 뽑나요?" title="지금 실제로 어떻게 뽑나요?" className="pressable flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink-2 hover:bg-paper-2 hover:text-ink"><CircleHelp size={17} /></button>
+          <button type="button" onClick={() => { L.fitNextResize(); setWide((v) => !v); }} aria-label={wide ? "작업대 원래 크기로" : "작업대 크게"} title={wide ? "원래 크기로" : "작업대 크게 (화면 폭까지)"} className="pressable flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink-2 hover:bg-paper-2 hover:text-ink">{wide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
           <button type="button" onClick={onClose} aria-label="닫기" title="닫고 자료 찾기로" className="pressable flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink-2 hover:bg-paper-2 hover:text-ink"><X size={17} /></button>
         </span>
       </div>
@@ -352,7 +361,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
       </div>
 
       {/* 아래 띠: 요약 + 적용·취소·되돌리기·기본값 */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-4 py-2.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel py-2.5 pl-4 pr-4 sm:pl-44">{/* 왼쪽 아래 떠 있는 단추(예시 보기·단계 안내)에 가리지 않게 왼쪽을 비운다 */}
         <Button variant="primary" className="cursor-pointer" disabled={!editable || !dirty} loading={busy === "apply"} onClick={() => save({ settings: draft }, "apply")}>적용</Button>
         <Button className="cursor-pointer" disabled={!dirty || !!busy} onClick={() => setDraft(applied)}>취소</Button>
         <Button variant="ghost" className="cursor-pointer" disabled={!editable || !saved.prev || !!busy} loading={busy === "revert"} onClick={() => save({ revert: true }, "revert")} title={saved.prev ? "적용하기 직전 설정으로 돌아가요" : "아직 되돌릴 설정이 없어요"}><RotateCcw size={14} /> 되돌리기</Button>

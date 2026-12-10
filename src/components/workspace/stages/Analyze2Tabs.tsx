@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { track } from "@/lib/client/logger";
 import { clsx } from "../../ui";
 import { MiningSettings } from "../analysis/MiningSettings";
@@ -19,6 +19,25 @@ const TABS = [
 export function Analyze2Tabs() {
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("find");
   const [applied, setApplied] = useState(0);
+  // 설정 탭에서는 작업 칸을 넓게 쓰려고 왼쪽 단계 안내 창·오른쪽 체크리스트 창을 접어 두고, 나갈 때 내가 접은 것만 다시 편다.
+  // ponytail: 두 창이 접힘 상태를 밖에서 받지 않아 「접기」 단추를 대신 누른다. 그 창들이 접힘 값을 받게 되면 이 효과는 지운다.
+  useEffect(() => {
+    if (tab !== "settings") return;
+    const mine: string[] = [];
+    const timer = setTimeout(() => {
+      for (const [panel, pill] of [['aside[aria-label="단계 안내"]', 'button[aria-label="단계 안내 다시 보기"]'], ['[data-testid="checklist"]', '[data-testid="checklist-pill"]']]) {
+        const fold = [...document.querySelectorAll<HTMLButtonElement>(`${panel} button`)].find((b) => b.textContent?.trim() === "접기");
+        if (fold) {
+          fold.click();
+          mine.push(pill);
+        }
+      }
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      mine.forEach((pill) => document.querySelector<HTMLButtonElement>(pill)?.click());
+    };
+  }, [tab]);
   return (
     <div className="mx-auto max-w-6xl">
       <div role="tablist" aria-label="자료 분석 메뉴" className="mb-4 flex gap-1 border-b border-line" data-testid="analyze2-tabs">
