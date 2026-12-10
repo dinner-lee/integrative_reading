@@ -31,7 +31,6 @@ const zoomBoost = (scale: number) => clamp(Math.pow(scale, 0.3), 1, 1.6);
 // 1 = 오른쪽→왼쪽으로 끌면 위에서 내려다봤을 때 시계 방향(앞쪽 구가 손을 따라 왼쪽으로 온다 — 지구본을 손으로 미는 방향). 반대로 하려면 -1
 const ROTATE_DIR = 1;
 const ROTATE_PX_PER_DEG = 3; // 가로 3px ≈ 1도
-const TILT_MAX = Math.PI / 6; // 세로로 끌면 위아래로 ±30도까지 기울인다
 const DEPTH = 0.7; // 깊이(z) 범위 = 지도 반폭의 0.7배
 const CAMERA = 3.2; // 보는 거리 = 지도 반폭의 3.2배(작을수록 원근이 세다)
 /** 낱말마다 고정된 깊이 -1(뒤)~1(앞): 절반은 이름으로(새로고침해도 같다), 절반은 크기로(영향력 큰 낱말이 처음에 앞쪽에 온다) */
@@ -68,7 +67,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   const svg = useRef<SVGSVGElement>(null);
   const sim = useRef<Simulation<Point, SimLink> | null>(null);
   const model = useRef<{ points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null>(null);
-  const view = useRef({ x: 0, y: 0, scale: 1, target: 1, anchorX: 0, anchorY: 0, angle: 0, tilt: 0, spin: 0, ext: 1, px: 0, py: 0 });
+  const view = useRef({ x: 0, y: 0, scale: 1, target: 1, anchorX: 0, anchorY: 0, angle: 0, tilt: 0, spin: 0, tspin: 0, ext: 1, px: 0, py: 0 });
   const [turning, setTurning] = useState(false); // 바탕을 끌어 돌리는 중(커서)
   const gesture = useRef<{ id: string | null; x: number; y: number; lastX: number; lastY: number; moved: boolean; t?: number } | null>(null);
   const reduced = useRef(false);
@@ -125,6 +124,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       if (v.px || v.py) { const dx = Math.abs(v.px) < 0.5 || reduced.current ? v.px : v.px * 0.4, dy = Math.abs(v.py) < 0.5 || reduced.current ? v.py : v.py * 0.4; v.x += dx; v.y += dy; v.px -= dx; v.py -= dy; }
       // 놓은 뒤 살짝 더 돌다 멈춘다(0.3초 안)
       if (sphere && !gesture.current && Math.abs(v.spin) > 1e-4) { v.angle += v.spin; v.spin = reduced.current ? 0 : v.spin * 0.75; }
+      if (sphere && !gesture.current && Math.abs(v.tspin) > 1e-4) { v.tilt += v.tspin; v.tspin = reduced.current ? 0 : v.tspin * 0.75; }
       // 3D: 낱말마다 깊이 z 를 주고 세로축(angle)·가로축(tilt)으로 돌린 뒤 원근으로 화면에 옮긴다. 그릴 때는 이 좌표만 쓴다(글자·구의 빛은 안 돈다)
       const ext = v.ext = Math.max(1, ...m.points.map((p) => Math.max(Math.abs(p.x), Math.abs(p.y))));
       const ca = Math.cos(v.angle), sa = Math.sin(v.angle), ct = Math.cos(v.tilt), st = Math.sin(v.tilt), cam = ext * CAMERA;
@@ -205,7 +205,8 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     const vv = view.current, ca = Math.cos(vv.angle), sa = Math.sin(vv.angle), z = zOf(cur) * vv.ext * DEPTH;
     // ponytail: 옆에서 볼 때(cos ≈ 0)는 가로 끌기가 깊이 방향이라 x 를 못 정한다 → 그때는 x 그대로
     const x = Math.abs(ca) > 0.2 ? (at.x / f - z * sa) / ca : cur.x;
-    return { x, y: (at.y / f + (-x * sa + z * ca) * Math.sin(vv.tilt)) / Math.cos(vv.tilt) };
+    // 위아래로 거의 옆면일 때(cos ≈ 0)는 세로 끌기가 깊이 방향이라 y 를 못 정한다 → 그때는 y 그대로
+    return { x, y: Math.abs(Math.cos(vv.tilt)) > 0.2 ? (at.y / f + (-x * sa + z * ca) * Math.sin(vv.tilt)) / Math.cos(vv.tilt) : cur.y };
   };
   const fade = (id: string) => (faded?.has(id) ? 0.15 : 1);
   const dim = (p: Point) => (m?.opacity.get(p.id) ?? 1) * fade(p.id) * (p.depth === undefined ? 1 : 0.4 + 0.6 * p.depth); // 뒤로 간 구는 흐리게
@@ -247,7 +248,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   const bubble = emphasized ? m?.byId.get(emphasized) : undefined;
   const visible = (p: Point, margin = 30) => Math.abs(p.x * v.scale + v.x) < size.width / 2 + margin && Math.abs(p.y * v.scale + v.y) < size.height / 2 + margin;
   const zoomBy = (f: number) => { autoFit.current = false; const vv = view.current; vv.anchorX = 0; vv.anchorY = 0; vv.target = clamp(vv.target * f, 1 / 128, 8); };
-  const fitAll = () => { autoFit.current = true; view.current.angle = 0; view.current.tilt = 0; view.current.spin = 0; };
+  const fitAll = () => { autoFit.current = true; view.current.angle = 0; view.current.tilt = 0; view.current.spin = 0; view.current.tspin = 0; };
   const zoomBtn = "flex h-10 min-w-10 cursor-pointer items-center justify-center rounded-full bg-[#343440] px-2 font-semibold text-white shadow-lg hover:bg-[#454552] focus-visible:outline-2 focus-visible:outline-orange-300";
   return <>
   <div className="absolute bottom-3 right-3 z-10 flex flex-col gap-1.5" role="group" aria-label={`${label} 확대·축소`}>
@@ -255,7 +256,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     <button type="button" className={clsx(zoomBtn, "text-[20px]")} onClick={() => zoomBy(1 / 1.4)} aria-label="축소" title="축소">−</button>
     <button type="button" className={clsx(zoomBtn, "text-[12px]")} onClick={fitAll} aria-label="전체 맞춤" title="전체가 보이게 맞추기">맞춤</button>
   </div>
-  <svg ref={svg} className={clsx("h-full min-h-[300px] w-full touch-none", turning && "cursor-grabbing")} data-angle={Math.round(v.angle * 1800 / Math.PI) / 10} data-tilt={Math.round(v.tilt * 1800 / Math.PI) / 10} aria-label={label} onPointerDown={(e) => { if (e.target !== e.currentTarget || e.button !== 0) return; view.current.spin = 0; gesture.current = { id: null, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={(e) => {
+  <svg ref={svg} className={clsx("h-full min-h-[300px] w-full touch-none", turning && "cursor-grabbing")} data-angle={Math.round(v.angle * 1800 / Math.PI) / 10} data-tilt={Math.round(v.tilt * 1800 / Math.PI) / 10} aria-label={label} onPointerDown={(e) => { if (e.target !== e.currentTarget || e.button !== 0) return; view.current.spin = 0; view.current.tspin = 0; gesture.current = { id: null, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={(e) => {
     const g = gesture.current; if (!g) return;
     if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > DRAG_PX) g.moved = true;
     if (g.id && g.moved) { const p = model.current?.byId.get(g.id), point = unproject(pos(e), g.id); if (p) { p.fx = point.x; p.fy = point.y; if (!reduced.current) sim.current?.alphaTarget(0.3).alpha(Math.max(sim.current.alpha(), 0.3)); else { p.x = point.x; p.y = point.y; } } }
@@ -265,13 +266,15 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       if (sphere && !e.shiftKey) {
         const vv = view.current, step = ROTATE_DIR * (e.clientX - g.lastX) / ROTATE_PX_PER_DEG * Math.PI / 180;
         vv.angle += step; vv.spin = clamp(step, -0.03, 0.03); g.t = performance.now();
-        vv.tilt = clamp(vv.tilt - (e.clientY - g.lastY) / ROTATE_PX_PER_DEG * Math.PI / 180, -TILT_MAX, TILT_MAX);
+        // 세로 끌기 = 위아래로 굴리기. 가로와 같은 감도로 끝까지 돈다(글자는 위치만 돌고 늘 바로 서 있다)
+        const tstep = -(e.clientY - g.lastY) / ROTATE_PX_PER_DEG * Math.PI / 180;
+        vv.tilt += tstep; vv.tspin = clamp(tstep, -0.03, 0.03);
         if (!turning) setTurning(true);
       }
       else { view.current.x += e.clientX - g.lastX; view.current.y += e.clientY - g.lastY; }
     }
     g.lastX = e.clientX; g.lastY = e.clientY;
-  }} onPointerUp={(e) => { window.clearTimeout(press.current); const g = gesture.current; if (!g) return; const p = g.id ? model.current?.byId.get(g.id) : undefined; if (p) { p.fx = null; p.fy = null; sim.current?.alphaTarget(0); if (!g.moved) select(p); } else if (!g.id && !g.moved) onBackground?.(); if (g.id || performance.now() - (g.t ?? 0) > 80) view.current.spin = 0; /* 멈췄다 놓으면 관성 없음 */ gesture.current = null; setTurning(false); if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }} onPointerCancel={() => { window.clearTimeout(press.current); const p = gesture.current?.id ? model.current?.byId.get(gesture.current.id) : undefined; if (p) { p.fx = null; p.fy = null; } sim.current?.alphaTarget(0); gesture.current = null; setTurning(false); }}>
+  }} onPointerUp={(e) => { window.clearTimeout(press.current); const g = gesture.current; if (!g) return; const p = g.id ? model.current?.byId.get(g.id) : undefined; if (p) { p.fx = null; p.fy = null; sim.current?.alphaTarget(0); if (!g.moved) select(p); } else if (!g.id && !g.moved) onBackground?.(); if (g.id || performance.now() - (g.t ?? 0) > 80) { view.current.spin = 0; view.current.tspin = 0; } /* 멈췄다 놓으면 관성 없음 */ gesture.current = null; setTurning(false); if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }} onPointerCancel={() => { window.clearTimeout(press.current); const p = gesture.current?.id ? model.current?.byId.get(gesture.current.id) : undefined; if (p) { p.fx = null; p.fy = null; } sim.current?.alphaTarget(0); gesture.current = null; setTurning(false); }}>
     {sphere ? (
       <defs>
         {/* 왼쪽 위에서 빛을 받는 구: 밝은 점 → 본래 색 → 가장자리 그늘. 어떤 색 위에도 겹쳐 쓴다 */}
