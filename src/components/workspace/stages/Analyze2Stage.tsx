@@ -151,7 +151,8 @@ function around(content: string, sentence: string) {
   return { before: before.trim(), after: after.trim() };
 }
 
-export function Analyze2Stage() {
+/** refresh = 텍스트 마이닝 설정을 적용·되돌린 횟수(낱말 지도만 다시 받는다 — 고른 질문·펼친 목록은 그대로) */
+export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
   const ctx = useRoomCtx();
   const editable = ctx.canEdit && ctx.viewer.role === "student";
   const { materials, notify } = useScopedMaterials();
@@ -326,7 +327,7 @@ export function Analyze2Stage() {
       <MaterialDetail material={viewing} onClose={() => setViewing(null)} stage="analyze" highlight={viewHl} />
 
       {/* 낱말 지도는 오른쪽 아래 떠 있는 창(PIP)으로 — ③은 문장 카드만 */}
-      {editable ? <FloatingWordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} onDetail={openAt} /> : null}
+      {editable ? <FloatingWordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} onDetail={openAt} refresh={refresh} /> : null}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         {/* 3. 질문별 문장 카드 */}
         <section aria-labelledby="a2-c">

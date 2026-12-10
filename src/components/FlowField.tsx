@@ -266,7 +266,7 @@ function FlowFieldBase(props: FlowFieldProps) {
     if (!canvas) return;
     const gl = canvas.getContext("webgl", { antialias: false, alpha: false });
     if (!gl) {
-      console.error("FlowField: WebGL unavailable");
+      console.warn("FlowField: WebGL unavailable"); // 배경 무늬만 빠진다 — 오류가 아니라 알림
       return;
     }
 

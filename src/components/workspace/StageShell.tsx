@@ -20,6 +20,7 @@ import { StepChecklist } from "./StepChecklist";
 import { StageSpace } from "./Space";
 import { AnalyzeStage } from "./stages/AnalyzeStage";
 import { Analyze2Tabs } from "./stages/Analyze2Tabs";
+import { WordDetailWindows } from "./analysis/WordDetail";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { CollectStage } from "./stages/CollectStage";
 import { OrganizeStage } from "./stages/OrganizeStage";
@@ -161,6 +162,8 @@ export function StageShell({
           </motion.div>
         </AnimatePresence>
       </main>
+      {/* 낱말 상세 창: 핀을 켜면 다른 단계로 가도 남아야 해서 단계 밖(여기)에 둔다 */}
+      {v2on ? <WordDetailWindows viewerId={viewer.id} /> : null}
     </div>
   );
 }

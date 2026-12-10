@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, Maximize2, Minimize2, Minus, X } from "lucide-react";
+import { ArrowLeft, Maximize2, Minimize2, Minus, SquareArrowOutUpRight, X } from "lucide-react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { Notice, Spinner, clsx } from "../../ui";
@@ -11,8 +11,8 @@ import { useRoomCtx } from "../context";
 import { Elapsed } from "../Elapsed";
 import type { MatchHit } from "../MatchDisplay";
 import type { Material } from "../types";
-import { BasketPicker } from "../stages/BasketPicker";
 import { Graph, type Link, type Node } from "./ThoughtMap";
+import { DetailBody, closeUnpinned, openDetail, setDetailLive, setDocked, useDetailState, type DetailData, type DetailLive } from "./WordDetail";
 
 /*
  * 낱말 지도(2.0): 자료에 자주 나온 구·서술어를 점으로, 같은 문장에 함께 나온 짝을 선으로 잇는다(옵시디언식 힘 그래프).
@@ -45,21 +45,18 @@ export function wordScores(nodes: PNode[], docs: number) {
   return new Map(nodes.map((n, i) => [n.id, { distinct: raw[i].distinct, influence: clamp01(raw[i].influence / top) }]));
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-function Mark({ text, forms }: { text: string; forms: string[] }) {
-  const re = new RegExp(`(${[...forms].sort((a, b) => b.length - a.length).map(escapeRe).join("|")})`, "g");
-  return <>{text.split(re).map((part, i) => (i % 2 ? <mark key={i} className="rounded bg-[#ffd166] px-0.5 text-[#1e1e24]">{part}</mark> : part))}</>;
-}
-
-export function WordMap<B extends string>({ question, materials, baskets, placedOf, onPut, onDetail }: { question: string | null; materials: Material[]; baskets: readonly BasketOpt[]; placedOf: (h: MatchHit) => B | undefined; onPut: (h: MatchHit, b: B) => void; onDetail?: (m: Material, sentence: string) => void }) {
+export function WordMap<B extends string>({ question, materials, baskets, placedOf, onPut, onDetail, refresh = 0 }: { question: string | null; materials: Material[]; baskets: readonly BasketOpt[]; placedOf: (h: MatchHit) => B | undefined; onPut: (h: MatchHit, b: B) => void; onDetail?: (m: Material, sentence: string) => void; refresh?: number }) {
   const ctx = useRoomCtx();
   const request = materials.length ? JSON.stringify({ questions: question ? [question] : [], materialIds: materials.map((m) => m.id), personal: ctx.space.kind === "personal" }) : "";
   const [state, setState] = useState<{ key: string; data?: PhraseMap; error?: string }>({ key: "" });
+  const stateKey = `${refresh}:${request}`; // 텍스트 마이닝 설정을 적용·되돌리면(refresh) 지도만 다시 받는다
   // 눌러 들어간 길: 맨 끝이 지금 고른 낱말. 돌아가기 = 한 칸 앞으로(없으면 전체 지도)
+  // 「붙이기」(지도 창 안 칸) 일 때만 쓴다. 「떼기」(따로 떠 있는 창, 기본)일 때 고른 낱말 = 핀 안 켠 상세 창의 낱말
   const [trail, setTrail] = useState<string[]>([]);
-  const selected = trail[trail.length - 1] ?? null;
-  const go = (id: string) => setTrail((t) => (t[t.length - 1] === id ? t : [...t, id]));
-  const back = useCallback(() => setTrail((t) => t.slice(0, -1)), []);
+  const detail = useDetailState();
+  const docked = detail.docked;
+  const selected = docked ? (trail[trail.length - 1] ?? null) : (detail.wins.find((w) => !w.pinned)?.term ?? null);
+  const back = useCallback(() => (docked ? setTrail((t) => t.slice(0, -1)) : closeUnpinned()), [docked]);
   useEffect(() => {
     if (!selected) return;
     const onKey = (e: KeyboardEvent) => {
@@ -74,15 +71,15 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
     const controller = new AbortController();
     api<PhraseMap>("/api/phrase-map", { method: "POST", json: JSON.parse(request), signal: controller.signal })
       .then((data) => {
-        setState({ key: request, data });
+        setState({ key: stateKey, data });
         track("analyze2.wordmap_view", { nodes: data.nodes.length, links: data.links.length }, { stage: "analyze" });
       })
       .catch((err) => {
-        if (!controller.signal.aborted) setState({ key: request, error: err instanceof ClientApiError && err.status < 500 ? err.message : "낱말 지도를 만들지 못했어요. 분석 서버를 확인해 주세요." });
+        if (!controller.signal.aborted) setState({ key: stateKey, error: err instanceof ClientApiError && err.status < 500 ? err.message : "낱말 지도를 만들지 못했어요. 분석 서버를 확인해 주세요." });
       });
     return () => controller.abort();
-  }, [request, ctx.canEdit]);
-  const data = state.key === request ? state.data : undefined;
+  }, [request, stateKey, ctx.canEdit]);
+  const data = state.key === stateKey ? state.data : undefined;
   // Graph는 data가 바뀔 때만 다시 배치한다 → 같은 결과면 같은 객체
   const docs = materials.length;
   const scores = useMemo(() => wordScores(data?.nodes ?? [], docs), [data, docs]);
@@ -93,12 +90,27 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
     [data, scores],
   );
   const byId = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials]);
+  /** 낱말 하나의 상세 자료(문장·함께 나온 말·점수). 떠 있는 창은 고정할 때 이 값을 통째로 기억한다 */
+  const dataOf = (term: string): DetailData | undefined => {
+    const n = data?.nodes.find((x) => x.id === term);
+    if (!n || !data) return undefined;
+    const sc = scores.get(n.id);
+    return { term: n.id, text: n.text, count: n.count, forms: n.forms, hits: n.hits.map((h) => ({ ...h, title: byId.get(h.materialId)?.title })), pairs: data.links.filter((l) => l.source === n.id || l.target === n.id).slice(0, 6).map((l) => ({ other: l.source === n.id ? l.target : l.source, count: l.count })), influence: sc?.influence ?? 0, distinct: sc?.distinct ?? 0 };
+  };
+  const go = (id: string) => {
+    if (docked) return setTrail((t) => (t[t.length - 1] === id ? t : [...t, id]));
+    const d = dataOf(id);
+    if (d) openDetail(d);
+  };
+  const liveCtx: DetailLive = { baskets, placedOf: placedOf as DetailLive["placedOf"], onPut: onPut as DetailLive["onPut"], onDetail, byId, dataOf, dock: (term) => { setDocked(true); setTrail([term]); } };
+  // 떠 있는 상세 창(작업 공간 최상위)이 쓸 것을 매번 넘기고, 이 화면을 떠나면 거둔다
+  useEffect(() => { setDetailLive(liveCtx); });
+  useEffect(() => () => setDetailLive(null), []);
   if (!materials.length) return <Notice className="m-3">자료가 아직 없어요. 「자료 불러오기」로 뉴스를 찾아 넣어 주세요.</Notice>;
-  if (state.key !== request) return <p className="m-4 flex items-center gap-2 text-sm text-ink-3"><Spinner /> 함께 나온 말을 세는 중… <Elapsed typical="2~5초" /></p>;
+  if (state.key !== stateKey) return <p className="m-4 flex items-center gap-2 text-sm text-ink-3"><Spinner /> 함께 나온 말을 세는 중… <Elapsed typical="2~5초" /></p>;
   if (state.error || !data || !graph) return <Notice tone="bad" className="m-3">{state.error}</Notice>;
   if (!data.nodes.length) return <Notice className="m-3">자료에 두 번 넘게 나온 말이 아직 없어요. 자료를 더 넣어 주세요.</Notice>;
-  const node = data.nodes.find((n) => n.id === selected);
-  const pairs = node ? data.links.filter((l) => l.source === node.id || l.target === node.id).slice(0, 6) : [];
+  const node = docked && selected ? dataOf(selected) : undefined;
   return (
     <div className="@container h-full min-h-0 text-sm" data-testid="wordmap">
       {/* 창이 넓으면 문장 목록은 오른쪽 칸, 좁으면 아래로 */}
@@ -129,63 +141,34 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             }}
           />
         </div>
+        {/* 「붙이기」: 상세를 지도 창 안 칸에. 「떼기」(기본): 따로 떠 있는 창(WordDetailWindows)이라 지도가 창을 다 쓴다 */}
+        {docked ? (
         <aside className={clsx("w-full shrink-0 overflow-auto bg-[#292933] p-3.5 text-white transition-[max-height] duration-200 @[600px]:max-h-none @[600px]:w-[300px]", node ? "max-h-[55%]" : "max-h-[30%]")} aria-label="고른 말이 든 문장">
           {/* 낱말을 고르거나 돌아갈 때 0.2초로 바뀐다 */}
           <AnimatePresence mode="wait" initial={false}>
-          <motion.div key={node?.id ?? ""} initial={{ opacity: 0, x: node ? 10 : -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+          <motion.div key={node?.term ?? ""} initial={{ opacity: 0, x: node ? 10 : -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            {node ? (
+              <button type="button" data-testid="wordmap-back" onClick={() => { back(); track("analyze2.wordmap_back", { via: "button" }, { stage: "analyze" }); }} title="앞 화면으로 돌아가기 (Esc · 지도의 빈 곳을 눌러도 돼요)" className="flex cursor-pointer items-center gap-1 rounded-full bg-[#454552] px-3 py-1 text-[12.5px] font-semibold hover:bg-[#5a5a68]">
+                <ArrowLeft size={13} /> 돌아가기
+              </button>
+            ) : null}
+            <button type="button" data-testid="wordmap-undock" onClick={() => { setDocked(false); setTrail([]); if (node) openDetail(node); track("analyze2.detail_window", { action: "undock" }, { stage: "analyze" }); }} title="상세 보기를 따로 떠 있는 창으로 떼기" className="ml-auto flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[12px] text-gray-200 hover:bg-[#454552]">
+              <SquareArrowOutUpRight size={13} /> 떼기
+            </button>
+          </div>
           {!node ? (
             <p className="text-[12.5px] text-gray-300">구를 눌러 보세요. 그 말이 든 실제 문장을 읽고 분류할 수 있어요.</p>
           ) : (
             <>
-              <button type="button" data-testid="wordmap-back" onClick={() => { back(); track("analyze2.wordmap_back", { via: "button" }, { stage: "analyze" }); }} title="앞 화면으로 돌아가기 (Esc · 지도의 빈 곳을 눌러도 돼요)" className="mb-2 flex cursor-pointer items-center gap-1 rounded-full bg-[#454552] px-3 py-1 text-[12.5px] font-semibold hover:bg-[#5a5a68]">
-                <ArrowLeft size={13} /> 돌아가기
-              </button>
               <p className="text-[15px] font-semibold">「{node.text}」</p>
-              <p className="mt-0.5 text-[12px] text-gray-300">
-                문장 {node.count}개에 나왔어요{node.count > node.hits.length ? ` · 앞 ${node.hits.length}개` : ""}
-              </p>
-              <p className="mt-0.5 text-[12px] text-gray-300">영향력 {Math.round((scores.get(node.id)?.influence ?? 0) * 100)} · 낱말 개성 {Math.round((scores.get(node.id)?.distinct ?? 0) * 100)}</p>
-              {pairs.length ? (
-                <div className="mt-2 flex flex-wrap gap-1">
-                  {pairs.map((l) => {
-                    const other = l.source === node.id ? l.target : l.source;
-                    return (
-                      <button key={other} type="button" onClick={() => go(other)} title="이 말로 옮겨 가기" className="cursor-pointer rounded-full bg-[#454552] px-2 py-0.5 text-[12px] hover:bg-[#5a5a68]">
-                        함께 나온 말: {other} · {l.count}번
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-              <ol className="mt-3 flex flex-col gap-2">
-                {node.hits.map((h) => {
-                  const hit: MatchHit = { ...h, score: 0, sharedWords: node.forms, tfidfScore: 0, embeddingScore: null };
-                  const placed = placedOf(hit);
-                  return (
-                    <li key={`${h.materialId}:${h.sentenceNumber}`} className={clsx("rounded-[12px] border-l-4 bg-[#343440] p-2.5", placed ? "border-[#59a14f]" : "border-[#D97757]")}>
-                      <p className="leading-relaxed">
-                        <Mark text={h.sentence} forms={node.forms} />
-                      </p>
-                      <p className="mt-1 truncate text-[11.5px] text-gray-300" title={byId.get(h.materialId)?.title}>
-                        {byId.get(h.materialId)?.title ?? "자료"}
-                      </p>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <BasketPicker dark small options={baskets as readonly { key: B; label: string }[]} value={placed} onPick={(b) => onPut(hit, b)} />
-                        {onDetail && byId.get(h.materialId) ? (
-                          <button type="button" onClick={() => onDetail(byId.get(h.materialId)!, h.sentence)} title="이 문장이 든 기사 본문 전체를 열고, 그 문장 자리로 가요" className="cursor-pointer rounded-full px-2 py-0.5 text-[11.5px] text-gray-200 underline decoration-dotted underline-offset-2 hover:bg-[#454552]">
-                            본문으로 자세히
-                          </button>
-                        ) : null}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
+              <DetailBody d={node} ctx={liveCtx} onGo={go} />
             </>
           )}
           </motion.div>
           </AnimatePresence>
         </aside>
+        ) : null}
       </div>
     </div>
   );
@@ -294,7 +277,7 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 12, scale: 0.97 }}
           transition={{ duration: 0.2 }}
-          className={clsx("fixed rounded-2xl shadow-2xl", big ? "z-[59]" : "z-[45]")}
+          className={clsx("fixed rounded-2xl shadow-2xl", big ? "z-[58]" : "z-[45]")}
           style={big ? { left: "4vw", top: "7vh", width: "92vw", height: "86vh" } : { right: win.r, bottom: win.b, width: win.w, height: win.h, transformOrigin: "bottom right" }}
         >
           {!big ? (

@@ -1,0 +1,233 @@
+"use client";
+
+import { useEffect, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "motion/react";
+import { Pin, SquareArrowDownLeft, X } from "lucide-react";
+import { track } from "@/lib/client/logger";
+import { clsx } from "../../ui";
+import type { MatchHit } from "../MatchDisplay";
+import type { Material } from "../types";
+import { BasketPicker } from "../stages/BasketPicker";
+
+/*
+ * 낱말 상세 창: 낱말 지도에서 구를 고르면 그 낱말이 든 문장 목록이 따로 떠 있는 창으로 나온다.
+ * 가장 위에 뜨지만 뒤 화면을 막지 않는다(막 없음). 📌 핀을 켜면 다른 단계로 가도·새로고침해도 남고, 끄면 바깥을 누를 때 닫힌다.
+ * 「붙이기」로 낱말 지도 창 안 칸에 다시 넣고, 「떼기」로 밖으로 뺀다. 창은 최대 3개.
+ * 상태는 이 모듈의 저장소 하나에 두고(학생별 localStorage), 작업 공간 최상위의 <WordDetailWindows>가 그린다.
+ */
+
+export type DetailHit = { materialId: string; sentenceNumber: number; sentence: string; title?: string };
+export type DetailData = { term: string; text: string; count: number; forms: string[]; hits: DetailHit[]; pairs: { other: string; count: number }[]; influence: number; distinct: number };
+type Geom = { x: number; y: number; w: number; h: number };
+type Win = DetailData & Geom & { id: number; pinned: boolean };
+type State = { docked: boolean; wins: Win[]; geom: Geom | null };
+/** 낱말 지도가 떠 있는 동안(자료 분석하기)만 있는 것: 분류·본문 열기·최신 낱말 자료 */
+export type DetailLive = {
+  baskets: readonly { key: string; label: string }[];
+  placedOf: (h: MatchHit) => string | undefined;
+  onPut: (h: MatchHit, b: string) => void;
+  onDetail?: (m: Material, sentence: string) => void;
+  byId: Map<string, Material>;
+  dataOf: (term: string) => DetailData | undefined;
+  /** 붙이기: 낱말 지도 창 안 칸에서 이 낱말을 연다 */
+  dock: (term: string) => void;
+};
+
+const MAX = 3;
+const MIN_W = 260, MIN_H = 200;
+const EMPTY: State = { docked: false, wins: [], geom: null };
+let key = "";
+let state: State = EMPTY;
+let live: DetailLive | null = null;
+let liveVersion = 0;
+let nextId = 1;
+const subs = new Set<() => void>();
+const liveSubs = new Set<() => void>();
+const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+const subscribeLive = (f: () => void) => { liveSubs.add(f); return () => { liveSubs.delete(f); }; };
+
+function set(next: State) {
+  state = next;
+  // 핀 켠 창만 새로고침 뒤 되살린다
+  try { if (key) localStorage.setItem(key, JSON.stringify({ docked: next.docked, geom: next.geom, wins: next.wins.filter((w) => w.pinned) })); } catch {}
+  subs.forEach((f) => f());
+}
+function init(viewerId: string) {
+  const k = `wordDetail:${viewerId}`;
+  if (k === key) return;
+  key = k;
+  let saved: Partial<State> = {};
+  try { saved = JSON.parse(localStorage.getItem(k) || "{}") as Partial<State>; } catch {}
+  const wins = (Array.isArray(saved.wins) ? saved.wins : []).filter((w) => w && typeof w.term === "string" && Array.isArray(w.hits)).slice(0, MAX).map((w) => ({ ...w, id: nextId++, pinned: true }));
+  state = { docked: saved.docked === true, wins, geom: saved.geom ?? null };
+  subs.forEach((f) => f());
+}
+export const useDetailState = () => useSyncExternalStore(subscribe, () => state, () => EMPTY);
+export function setDetailLive(next: DetailLive | null) { live = next; liveVersion++; liveSubs.forEach((f) => f()); }
+export const setDocked = (docked: boolean) => set({ ...state, docked, wins: docked ? state.wins.filter((w) => w.pinned) : state.wins });
+export const closeUnpinned = () => { if (state.wins.some((w) => !w.pinned)) set({ ...state, wins: state.wins.filter((w) => w.pinned) }); };
+
+/** 구를 누름: 핀 안 켠 창이 있으면 내용만 바꾸고, 없으면 새 창(3개가 넘으면 가장 오래된 것을 닫는다). 핀 켠 창은 그대로 둔다 */
+export function openDetail(d: DetailData) {
+  if (state.wins.some((w) => w.pinned && w.term === d.term)) return closeUnpinned(); // 이미 고정해 둔 낱말
+  const at = state.wins.findIndex((w) => !w.pinned);
+  if (at >= 0) return set({ ...state, wins: state.wins.map((w, i) => (i === at ? { ...w, ...d } : w)) });
+  const W = window.innerWidth, H = window.innerHeight, n = state.wins.length;
+  // 처음 자리: 낱말 지도 창을 가리지 않게 그 왼쪽(자리가 없으면 오른쪽 위). 한 번 옮기면 그 자리를 기억한다
+  const map = document.querySelector("[data-testid=wordmap-window]")?.getBoundingClientRect();
+  const g = state.geom ?? { w: 340, h: 420, x: map && map.left - 352 >= 8 ? map.left - 352 : W - 340 - 24, y: map && map.left - 352 >= 8 ? Math.max(96, H - 420 - 48) : 96 };
+  const wins = [...state.wins.slice(n >= MAX ? 1 : 0), { ...d, ...g, x: g.x - 28 * n, y: g.y + 28 * n, id: nextId++, pinned: false }];
+  set({ ...state, wins });
+}
+
+/** 화면 밖으로 나가지 않게 */
+function fit(g: Geom): Geom {
+  const W = window.innerWidth, H = window.innerHeight;
+  const w = Math.min(Math.max(g.w, MIN_W), W - 16), h = Math.min(Math.max(g.h, MIN_H), H - 16);
+  return { w, h, x: Math.min(Math.max(g.x, 0), W - w), y: Math.min(Math.max(g.y, 0), H - h) };
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export function Mark({ text, forms }: { text: string; forms: string[] }) {
+  const re = new RegExp(`(${[...forms].sort((a, b) => b.length - a.length).map(escapeRe).join("|")})`, "g");
+  return <>{text.split(re).map((part, i) => (i % 2 ? <mark key={i} className="rounded bg-[#ffd166] px-0.5 text-[#1e1e24]">{part}</mark> : part))}</>;
+}
+
+/** 낱말 하나의 상세: 횟수·영향력·함께 나온 말·문장 목록(분류·본문으로 자세히). 낱말 지도 안 칸과 떠 있는 창이 같이 쓴다 */
+export function DetailBody({ d, ctx, onGo }: { d: DetailData; ctx: DetailLive | null; onGo?: (term: string) => void }) {
+  return (
+    <>
+      <p className="mt-0.5 text-[12px] text-gray-300">
+        문장 {d.count}개에 나왔어요{d.count > d.hits.length ? ` · 앞 ${d.hits.length}개` : ""}
+      </p>
+      <p className="mt-0.5 text-[12px] text-gray-300">영향력 {Math.round(d.influence * 100)} · 낱말 개성 {Math.round(d.distinct * 100)}</p>
+      {onGo && d.pairs.length ? (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {d.pairs.map((l) => (
+            <button key={l.other} type="button" onClick={() => onGo(l.other)} title="이 말로 옮겨 가기" className="cursor-pointer rounded-full bg-[#454552] px-2 py-0.5 text-[12px] hover:bg-[#5a5a68]">
+              함께 나온 말: {l.other} · {l.count}번
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {!ctx ? <p className="mt-2 rounded-lg bg-[#343440] px-2.5 py-1.5 text-[12px] text-gray-300">읽기만 돼요. 분류는 「3 자료 분석하기」에서 할 수 있어요.</p> : null}
+      <ol className="mt-3 flex flex-col gap-2">
+        {d.hits.map((h) => {
+          const hit: MatchHit = { ...h, score: 0, sharedWords: d.forms, tfidfScore: 0, embeddingScore: null };
+          const placed = ctx?.placedOf(hit);
+          const material = ctx?.byId.get(h.materialId);
+          const title = material?.title ?? h.title ?? "자료";
+          return (
+            <li key={`${h.materialId}:${h.sentenceNumber}`} className={clsx("rounded-[12px] border-l-4 bg-[#343440] p-2.5", placed ? "border-[#59a14f]" : "border-[#D97757]")}>
+              <p className="leading-relaxed">
+                <Mark text={h.sentence} forms={d.forms} />
+              </p>
+              <p className="mt-1 truncate text-[11.5px] text-gray-300" title={title}>{title}</p>
+              {ctx ? (
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <BasketPicker dark small options={ctx.baskets} value={placed} onPick={(b) => ctx.onPut(hit, b)} />
+                  {ctx.onDetail && material ? (
+                    <button type="button" onClick={() => ctx.onDetail!(material, h.sentence)} title="이 문장이 든 기사 본문 전체를 열고, 그 문장 자리로 가요" className="cursor-pointer rounded-full px-2 py-0.5 text-[11.5px] text-gray-200 underline decoration-dotted underline-offset-2 hover:bg-[#454552]">
+                      본문으로 자세히
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
+}
+
+const iconBtn = "pressable flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-200 hover:bg-[#454552] hover:text-white";
+
+function DetailWindow({ win, ctx }: { win: Win; ctx: DetailLive | null }) {
+  const [dragging, setDragging] = useState<Geom | null>(null); // 끄는 동안만
+  const g = fit(dragging ?? win);
+  const d = ctx?.dataOf(win.term) ?? win; // 분석 화면에서는 최신 자료, 다른 단계에서는 고정할 때의 자료
+  const patch = (p: Partial<Win>, geom = false) => set({ ...state, geom: geom ? { x: g.x, y: g.y, w: g.w, h: g.h, ...p } as Geom : state.geom, wins: state.wins.map((w) => (w.id === win.id ? { ...w, ...p } : w)) });
+  /** move = 머리를 끌어 옮기기, 나머지 = 오른쪽·아래 가장자리로 크기 조절 */
+  const drag = (kind: "move" | "right" | "bottom" | "corner") => (e: RPointerEvent) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    e.preventDefault();
+    const sx = e.clientX, sy = e.clientY, s = g;
+    let last = s;
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      last = fit(kind === "move" ? { ...s, x: s.x + dx, y: s.y + dy } : { ...s, w: kind === "bottom" ? s.w : s.w + dx, h: kind === "right" ? s.h : s.h + dy });
+      setDragging(last);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      patch(last, true);
+      setDragging(null);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+  return (
+    <motion.section
+      role="dialog"
+      aria-label={`낱말 상세: ${d.text}`}
+      data-word-detail={win.term}
+      data-pinned={win.pinned}
+      initial={{ opacity: 0, scale: 0.96 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.96 }}
+      transition={{ duration: 0.2 }}
+      className="fixed z-[59] rounded-2xl shadow-2xl"
+      style={{ left: g.x, top: g.y, width: g.w, height: g.h }}
+    >
+      <div aria-hidden onPointerDown={drag("right")} className="absolute inset-y-4 -right-1.5 z-20 w-3 cursor-ew-resize" />
+      <div aria-hidden onPointerDown={drag("bottom")} className="absolute inset-x-4 -bottom-1.5 z-20 h-3 cursor-ns-resize" />
+      <div aria-hidden onPointerDown={drag("corner")} className="absolute -bottom-1.5 -right-1.5 z-30 h-5 w-5 cursor-nwse-resize" />
+      <div className={clsx("flex h-full flex-col overflow-hidden rounded-2xl border bg-[#292933] text-sm text-white", win.pinned ? "border-[#D97757]" : "border-[#5a5a68]")}>
+        <header onPointerDown={drag("move")} className="flex shrink-0 cursor-move select-none items-center gap-1 bg-[#343440] py-1.5 pl-3.5 pr-1.5">
+          <p className="min-w-0 flex-1 truncate text-[14px] font-semibold" title={d.text}>「{d.text}」</p>
+          {ctx ? (
+            <button type="button" className={clsx(iconBtn, "w-auto gap-1 px-2 text-[12px]")} title="낱말 지도 창 안에 붙이기" onClick={() => { ctx.dock(win.term); track("analyze2.detail_window", { action: "dock" }, { stage: "analyze" }); }}>
+              <SquareArrowDownLeft size={14} /> 붙이기
+            </button>
+          ) : null}
+          <button type="button" aria-pressed={win.pinned} title={win.pinned ? "화면에 고정됨 (누르면 풀려요)" : "화면에 고정"} aria-label="화면에 고정" className={clsx(iconBtn, win.pinned && "bg-[#D97757] text-white hover:bg-[#C8643F]")} onClick={() => { patch({ pinned: !win.pinned }); track("analyze2.detail_window", { action: win.pinned ? "unpin" : "pin" }, { stage: "analyze" }); }}>
+            <Pin size={14} className={clsx("transition-transform duration-200", !win.pinned && "rotate-45")} fill={win.pinned ? "currentColor" : "none"} />
+          </button>
+          <button type="button" className={iconBtn} title="닫기" aria-label="닫기" onClick={() => set({ ...state, wins: state.wins.filter((w) => w.id !== win.id) })}><X size={15} /></button>
+        </header>
+        <div className="min-h-0 flex-1 overflow-auto p-3.5">
+          <DetailBody d={d} ctx={ctx} onGo={ctx ? (term) => { const next = ctx.dataOf(term); if (next) openDetail(next); } : undefined} />
+        </div>
+      </div>
+    </motion.section>
+  );
+}
+
+/** 작업 공간 최상위에 한 번 둔다(단계가 바뀌어도 남는다) */
+export function WordDetailWindows({ viewerId }: { viewerId: string }) {
+  const s = useDetailState();
+  useSyncExternalStore(subscribeLive, () => liveVersion, () => 0);
+  const [, resized] = useState(0);
+  useEffect(() => {
+    init(viewerId);
+    const onResize = () => resized((n) => n + 1);
+    // 핀 안 켠 창: 창 바깥을 누르면 닫는다(그 클릭은 막지 않아 뒤 화면에도 그대로 간다).
+    // 자료 창(Modal)이 열려 있을 때와, 낱말 지도의 다른 구를 누를 때(내용만 바뀜)는 빼고.
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (document.documentElement.dataset.modal === "open" || t?.closest?.("[data-word-detail], [data-testid=wordmap] svg g[role=button]")) return;
+      closeUnpinned();
+    };
+    window.addEventListener("resize", onResize);
+    document.addEventListener("pointerdown", onDown, true);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      document.removeEventListener("pointerdown", onDown, true);
+    };
+  }, [viewerId]);
+  if (typeof document === "undefined" || !key) return null;
+  return createPortal(<AnimatePresence initial={false}>{s.wins.map((w) => <DetailWindow key={w.id} win={w} ctx={live} />)}</AnimatePresence>, document.body);
+}

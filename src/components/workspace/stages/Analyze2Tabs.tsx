@@ -9,7 +9,7 @@ import { Analyze2Stage } from "./Analyze2Stage";
 /**
  * 자료 분석하기 2.0의 서브메뉴: 자료 찾기 | 텍스트 마이닝 설정.
  * 설정 탭에 가도 자료 찾기 화면은 없애지 않고 숨겨 둔다(고른 질문·펼친 목록 유지).
- * 설정을 실제로 적용·되돌렸을 때만 자료 찾기를 새로 띄워 낱말 지도를 새 설정으로 다시 받는다.
+ * 설정을 실제로 적용·되돌리면 낱말 지도만 새 설정으로 다시 받는다(자료 찾기 화면은 그대로).
  */
 const TABS = [
   { key: "find", label: "자료 찾기" },
@@ -39,7 +39,7 @@ export function Analyze2Tabs() {
         ))}
       </div>
       <div hidden={tab !== "find"}>
-        <Analyze2Stage key={applied} />
+        <Analyze2Stage refresh={applied} />
       </div>
       {tab === "settings" ? (
         <>
