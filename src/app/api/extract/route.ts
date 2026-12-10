@@ -25,7 +25,9 @@ export const POST = handle(async (req: Request) => {
     pages = pdfPages(bytes);
   }
 
-  const result = (await analysisExtract(file)) as { text?: string; chars?: number; title?: string | null; warning?: string | null };
+  // PDF 는 분석 서버가 쪽수와 뺀 참고문헌 글자 수를 같이 돌려준다(옛 서버면 없음 → 위에서 어림한 쪽수)
+  const result = (await analysisExtract(file)) as { text?: string; chars?: number; title?: string | null; warning?: string | null; pages?: number; refsChars?: number };
+  pages = result.pages || pages;
   const chars = (result.text ?? "").replace(/\s/g, "").length;
   const scanned = ext === ".pdf" && looksScanned(chars, pages);
   await logEvent({

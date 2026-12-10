@@ -23,26 +23,29 @@ export const plainAbstract = (s: string | null | undefined) =>
 
 export type PaperInfo = { doi: string; title: string; authors: string; journal: string; year: string; abstract: string; url: string };
 
+// doi.org 공통 조회(CSL JSON)는 제목·학술지가 배열이 아니라 글자 하나다
 type CrossrefWork = {
-  title?: string[];
+  title?: string[] | string;
   author?: { given?: string; family?: string; name?: string }[];
-  "container-title"?: string[];
+  "container-title"?: string[] | string;
   issued?: { "date-parts"?: number[][] };
   abstract?: string;
   URL?: string;
 };
 
-/** Crossref /works/{doi} 의 message → 화면에 채울 값 */
+const one = (v: string[] | string | undefined) => (Array.isArray(v) ? v[0] : v);
+
+/** Crossref /works/{doi} 의 message(또는 doi.org 의 CSL JSON) → 화면에 채울 값 */
 export function fromCrossref(doi: string, m: CrossrefWork): PaperInfo {
   return {
     doi,
-    title: plainAbstract(m.title?.[0]),
+    title: plainAbstract(one(m.title)),
     // 한국어 이름은 성+이름을 붙이고, 그 밖은 "이름 성"
     authors: (m.author ?? [])
       .map((a) => a.name ?? (/[가-힣]/.test(`${a.family}${a.given}`) ? `${a.family ?? ""}${a.given ?? ""}` : [a.given, a.family].filter(Boolean).join(" ")))
       .filter(Boolean)
       .join(", "),
-    journal: plainAbstract(m["container-title"]?.[0]),
+    journal: plainAbstract(one(m["container-title"])),
     year: String(m.issued?.["date-parts"]?.[0]?.[0] ?? "").replace(/^undefined$/, ""),
     abstract: plainAbstract(m.abstract),
     url: m.URL ?? `https://doi.org/${doi}`,

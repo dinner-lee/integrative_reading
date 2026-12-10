@@ -66,7 +66,7 @@ export function PaperForm({ material, existing = [], onSaved, onCancel }: { mate
       setJournal((v) => v || p.journal);
       setYear((v) => v || p.year);
       if (!pdf) setContent((v) => v || p.abstract);
-      setLookupMsg({ tone: "ok", text: `DOI ${p.doi} 로 제목·저자·학술지·연도를 채웠어요.${p.abstract ? " 초록도 가져왔어요." : " 초록은 등록돼 있지 않아요 — 논문 화면에서 복사해 붙여 넣어 주세요."}` });
+      setLookupMsg({ tone: "ok", text: `DOI ${p.doi} 로 제목·저자·학술지·연도를 채웠어요.${p.abstract ? " 초록도 가져왔어요." : " 초록은 등록돼 있지 않아요 — 논문 화면에서 복사해 붙여 넣어 주세요."}${/[가-힣]/.test(p.title) ? "" : " 영어로 등록된 정보라서 제목·저자가 영어예요 — 우리말로 고쳐 적어도 돼요."}` });
     } catch (e) {
       setLookupMsg({ tone: "warn", text: (e as Error).message });
     } finally {
@@ -106,7 +106,7 @@ export function PaperForm({ material, existing = [], onSaved, onCancel }: { mate
       const form = new FormData();
       form.append("file", file);
       form.append("only", "pdf");
-      const r = await api<{ text: string; chars: number; pages: number | null; scanned: boolean; title?: string | null }>("/api/extract", { method: "POST", body: form });
+      const r = await api<{ text: string; chars: number; pages: number | null; scanned: boolean; title?: string | null; refsChars?: number }>("/api/extract", { method: "POST", body: form });
       const pagesText = r.pages ? `${r.pages}쪽` : "쪽수 모름";
       if (r.scanned) {
         setPdfMsg({ tone: "warn", text: `글자를 못 읽었어요 — 초록만 사용해요. (${file.name}, ${pagesText}, 읽힌 글자 ${norm(r.text).length}자. 스캔한 그림 PDF로 보여요.)` });
@@ -121,7 +121,7 @@ export function PaperForm({ material, existing = [], onSaved, onCancel }: { mate
       setContent(body);
       setPdf({ fileName: file.name, pages: r.pages, chars: body.length });
       setTitle((v) => v || r.title || file.name.replace(/\.pdf$/i, ""));
-      setPdfMsg({ tone: "ok", text: `원문 ${pagesText} · ${body.length.toLocaleString()}자를 본문으로 넣었어요. PDF 파일은 보관하지 않아요(글자만).${text.length > 200_000 ? " 20만 자까지만 넣었어요." : ""}` });
+      setPdfMsg({ tone: "ok", text: `원문 ${pagesText} · ${body.length.toLocaleString()}자를 본문으로 넣었어요. PDF 파일은 보관하지 않아요(글자만).${r.refsChars ? ` 참고문헌 ${r.refsChars.toLocaleString()}자는 분석에 쓰이지 않아 뺐어요.` : ""}${text.length > 200_000 ? " 20만 자까지만 넣었어요." : ""}` });
     } catch (e) {
       setPdfMsg({ tone: "bad", text: (e as Error).message });
     } finally {

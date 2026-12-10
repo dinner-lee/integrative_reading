@@ -9,6 +9,9 @@ assert.equal(plainAbstract("<jats:title>Abstract</jats:title><jats:p>가 &amp; �
 const p = fromCrossref("10.1/x", { title: ["제목"], author: [{ family: "김", given: "하늘" }, { family: "Lee", given: "B." }], "container-title": ["학술지"], issued: { "date-parts": [[2024, 3]] } });
 assert.deepEqual([p.title, p.authors, p.journal, p.year, p.abstract], ["제목", "김하늘, B. Lee", "학술지", "2024", ""]);
 assert.equal(fromCrossref("10.1/x", {}).year, "");
+// doi.org CSL JSON(국내 KISTI DOI): 제목·학술지가 글자 하나
+const k = fromCrossref("10.2/y", { title: "ChatGPT and Research Ethics", author: [{ family: "Son Wha-Chul", given: "" }], "container-title": "Knowledge Management Research", issued: { "date-parts": [[2023, 9]] } });
+assert.deepEqual([k.title, k.authors, k.journal, k.year], ["ChatGPT and Research Ethics", "Son Wha-Chul", "Knowledge Management Research", "2023"]);
 const enc = (s: string) => new TextEncoder().encode(s);
 assert.equal(pdfPages(enc("%PDF-1.4 <</Type /Pages /Count 2>> <</Type /Page>> <</Type/Page >>")), 2);
 assert.equal(pdfPages(enc("%PDF-1.7 <</Type /Pages /Kids [] /Count 7>>")), 7);
