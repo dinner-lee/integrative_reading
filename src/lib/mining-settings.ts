@@ -17,9 +17,11 @@ export const MiningSettings = z.object({
   merge: z.boolean().default(true), // 같은 뜻·같은 핵심 낱말 묶음 접기 (앞서 저장한 설정에는 없으므로 기본 켬)
   noise: z.boolean().default(true), // 기사 틀 말·뜻 넓은 서술어 빼기
   top: z.number().int().min(10).max(60).default(30), // 지도에 올릴 낱말 수
+  phraseShare: z.number().min(0).max(1).default(0.5), // 지도 자리 중 구(2묶음 이상)가 먼저 차지하는 몫
+  phraseBoost: z.number().min(1).max(2).default(1.3), // 구의 횟수 가산(2묶음 기준)
 });
 export type MiningSettings = z.infer<typeof MiningSettings>;
-export const DEFAULT_MINING: MiningSettings = { method: "tfidf", ratio: 1 / 30, min: 2, a: 0.6, b: 0.4, exclude: [], merge: true, noise: true, top: 30 };
+export const DEFAULT_MINING: MiningSettings = { method: "tfidf", ratio: 1 / 30, min: 2, a: 0.6, b: 0.4, exclude: [], merge: true, noise: true, top: 30, phraseShare: 0.5, phraseBoost: 1.3 };
 export const MINING_KEY = "mining2";
 
 type Saved = { settings: MiningSettings; prev: MiningSettings | null };

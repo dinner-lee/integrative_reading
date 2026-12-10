@@ -175,6 +175,8 @@ class MiningSettingsIn(BaseModel):
     merge: bool = True  # 같은 뜻·같은 핵심 낱말 묶음 접기
     noise: bool = True  # 기사 틀 말·뜻 넓은 서술어 빼기
     top: int = Field(default=30, ge=10, le=60)  # 지도에 올릴 낱말 수
+    phraseShare: float = Field(default=0.5, ge=0, le=1)  # 지도 자리 중 구(2묶음 이상)가 먼저 차지하는 몫
+    phraseBoost: float = Field(default=1.3, ge=1, le=2)  # 구의 횟수 가산(2묶음 기준)
 
 
 class PhraseMapIn(BaseModel):

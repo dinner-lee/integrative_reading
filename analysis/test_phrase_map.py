@@ -27,7 +27,7 @@ def test_units_spacing_josa_and_subtraction():
     assert out["threshold"] == 5  # 150편 × 1/30
     assert nodes["생성 모델"]["count"] == 10 and set(nodes["생성 모델"]["forms"]) == {"생성 모델", "생성모델"}
     assert nodes["생성"]["count"] == 5 and nodes["생성"]["total"] == 12  # 12문장 중 「생성 모델」 속 7문장은 뺀다
-    assert nodes["생성 모델을 개선"]["count"] == 4
+    assert {"text": "생성 모델을 개선", "count": 4} in nodes["생성 모델"]["variants"]  # 더 긴 구는 「생성 모델」 아래로 접힌다
     assert "회장" not in nodes and {"text": "회장", "count": 4} in out["dropped"]  # 4회 < 기준 5 → 탈락
     assert "회장" in {n["id"] for n in phrase_map([], [Doc(id="0", title="", text=text)])["nodes"]}  # 글 1편이면 기준 2
     assert "생성 모델" not in {n["id"] for n in phrase_map([], [Doc(id="0", title="", text=text)], settings={"exclude": ["생성모델"]})["nodes"]}
@@ -59,20 +59,41 @@ def test_merge_overlapping_and_noise():
     assert {"인공지능 AI", "AI 교육", "AI 기술", "AI 시대", "본문", "맞다"} <= set(off) and off["AI 교육"]["count"] == 3
     assert "인공지능 AI" not in on and "본문" not in on and "맞다" not in on
     assert on["AI 교육"]["count"] == 4 and {"text": "인공지능 교육", "count": 1} in on["AI 교육"]["variants"]  # 「인공지능 교육」도 같은 말
-    assert len([k for k in on if k.startswith("AI ")]) == 2 and "AI 시대" in {v["text"] for v in on["AI"]["variants"]}
+    assert {"AI 교육", "AI 기술", "AI 시대"} <= set(on)  # 뜻이 달라지는 구는 셋까지 지도에 오른다
     assert on["AI"]["count"] == 5 and "인공지능" in on["AI"]["forms"]  # 3(인공지능 AI) + 2(AI 혼자)
     assert [x["text"] for x in phrase_map([], docs)["noise"]] == ["맞다", "본문"] or {x["text"] for x in phrase_map([], docs)["noise"]} == {"맞다", "본문"}
 
 
 def test_table_statuses_and_top():
     """설정 화면 표: 후보마다 상태가 붙고, 지도에 올릴 개수(top)를 줄이면 넘친 말은 「순위 밖」이 된다."""
-    text = " ".join(["생성 모델을 개선했다."] * 4 + ["생성이 늦다."] * 6 + ["회장이 왔다."] * 3 + ["본문 내용이다."] * 2 + ["AI 교육이다.", "AI 교육 계획이다.", "AI 기술이다.", "AI 기술 발전이다.", "AI 시대다.", "AI 시대 준비다."])
+    text = " ".join(["생성 모델을 개선했다."] * 4 + ["생성이 늦다."] * 6 + ["회장이 왔다."] * 3 + ["본문 내용이다."] * 2 + ["AI 교육이다.", "AI 교육 계획이다.", "AI 기술이다.", "AI 기술 발전이다.", "AI 시대다.", "AI 시대 준비다.", "AI 평가다.", "AI 평가 기준이다."])
     docs = [Doc(id=str(i), title="", text=text if i == 0 else "빈 글이다.") for i in range(100)]
     out = phrase_map([], docs, settings={"exclude": ["생성"], "top": 10})
     st = {r["text"]: r for r in out["table"]}
     assert out["threshold"] == 4 and st["회장"]["status"] == "below" and st["생성"]["status"] == "excluded" and st["본문"]["status"] == "noise"
-    assert st["AI 시대"]["status"] == "folded" and st["AI 시대"]["into"] in ("AI", "AI 교육", "AI 기술")
+    assert st["AI 평가"]["status"] == "folded" and st["AI 평가"]["into"] in ("AI 교육", "AI 기술", "AI 시대")  # 같은 핵심 낱말의 넷째 구는 접힌다
     on_map = [r["text"] for r in out["table"] if r["status"] == "map"]
     assert on_map == [n["id"] for n in out["nodes"]] and len(on_map) <= 10
     wide = phrase_map([], docs, settings={"exclude": ["생성"], "top": 60})
     assert len(wide["nodes"]) >= len(out["nodes"]) and not [r for r in wide["table"] if r["status"] == "rank"]
+
+
+def test_phrases_first():
+    """구가 먼저: 「생성 모델」 10회·「생성」 단독 17회면 둘 다, 「생성」이 구 밖에서 기준 미만이면 구만 오르고 낱말은 구 아래로 접힌다."""
+    both = " ".join(["생성 모델을 개선했다."] * 4 + ["생성모델은 빠르다."] * 6 + ["생성이 늦다."] * 17)
+    out = phrase_map([], [Doc(id=str(i), title="", text=both if i == 0 else "빈 글이다.") for i in range(150)])  # 기준 5
+    nodes = {n["id"]: n for n in out["nodes"]}
+    assert nodes["생성 모델"]["count"] == 10 and nodes["생성"]["count"] == 17
+    only = " ".join(["생성 모델을 개선했다."] * 4 + ["생성모델은 빠르다."] * 6 + ["생성이 늦다."] * 3)
+    out = phrase_map([], [Doc(id=str(i), title="", text=only if i == 0 else "빈 글이다.") for i in range(150)])
+    nodes = {n["id"]: n for n in out["nodes"]}
+    st = {r["text"]: r for r in out["table"]}
+    assert "생성 모델" in nodes and "생성" not in nodes and st["생성"]["status"] == "folded" and st["생성"]["into"] == "생성 모델"
+    assert {"text": "생성", "count": 7} in nodes["생성 모델"]["variants"]
+    # 구 우선 몫: 0이면 영향력 순 그대로, 1이면 자격 있는 구가 먼저 자리를 채운다. 길이 가산을 올리면 구의 영향력이 오른다.
+    text = " ".join([f"낱말{i}이 있다." * 1 for i in range(1)] + ["가나 다라다."] * 2 + ["마바 사아다."] * 2 + [f"{w}가 크다." for w in "하늘 바다 구름 나무 바람 햇살 강물 들판 언덕 숲길 모래 파도".split() for _ in range(9)])
+    docs = [Doc(id="a", title="", text=text)]
+    phr = lambda s: [n["id"] for n in phrase_map([], docs, settings={"top": 10, **s})["nodes"] if " " in n["id"]]
+    assert phr({"phraseShare": 0}) == [] and set(phr({"phraseShare": 1})) == {"가나 다라", "마바 사아"}
+    inf = lambda b: {r["text"]: r["influence"] for r in phrase_map([], docs, settings={"phraseBoost": b})["table"]}["가나 다라"]
+    assert inf(2.0) > inf(1.0)

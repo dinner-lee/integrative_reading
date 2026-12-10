@@ -16,11 +16,11 @@ import { Canvas, LAYOUT_GAP as G, ToolPalette, WindowFrame, extentOf, useLayout,
  * 창: 낱말 표(한 줄 = 낱말 하나, 열 머리로 정렬, 열 머리에서 바로 기준·계수 조정) · 낱말 지도 미리보기(점 그림) · 뺀 낱말.
  * 값을 바꾸면 곧바로 표가 다시 정렬되고 흐려진다(저장 전 미리보기). 「적용」을 눌러야 모둠에 저장된다.
  */
-type Settings = { method: "tfidf"; ratio: number; min: number; a: number; b: number; exclude: string[]; merge: boolean; noise: boolean; top: number };
+type Settings = { method: "tfidf"; ratio: number; min: number; a: number; b: number; exclude: string[]; merge: boolean; noise: boolean; top: number; phraseShare: number; phraseBoost: number };
 type Saved = { settings: Settings; prev: Settings | null; defaults: Settings };
 type Status = "map" | "rank" | "below" | "excluded" | "folded" | "noise";
 type Row = { text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number; status: Status; rank: number | null; into: string | null };
-type Side = { nodes: { text: string }[]; table: Row[]; top: number; threshold: number; docs: number; method: string; backgroundDocs: number };
+type Side = { nodes: { text: string }[]; table: Row[]; top: number; phraseStages?: { all: number; twoPlus: number; kept: number; afterNoise: number; afterFold: number; onMap: number }; threshold: number; docs: number; method: string; backgroundDocs: number };
 type Preview = { before: Side; after: Side };
 type Tool = "table" | "map" | "excluded";
 type Col = "rank" | "text" | "count" | "distinctiveness" | "influence" | "status";
@@ -131,6 +131,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [picked, setPicked] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
+  const [onlyPhrases, setOnlyPhrases] = useState(false);
   const [wide, setWide] = useState(true); // 작업대 크게: 페이지 칸을 벗어나 화면 폭(최대 1280)까지
   const L = useLayout<Tool, "default">({ storageKey: `miningWin3:${ctx.viewer.id}`, initialPreset: "default", presetFor, homeOf });
 
@@ -160,13 +161,14 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
     const texts = new Set(all.map((r) => r.text));
     const kids = new Map<string, typeof all>();
     for (const r of all) if (r.status === "folded" && r.into && texts.has(r.into)) kids.set(r.into, [...(kids.get(r.into) ?? []), r]);
-    const tops = all.filter((r) => !(r.status === "folded" && r.into && texts.has(r.into)));
+    const isPhrase = (r: Row) => r.kind !== "predicate" && r.text.includes(" ");
+    const tops = all.filter((r) => !(r.status === "folded" && r.into && texts.has(r.into)) && (!onlyPhrases || isPhrase(r)));
     const dir = sort.asc ? 1 : -1;
     const val = (r: (typeof all)[number]) => (sort.col === "rank" ? (r.rank ?? 9999) : sort.col === "status" ? STATUS[r.status].order : r[sort.col]);
     if (sort.col !== "rank" || !sort.asc) tops.sort((x, y) => { const a = val(x), b = val(y); return (typeof a === "string" ? a.localeCompare(b as string, "ko") : (a as number) - (b as number)) * dir; });
     const tally = Object.fromEntries((Object.keys(STATUS) as Status[]).map((k) => [k, all.filter((r) => r.status === k).length])) as Record<Status, number>;
     return { tops, kids, tally, most: Math.max(1, ...all.map((r) => r.count)), onMap: all.filter((r) => r.status === "map") };
-  }, [preview, sort, need]);
+  }, [preview, sort, need, onlyPhrases]);
 
   const set = (patch: Partial<Settings>) => setDraft({ ...draft, ...patch });
   const applied = { ...saved.defaults, ...saved.settings };
@@ -216,7 +218,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
               </button>
             ) : null}
             <span className={clsx("break-keep font-medium", dim && "opacity-45", r.status === "excluded" && "line-through")}>{r.text}</span>
-            {r.kind === "predicate" ? <span className="shrink-0 text-[10.5px] text-ink-3">서술어</span> : null}
+            {r.kind === "predicate" ? <span className="shrink-0 text-[10.5px] text-ink-3">서술어</span> : r.text.includes(" ") ? <span className="shrink-0 rounded bg-accent/12 px-1 text-[10.5px] font-semibold text-accent" title="두 묶음 넘는 말(구)">구</span> : null}
             {r.mark ? <span className={clsx("shrink-0 rounded-full px-1.5 text-[10.5px] font-semibold", r.mark === "new" ? "bg-ok/20 text-ok" : "bg-bad/15 text-bad")}>{r.mark === "new" ? "＋새로" : "－빠짐"}</span> : null}
           </span>
         </td>
@@ -239,7 +241,9 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const content: Record<Tool, React.ReactNode> = {
     table: (
       <div className={clsx("transition-opacity duration-200", loading && "opacity-60")} data-testid="ms-table">
-        <p className="border-b border-line bg-paper-2 px-3 py-1.5 text-[12px] text-ink-2"><b className="text-warn">기준 횟수</b> — 이보다 적게 나온 낱말은 지도에서 뺍니다. 열 머리를 누르면 정렬, 줄의 「빼기」로 낱말을 뺄 수 있어요.</p>
+        <p className="border-b border-line bg-paper-2 px-3 py-1.5 text-[12px] text-ink-2"><b className="text-warn">기준 횟수</b> — 이보다 적게 나온 낱말은 지도에서 뺍니다. 열 머리를 누르면 정렬, 줄의 「빼기」로 낱말을 뺄 수 있어요.
+          <label className="ml-2 inline-flex cursor-pointer items-center gap-1 whitespace-nowrap font-semibold text-ink"><input type="checkbox" checked={onlyPhrases} onChange={(e) => setOnlyPhrases(e.target.checked)} className="h-3.5 w-3.5 cursor-pointer accent-[var(--accent)]" aria-label="구만 보기" />구만 보기</label>
+          {preview?.after.phraseStages ? <span className="mt-0.5 block text-ink-3" data-testid="ms-stages">구(두 묶음 넘는 말) 후보 {preview.after.phraseStages.all}개 → 문장 2개 이상 {preview.after.phraseStages.twoPlus} → 더 긴 구에 묻힌 것·잡음 빼고 {preview.after.phraseStages.afterNoise} → 겹치는 말 접고 {preview.after.phraseStages.afterFold} → 지도에 {preview.after.phraseStages.onMap}개. 구는 문장 2개 이상, 한 낱말은 구 밖에서 {need}회 이상 나와야 지도에 올라요.</span> : null}</p>
         <table className="w-full min-w-[756px] table-fixed border-separate border-spacing-0 text-[13px]">
           {/* 빼기·상태는 낱말 바로 옆(좁은 폭에서 가로로 밀지 않아도 뺄 수 있게), 숫자 열 3개는 같은 폭 */}
           <colgroup><col style={{ width: 40 }} /><col /><col style={{ width: 66 }} /><col style={{ width: 88 }} /><col style={{ width: 150 }} /><col style={{ width: 150 }} /><col style={{ width: 150 }} /></colgroup>
@@ -260,11 +264,11 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
               <th className="px-2 py-2"><span className="flex justify-end">{head("distinctiveness", "낱말 개성", "이 자료에만 유난히 많은 정도(0~1)")}</span></th>
               <th className="px-2 py-2">
                 <span className="flex justify-end">{head("influence", "영향력", "a×횟수 + b×낱말 개성")}</span>
-                {(["a", "b"] as const).map((k) => (
-                  <label key={k} className="mt-1 flex items-center gap-1 text-[11px] font-normal">
-                    <span className="w-[38px] shrink-0">{k === "a" ? "횟수 a" : "개성 b"}</span>
-                    <input type="range" min={0} max={1} step={0.05} value={draft[k]} disabled={!editable} onChange={(e) => set({ [k]: Number(e.target.value) })} className="min-w-0 flex-1 cursor-pointer accent-[var(--accent)] disabled:cursor-not-allowed" aria-label={k === "a" ? "횟수 계수 a" : "낱말 개성 계수 b"} />
-                    <span className="w-7 shrink-0 text-right tabular-nums">{draft[k].toFixed(2)}</span>
+                {(["a", "b", "phraseBoost"] as const).map((k) => (
+                  <label key={k} className="mt-1 flex items-center gap-1 text-[11px] font-normal" title={k === "phraseBoost" ? "구는 횟수가 적게 마련이라 횟수에 곱해 주는 값(두 묶음 기준, 세 묶음은 더 크게)" : undefined}>
+                    <span className="w-[38px] shrink-0">{k === "a" ? "횟수 a" : k === "b" ? "개성 b" : "구 가산"}</span>
+                    <input type="range" min={k === "phraseBoost" ? 1 : 0} max={k === "phraseBoost" ? 2 : 1} step={0.05} value={draft[k]} disabled={!editable} onChange={(e) => set({ [k]: Number(e.target.value) })} className="min-w-0 flex-1 cursor-pointer accent-[var(--accent)] disabled:cursor-not-allowed" aria-label={k === "a" ? "횟수 계수 a" : k === "b" ? "낱말 개성 계수 b" : "구 길이 가산"} />
+                    <span className="w-7 shrink-0 text-right tabular-nums">{k === "phraseBoost" ? "×" : ""}{draft[k].toFixed(k === "phraseBoost" ? 1 : 2)}</span>
                   </label>
                 ))}
               </th>
@@ -319,6 +323,11 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
           지도에 올릴 개수
           <input type="range" min={10} max={60} step={1} value={draft.top} disabled={!editable} onChange={(e) => set({ top: Number(e.target.value) })} className="w-24 cursor-pointer accent-[var(--accent)]" aria-label="지도에 올릴 개수" />
           <b className="w-5 tabular-nums">{draft.top}</b>
+        </label>
+        <label className={check} title="지도 자리 중 이만큼은 구(「생성 모델」처럼 두 묶음 넘는 말)가 먼저 차지해요. 0%면 영향력 순 그대로.">
+          구 우선
+          <input type="range" min={0} max={1} step={0.05} value={draft.phraseShare} disabled={!editable} onChange={(e) => set({ phraseShare: Number(e.target.value) })} className="w-24 cursor-pointer accent-[var(--accent)]" aria-label="구 우선 정도" />
+          <b className="w-9 tabular-nums">{Math.round(draft.phraseShare * 100)}%</b>
         </label>
         <span className="ml-auto flex items-center gap-1">
           {loading ? <span className="flex items-center gap-1.5 text-[12.5px] text-ink-3"><Spinner /> 다시 세는 중…</span> : null}
