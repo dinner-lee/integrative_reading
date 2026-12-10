@@ -2,11 +2,11 @@
 
 import { Ban, ChevronDown, ChevronRight, CircleHelp, Maximize2, Minimize2, Network, RotateCcw, Table2, X } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { useToast } from "../../toast";
-import { Button, Collapse, Notice, Spinner, clsx } from "../../ui";
+import { Button, Collapse, Modal, Notice, Spinner, clsx } from "../../ui";
 import { useRoomCtx } from "../context";
 import { useScopedMaterials } from "../Space";
 import { Canvas, LAYOUT_GAP as G, ToolPalette, WindowFrame, extentOf, useLayout, type Layout, type Win } from "./Workspace";
@@ -41,6 +41,22 @@ const STATUS: Record<Status, { label: string; tone: string; order: number }> = {
 const same = (a: Settings, b: Settings) => JSON.stringify(a) === JSON.stringify(b);
 const squash = (s: string) => s.replace(/\s+/g, "");
 const errorText = (e: unknown, fallback: string) => (e instanceof ClientApiError && e.status < 500 ? e.message : fallback);
+/** 설정 값 이름(되돌리기 알림·바뀐 것 세기에 쓴다) */
+const LABELS: Record<keyof Settings, string> = { method: "방식", ratio: "기준 비율", min: "기준 최솟값", a: "횟수 계수 a", b: "개성 계수 b", exclude: "뺀 낱말", merge: "겹치는 말 접기", noise: "잡음 빼기", top: "지도에 올릴 개수", phraseShare: "구 우선", phraseBoost: "구 가산" };
+const show = (k: keyof Settings, v: Settings[keyof Settings]) => (k === "ratio" ? `글 ${Math.round(1 / (v as number))}개당 1` : k === "phraseShare" ? `${Math.round((v as number) * 100)}%` : typeof v === "boolean" ? (v ? "켬" : "끔") : Array.isArray(v) ? `${v.length}개` : String(v));
+/** 두 설정 사이에 바뀐 것: [이름, 앞 값, 뒤 값]. 뺀 낱말은 낱말 하나를 하나로 센다. */
+function changes(from: Settings, to: Settings) {
+  const out: { label: string; text: string }[] = [];
+  for (const k of Object.keys(LABELS) as (keyof Settings)[]) {
+    if (k === "exclude") {
+      const a = new Set(from.exclude.map(squash)), b = new Set(to.exclude.map(squash));
+      to.exclude.filter((w) => !a.has(squash(w))).forEach((w) => out.push({ label: "뺀 낱말", text: `「${w}」 빼기` }));
+      from.exclude.filter((w) => !b.has(squash(w))).forEach((w) => out.push({ label: "뺀 낱말", text: `「${w}」 되살리기` }));
+    } else if (from[k] !== to[k]) out.push({ label: LABELS[k], text: `${LABELS[k]} ${show(k, from[k])} → ${show(k, to[k])}` });
+  }
+  return out;
+}
+const nowMs = () => Date.now();
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v) || lo));
 
 /** 이보다 좁으면(휴대폰) 한 번에 한 창씩 꽉 채운다. 1.0 작업대(860)보다 낮춘 까닭: 이 화면은 안내 창 사이 좁은 칸에 들어가서. */
@@ -132,7 +148,9 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const [picked, setPicked] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [onlyPhrases, setOnlyPhrases] = useState(false);
-  const [wide, setWide] = useState(true); // 작업대 크게: 페이지 칸을 벗어나 화면 폭(최대 1280)까지
+  const [wide, setWide] = useState(true);
+  const [ask, setAsk] = useState<{ kind: "discard" } | { kind: "leave"; go: () => void } | null>(null); // 확인 창
+  const pass = useRef(false); // 확인 뒤 다시 누르는 동안은 지킴이를 건너뛴다 // 작업대 크게: 페이지 칸을 벗어나 화면 폭(최대 1280)까지
   const L = useLayout<Tool, "default">({ storageKey: `miningWin3:${ctx.viewer.id}`, initialPreset: "default", presetFor, homeOf });
 
   const ids = useMemo(() => (materials ?? []).map((m) => m.id), [materials]);
@@ -170,9 +188,29 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
     return { tops, kids, tally, most: Math.max(1, ...all.map((r) => r.count)), onMap: all.filter((r) => r.status === "map") };
   }, [preview, sort, need, onlyPhrases]);
 
-  const set = (patch: Partial<Settings>) => setDraft({ ...draft, ...patch });
+  // 되돌리기(⌘Z)·다시 하기(⌘⇧Z): 설정을 바꿀 때마다 앞 상태를 쌓는다. 슬라이더를 끄는 동안(0.6초 안 같은 값)은 한 단계로 묶는다.
+  const history = useRef<{ undo: Settings[]; redo: Settings[]; last: { key: string; at: number } | null }>({ undo: [], redo: [], last: null });
+  const change = (next: Settings, key: string) => {
+    if (same(next, draft)) return;
+    const h = history.current, now = nowMs();
+    if (!(h.last && h.last.key === key && now - h.last.at < 600)) h.undo.push(draft);
+    h.last = { key, at: now };
+    h.redo = [];
+    setDraft(next);
+  };
+  const set = (patch: Partial<Settings>) => change({ ...draft, ...patch }, Object.keys(patch).join());
+  const step = (back: boolean) => {
+    const h = history.current;
+    const next = (back ? h.undo : h.redo).pop();
+    if (!next) return toast({ message: back ? "더 되돌릴 것이 없어요." : "다시 할 것이 없어요." });
+    (back ? h.redo : h.undo).push(draft);
+    h.last = null;
+    toast({ message: `${back ? "되돌림" : "다시 함"}: ${changes(draft, next).map((c) => c.text).join(" · ")}` });
+    setDraft(next);
+  };
   const applied = { ...saved.defaults, ...saved.settings };
-  const dirty = !same(draft, applied);
+  const changed = changes(applied, draft);
+  const dirty = changed.length > 0;
   const loading = view.key !== request;
   const per = Math.round(1 / draft.ratio);
   const isOut = (w: string) => draft.exclude.some((x) => squash(x) === squash(w));
@@ -186,15 +224,57 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
       const r = await api<Saved>("/api/mining-settings", { method: "PUT", json: body });
       setSaved(r);
       setDraft({ ...r.defaults, ...r.settings });
+      history.current = { undo: [], redo: [], last: null };
       onSaved?.();
       track("analyze2.mining_settings", { action: kind, ratio: r.settings.ratio, min: r.settings.min, a: r.settings.a, b: r.settings.b, top: r.settings.top, excluded: r.settings.exclude.length }, { stage: "analyze" });
       toast({ message: kind === "apply" ? "적용했어요. 낱말 지도가 새 설정으로 바뀌어요." : "직전 설정으로 되돌렸어요.", tone: "ok" });
+      return true;
     } catch (e) {
       toast({ message: errorText(e, "저장하지 못했어요. 잠시 뒤 다시 해 보세요."), tone: "bad" });
+      return false;
     } finally {
       setBusy(null);
     }
   };
+  // 단축키와 나가기 지킴이는 늘 최신 값을 봐야 해서 ref 로 넘긴다
+  const live = useRef({ dirty, step, apply: () => save({ settings: draft }, "apply"), editable, asking: !!ask });
+  useEffect(() => {
+    live.current = { dirty, step, apply: () => save({ settings: draft }, "apply"), editable, asking: !!ask };
+  });
+  useEffect(() => {
+    // ⌘Z 되돌리기 · ⌘⇧Z 다시 하기 · ⌘Enter 적용 · Esc 취소(확인 뒤). 글자·숫자 칸에 초점이 있으면 ⌘Z 는 글자 되돌리기 그대로.
+    const onKey = (e: KeyboardEvent) => {
+      const l = live.current, t = e.target as HTMLElement | null;
+      if (l.asking) return;
+      const typing = !!t && (t.tagName === "TEXTAREA" || t.isContentEditable || (t.tagName === "INPUT" && !["range", "checkbox"].includes((t as HTMLInputElement).type)));
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "z" && !typing) {
+        e.preventDefault();
+        e.stopImmediatePropagation(); // 숨겨 둔 자료 찾기 화면의 ⌘Z(바구니 되돌리기)가 같이 움직이지 않게
+        if (l.editable) l.step(!e.shiftKey);
+      } else if (mod && e.key === "Enter") {
+        e.preventDefault();
+        if (l.editable && l.dirty) void l.apply();
+      } else if (e.key === "Escape" && l.dirty && !typing) {
+        e.preventDefault();
+        e.stopImmediatePropagation(); // 방금 뜨는 확인 창이 같은 Esc 로 바로 닫히지 않게
+        setAsk({ kind: "discard" });
+      }
+    };
+    // 화면 안 이동(단계 탭·자료 찾기 탭)을 누르면 먼저 물어본다. 브라우저 닫기·새로고침은 브라우저의 확인 창.
+    const onClick = (e: MouseEvent) => {
+      const el = (e.target as HTMLElement | null)?.closest<HTMLElement>("ol.pill-bar button, [data-testid=analyze2-tabs] [role=tab][aria-selected=false]");
+      if (!el || !live.current.dirty || pass.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setAsk({ kind: "leave", go: () => { pass.current = true; el.click(); pass.current = false; } });
+    };
+    const onUnload = (e: BeforeUnloadEvent) => { if (live.current.dirty) e.preventDefault(); };
+    window.addEventListener("keydown", onKey, true);
+    document.addEventListener("click", onClick, true);
+    window.addEventListener("beforeunload", onUnload);
+    return () => { window.removeEventListener("keydown", onKey, true); document.removeEventListener("click", onClick, true); window.removeEventListener("beforeunload", onUnload); };
+  }, []);
   const focus = hover ?? picked;
   const num = "h-6 w-9 rounded-md border border-line bg-surface px-1 text-right text-[12px] tabular-nums disabled:opacity-50";
   const head = (col: Col, label: string, hint: string) => (
@@ -329,11 +409,17 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
           <input type="range" min={0} max={1} step={0.05} value={draft.phraseShare} disabled={!editable} onChange={(e) => set({ phraseShare: Number(e.target.value) })} className="w-24 cursor-pointer accent-[var(--accent)]" aria-label="구 우선 정도" />
           <b className="w-9 tabular-nums">{Math.round(draft.phraseShare * 100)}%</b>
         </label>
-        <span className="ml-auto flex items-center gap-1">
+        <span className="ml-auto flex flex-wrap items-center justify-end gap-1.5" data-testid="ms-actions">
+          {dirty ? <span className="rounded-full bg-warn/15 px-2.5 py-1 text-[12.5px] font-semibold text-warn" title={changed.map((c) => c.text).join("\n")} data-testid="ms-changed">바뀐 것 {changed.length}개</span> : null}
+          <Button size="sm" variant={dirty ? "primary" : "secondary"} className={clsx("cursor-pointer", !dirty && "opacity-50")} disabled={!editable || !dirty} loading={busy === "apply"} onClick={() => save({ settings: draft }, "apply")} title="적용 (⌘Enter)">적용</Button>
+          <Button size="sm" className="cursor-pointer" disabled={!dirty || !!busy} onClick={() => setAsk({ kind: "discard" })} title="바꾼 것 버리기 (Esc)">취소</Button>
+          <Button size="sm" variant="ghost" className="cursor-pointer" disabled={!editable || !saved.prev || !!busy} loading={busy === "revert"} onClick={() => save({ revert: true }, "revert")} title={saved.prev ? "적용하기 직전 설정으로 돌아가요" : "아직 되돌릴 설정이 없어요"}><RotateCcw size={13} /> 되돌리기</Button>
+          <Button size="sm" variant="ghost" className="cursor-pointer" disabled={!editable || same(draft, saved.defaults)} onClick={() => change(saved.defaults, "defaults")} title="처음 값으로 채워요(적용을 눌러야 저장)">기본값</Button>
+          <span className="mx-0.5 h-5 w-px bg-line" aria-hidden />
           {loading ? <span className="flex items-center gap-1.5 text-[12.5px] text-ink-3"><Spinner /> 다시 세는 중…</span> : null}
           <button type="button" onClick={() => setHow((v) => !v)} aria-expanded={how} aria-label="지금 실제로 어떻게 뽑나요?" title="지금 실제로 어떻게 뽑나요?" className="pressable flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink-2 hover:bg-paper-2 hover:text-ink"><CircleHelp size={17} /></button>
           <button type="button" onClick={() => { L.fitNextResize(); setWide((v) => !v); }} aria-label={wide ? "작업대 원래 크기로" : "작업대 크게"} title={wide ? "원래 크기로" : "작업대 크게 (화면 폭까지)"} className="pressable flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink-2 hover:bg-paper-2 hover:text-ink">{wide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
-          <button type="button" onClick={onClose} aria-label="닫기" title="닫고 자료 찾기로" className="pressable flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink-2 hover:bg-paper-2 hover:text-ink"><X size={17} /></button>
+          <button type="button" onClick={() => (dirty ? setAsk({ kind: "leave", go: onClose }) : onClose())} aria-label="닫기" title="닫고 자료 찾기로" className="pressable flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink-2 hover:bg-paper-2 hover:text-ink"><X size={17} /></button>
         </span>
       </div>
       <Collapse open={how} className="shrink-0">
@@ -369,18 +455,40 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
         </Canvas>
       </div>
 
-      {/* 아래 띠: 요약 + 적용·취소·되돌리기·기본값 */}
+      {/* 아래 띠: 요약 (적용·취소·되돌리기·기본값은 늘 보이게 위 도구 띠로 올렸다) */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel py-2.5 pl-4 pr-4 sm:pl-44">{/* 왼쪽 아래 떠 있는 단추(예시 보기·단계 안내)에 가리지 않게 왼쪽을 비운다 */}
-        <Button variant="primary" className="cursor-pointer" disabled={!editable || !dirty} loading={busy === "apply"} onClick={() => save({ settings: draft }, "apply")}>적용</Button>
-        <Button className="cursor-pointer" disabled={!dirty || !!busy} onClick={() => setDraft(applied)}>취소</Button>
-        <Button variant="ghost" className="cursor-pointer" disabled={!editable || !saved.prev || !!busy} loading={busy === "revert"} onClick={() => save({ revert: true }, "revert")} title={saved.prev ? "적용하기 직전 설정으로 돌아가요" : "아직 되돌릴 설정이 없어요"}><RotateCcw size={14} /> 되돌리기</Button>
-        <Button variant="ghost" className="cursor-pointer" disabled={!editable || same(draft, saved.defaults)} onClick={() => setDraft(saved.defaults)}>기본값 넣기</Button>
         <p className="ml-auto text-[12.5px] text-ink-2" data-testid="ms-threshold" aria-live="polite">
           자료 <b>{ids.length}개</b> · 기준 <b>{need}회</b> · 지도에 <b>{table.tally.map}개</b>
           <span className="text-ink-3"> · 순위 밖 {table.tally.rank} · 기준 미달 {table.tally.below} · 접힌 말 {table.tally.folded} · 잡음 {table.tally.noise} · 뺀 낱말 {table.tally.excluded}</span>
           {dirty ? <span className="ml-1.5 rounded-full bg-warn/15 px-2 py-0.5 font-semibold text-warn">아직 적용 안 함</span> : null}
         </p>
       </div>
+      {/* 확인 창: 안 적용한 변경이 있는 채로 나가려 할 때 / 취소(Esc)로 버리려 할 때. Esc·✕ = 계속 고치기 */}
+      <Modal open={!!ask} onClose={() => setAsk(null)} title={ask?.kind === "leave" ? `바꾼 설정 ${changed.length}개를 아직 적용하지 않았어요` : `바꾼 설정 ${changed.length}개를 버릴까요?`} size="sm">
+        <div data-testid="ms-ask" onKeyDown={(e) => {
+          // 초점 가두기: Tab 이 이 창의 단추 안에서만 돈다
+          if (e.key !== "Tab") return;
+          const els = [...e.currentTarget.querySelectorAll<HTMLElement>("button")];
+          const i = els.indexOf(document.activeElement as HTMLElement);
+          e.preventDefault();
+          els[(i + (e.shiftKey ? -1 : 1) + els.length) % els.length]?.focus();
+        }}>
+          <ul className="max-h-40 space-y-0.5 overflow-auto rounded-xl bg-paper-2 px-3.5 py-2.5 text-[13px] text-ink-2">
+            {changed.map((c, i) => <li key={i}>· {c.text}</li>)}
+          </ul>
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            {ask?.kind === "leave" ? (
+              <>
+                <Button variant="primary" className="cursor-pointer" disabled={!editable} loading={busy === "apply"} onClick={async () => { const go = ask.go; if (await save({ settings: draft }, "apply")) { setAsk(null); go(); } }}>적용하고 이동</Button>
+                <Button className="cursor-pointer" onClick={() => { const go = ask.go; setDraft(applied); history.current = { undo: [], redo: [], last: null }; setAsk(null); live.current.dirty = false; go(); }}>적용 안 하고 이동</Button>
+              </>
+            ) : (
+              <Button variant="danger" className="cursor-pointer" onClick={() => { change(applied, "cancel"); setAsk(null); }}>바꾼 것 버리기</Button>
+            )}
+            <Button variant="ghost" className="cursor-pointer" onClick={() => setAsk(null)}>계속 고치기</Button>
+          </div>
+        </div>
+      </Modal>
     </motion.section>
   );
 }
