@@ -5,6 +5,7 @@ export const ONLINE_MEDIA = [
   { key: "blog", label: "블로그·카페·SNS" },
   { key: "video", label: "영상(자막·요약)" },
   { key: "report", label: "보고서·논문" },
+  { key: "paper", label: "논문" },
   { key: "other", label: "기타" },
 ] as const;
 

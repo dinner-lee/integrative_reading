@@ -12,7 +12,15 @@ export function MaterialMeta({ m }: { m: Material }) {
     <div className="flex flex-wrap items-center gap-1.5">
       <Badge tone={m.isOnline ? "accent" : "neutral"}>{m.isOnline ? "온라인" : "오프라인"}</Badge>
       <Badge>{mediaLabel(m.mediaType)}</Badge>
-      {m.inputMethod === "file" ? <Badge tone="warn">파일 변환</Badge> : null}
+      {m.mediaType === "paper" ? (
+        m.inputMethod === "file" ? (
+          <Badge tone="ok">원문 있음{/ \((\d+쪽)\)$/.test(m.fileName ?? "") ? ` · ${(m.fileName ?? "").match(/ \((\d+쪽)\)$/)?.[1]}` : ""}</Badge>
+        ) : (
+          <Badge>초록만 있음</Badge>
+        )
+      ) : m.inputMethod === "file" ? (
+        <Badge tone="warn">파일 변환</Badge>
+      ) : null}
     </div>
   );
 }

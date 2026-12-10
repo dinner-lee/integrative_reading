@@ -9,6 +9,7 @@ import { Button, Card, Empty, Modal, Notice, Segmented, SectionTitle, Spinner, c
 import { useRoomCtx } from "../context";
 import { MaterialDetail, MaterialMeta } from "../MaterialDetail";
 import { MaterialForm } from "../MaterialForm";
+import { PaperForm } from "../PaperForm";
 import { KeywordImport } from "../KeywordImport";
 import { NewsSearch, NewsThumb } from "../NewsSearch";
 import { useMaterialSelect } from "../MaterialSelect";
@@ -21,7 +22,7 @@ export function CollectStage() {
   // 개별 생성이면 이 공간 주인이 모은 자료 + 선생님이 준 자료만
   const { materials, error, notify, scopedTo } = useScopedMaterials();
   const [filter, setFilter] = useState<"all" | "mine">("all");
-  const [editing, setEditing] = useState<Material | "new" | null>(null);
+  const [editing, setEditing] = useState<Material | "new" | "paper" | null>(null);
   const [viewing, setViewing] = useState<Material | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
@@ -58,6 +59,9 @@ export function CollectStage() {
               </Button>
               <Button variant="ghost" className="cursor-pointer border border-line" onClick={() => setEditing("new")} title="내가 가진 자료를 직접 적어 넣어요">
                 <Plus size={16} /> 자료 등록
+              </Button>
+              <Button variant="ghost" className="cursor-pointer border border-line" onClick={() => setEditing("paper")} title="논문의 초록을 넣고, 원문 PDF도 넣을 수 있어요">
+                📄 논문 추가
               </Button>
             </span>
           ) : null
@@ -133,6 +137,11 @@ export function CollectStage() {
                   </p>
                 </div>
               </div>
+              {m.mediaType === "paper" && m.url ? (
+                <a href={m.url} target="_blank" rel="noreferrer noopener" onMouseDown={(e) => e.stopPropagation()} className="mt-1 inline-flex max-w-full cursor-pointer items-center gap-1 text-[13px] text-accent hover:underline">
+                  <span className="truncate">출처 보기 ↗ {m.url}</span>
+                </a>
+              ) : null}
               <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-ink-2">{m.content}</p>
               <div className="mt-auto flex items-center justify-between pt-3 text-[13px] text-ink-3">
                 <span>
@@ -156,8 +165,18 @@ export function CollectStage() {
       </ul>
       </div>
 
-      <Modal open={editing !== null} onClose={() => setEditing(null)} title={editing === "new" ? "자료 등록" : "자료 고치기"} wide>
-        {editing !== null ? (
+      <Modal open={editing !== null} onClose={() => setEditing(null)} title={editing === "paper" ? "📄 논문 추가" : editing === "new" ? "자료 등록" : editing?.mediaType === "paper" ? "📄 논문 고치기" : "자료 고치기"} wide>
+        {editing !== null && (editing === "paper" || (editing !== "new" && editing.mediaType === "paper")) ? (
+          <PaperForm
+            material={editing === "paper" ? undefined : editing}
+            existing={materials ?? []}
+            onCancel={() => setEditing(null)}
+            onSaved={() => {
+              setEditing(null);
+              notify();
+            }}
+          />
+        ) : editing !== null ? (
           <MaterialForm
             material={editing === "new" ? undefined : editing}
             existing={materials ?? []}
