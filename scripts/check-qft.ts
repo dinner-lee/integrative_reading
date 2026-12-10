@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { QFT_CONTENT } from "../src/lib/qft-content";
+import { SCENARIO_DETAILS } from "../src/lib/qft-scenario-details";
 
 const source = readFileSync("../서술문/서술문.md", "utf8");
 const matches = [...source.matchAll(/### \d+\. (.+?) — .*?\n태그: (.+?) · (.+?)\n(\[가상 상황\][^\n]+)/g)];
@@ -13,6 +14,18 @@ for (const [i, item] of QFT_CONTENT.entries()) {
   assert.ok(!/[?？]/.test([...item.tags, item.text].join(" ")));
 }
 console.log("QFT: 14개 분야, 42개 서술문과 태그가 원본과 일치하며 물음표가 없습니다.");
+
+// 친절한 설명: 42개 전부, 앞면 2~3문장, 배경 3~5문장, 실마리 2~3개(질문 형태 금지 — 답·질문 써주기 금지 원칙)
+const sentenceCount = (t: string) => t.split(/(?<=[요다]\.) /).length;
+assert.deepEqual(Object.keys(SCENARIO_DETAILS).sort(), QFT_CONTENT.map((x) => x.id).sort());
+for (const [id, d] of Object.entries(SCENARIO_DETAILS)) {
+  assert.ok(sentenceCount(d.card) >= 2 && sentenceCount(d.card) <= 3, `${id} 앞면 문장 수`);
+  assert.ok(sentenceCount(d.background) >= 3 && sentenceCount(d.background) <= 5, `${id} 배경 문장 수`);
+  assert.ok(d.hints.length >= 2 && d.hints.length <= 3, `${id} 실마리 수`);
+  assert.ok(!/[?？]/.test([d.card, d.background, ...d.hints].join(" ")), `${id} 물음표`);
+  assert.ok(d.hints.every((h) => !/(까|나요|가요)$/.test(h)), `${id} 실마리가 질문 형태`);
+}
+console.log("QFT: 친절한 설명 42개 형식 검사 통과.");
 
 // Exercise the panel's real button and drop handlers with an in-memory storage snapshot.
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -49,6 +62,7 @@ const mocks: Record<string, any> = {
   "../CoachButton": { CoachButton: () => null },
   "../Missing": { pointAt: () => {}, useMissing: () => ({ check: () => false, bubble: () => null }) },
   "@/lib/qft-content": { QFT_CONTENT: [] },
+  "@/lib/qft-scenario-details": { SCENARIO_DETAILS: {} },
   "@/lib/client/logger": { track: () => {}, trackDebounced: () => {} },
   "../../ui": { Input: "input", Section: "section", Textarea: "textarea" },
   "../context": { userKey: () => "student", useRoomCtx: () => ({ viewer: { role: "student", id: "1", name: "학생" }, canEdit: true }) },

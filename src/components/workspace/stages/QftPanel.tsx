@@ -8,6 +8,7 @@ import type { QftQuestion } from "../../../../liveblocks.config";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { CoachButton } from "../CoachButton";
 import { QFT_CONTENT } from "@/lib/qft-content";
+import { SCENARIO_DETAILS } from "@/lib/qft-scenario-details";
 import { track, trackDebounced } from "@/lib/client/logger";
 import { Input, StepNum, Textarea } from "../../ui";
 import { STEP_GUIDE_CONTENT } from "@/lib/step-guide-content";
@@ -21,13 +22,14 @@ const BOARD_ROWS = 5;
 
 const SCENARIO_PARTS = ["무슨 일", "좋다고 보는 쪽", "걱정하는 쪽", "정해지지 않은 것"];
 
-/** 추천 상황 카드: 그림 + 두 줄 요약, 「자세히 보기」로 구체 상황과 관련 기사를 펼친다. */
+/** 추천 상황 카드: 그림 + 장면 설명(2~3문장), 「자세히 보기」로 배경·실마리·한눈에 정리·관련 기사를 펼친다. */
 function ScenarioCard({ x, chosen, disabled, onPick }: { x: (typeof QFT_CONTENT)[number]; chosen: boolean; disabled: boolean; onPick: () => void }) {
   const [open, setOpen] = useState(false);
   const [zoom, setZoom] = useState(false);
   const [hasImg, setHasImg] = useState(true);
   const sentences = x.text.replace("[가상 상황] ", "").split(/(?<=다\.) /);
   const img = `/scenarios/${x.id}.webp`;
+  const detail = SCENARIO_DETAILS[x.id];
   useEffect(() => {
     if (!zoom) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setZoom(false); };
@@ -35,14 +37,14 @@ function ScenarioCard({ x, chosen, disabled, onPick }: { x: (typeof QFT_CONTENT)
     return () => window.removeEventListener("keydown", onKey);
   }, [zoom]);
   return <article data-scenario={x.id} className={`rounded-2xl border p-3 transition-colors ${chosen ? "border-accent bg-accent-soft" : "border-line bg-surface"}`}>
-    <div className="flex gap-3">
-      {hasImg ? <button type="button" onClick={() => setZoom(true)} aria-label={`${x.tags.join(" · ")} 그림 크게 보기`} className="shrink-0 cursor-zoom-in overflow-hidden rounded-xl border border-line">
+    <div className="flex flex-col gap-3 sm:flex-row">
+      {hasImg ? <button type="button" onClick={() => setZoom(true)} aria-label={`${x.tags.join(" · ")} 그림 크게 보기`} className="shrink-0 cursor-zoom-in self-start overflow-hidden rounded-xl border border-line max-sm:w-full">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={img} alt="" width={160} height={90} loading="lazy" onError={() => setHasImg(false)} className="h-[90px] w-[160px] object-cover" />
+        <img src={img} alt="" width={160} height={90} loading="lazy" onError={() => setHasImg(false)} className="aspect-[16/9] w-full object-cover sm:h-[124px] sm:w-[220px]" />
       </button> : null}
       <div className="min-w-0 flex-1">
         <p className="font-semibold">{x.tags.join(" · ")} <span className="ml-1 rounded-full bg-paper-2 px-2 py-0.5 text-[11px] font-medium text-ink-3">가상 상황</span></p>
-        <p className="mt-1 line-clamp-2 text-ink-2" title={sentences[0]}>{sentences[0]}</p>
+        <p className="mt-1 leading-relaxed text-ink-2">{detail?.card ?? sentences[0]}</p>
         <div className="mt-2 flex flex-wrap gap-2 text-[13px]">
           <button type="button" disabled={disabled} aria-pressed={chosen} onClick={onPick} className={`cursor-pointer rounded-full border px-3 py-1 disabled:cursor-default ${chosen ? "border-accent bg-surface font-semibold" : "border-line bg-paper-2"}`}>{chosen ? "✓ 고른 상황" : "이 상황 고르기"}</button>
           <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="cursor-pointer rounded-full border border-line bg-surface px-3 py-1">자세히 보기 <span aria-hidden className={`inline-block transition-transform duration-200 ${open ? "rotate-180" : ""}`}>▾</span></button>
@@ -51,8 +53,14 @@ function ScenarioCard({ x, chosen, disabled, onPick }: { x: (typeof QFT_CONTENT)
     </div>
     <div className={`grid transition-[grid-template-rows] duration-200 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
       <div className="overflow-hidden" inert={!open}>
-        <div className="mt-3 space-y-3 border-t border-line pt-3">
-          <p className="text-xs text-ink-3">[가상 상황] 수업용으로 지어낸 상황이에요. 아래 기사는 비슷한 주제의 실제 기사예요.</p>
+        <div className="relative mt-3 space-y-3 border-t border-line pt-3">
+          <button type="button" aria-label="자세히 보기 닫기" title="닫기" onClick={() => setOpen(false)} className="absolute right-0 top-2 h-7 w-7 cursor-pointer rounded-full border border-line bg-surface text-sm text-ink-2">✕</button>
+          <p className="pr-9 text-xs text-ink-3">[가상 상황] 수업용으로 지어낸 상황이에요. 아래 기사는 비슷한 주제의 실제 기사예요.</p>
+          {detail ? <>
+            <div><p className="mb-1 font-semibold">어떤 상황인가요</p><p className="leading-relaxed">{detail.background}</p></div>
+            <div className="rounded-xl bg-paper-2 p-3"><p className="mb-1 font-semibold">이런 점이 궁금할 수 있어요</p><ul className="list-disc space-y-0.5 pl-5 leading-relaxed">{detail.hints.map((h) => <li key={h}>{h}</li>)}</ul><p className="mt-1.5 text-xs text-ink-3">방향만 적어 둔 거예요. 질문은 여러분의 말로 직접 만들어요.</p></div>
+            <p className="font-semibold">한눈에 정리</p>
+          </> : null}
           <dl className="space-y-1.5 leading-relaxed">{sentences.map((t, i) => <div key={i} className="flex gap-2"><dt className="w-28 shrink-0 font-semibold text-ink-2">{SCENARIO_PARTS[i] ?? ""}</dt><dd>{t}</dd></div>)}</dl>
           {x.articles.length ? <div><p className="mb-1 font-semibold">관련 기사</p><ul className="space-y-1">{x.articles.map((a) => <li key={a.url}><a href={a.url} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">{a.title}</a> <span className="text-xs text-ink-3">{[a.source, a.date].filter(Boolean).join(" · ")}</span></li>)}</ul></div> : null}
         </div>
