@@ -13,6 +13,9 @@ import { userKey, useRoomCtx } from "../context";
 const FORMATS = ["설명문", "안내문", "기사문", "보고서", "카드뉴스", "기타"];
 
 /** 칸 아래 도움말 + 글자 수(현재/한도). 한도에 닿으면 넘는 글자는 들어가지 않는다고 알린다 */
+/** 계획하기 「모둠원의 생각」 칸을 보일지(화면만 — 저장된 memberPlans 는 건드리지 않는다) */
+const SHOW_MEMBER_THOUGHTS: boolean = false;
+
 function LimitHint({ value, max, children }: { value: string; max: number; children?: React.ReactNode }) {
   const n = value.length;
   const full = n >= max;
@@ -115,7 +118,8 @@ export function PlanStage() {
         </Section>
 
         {/* 「나의 생각」 칸은 화면에서 뺐다(사장님 12/10). 저장된 memberPlans 값은 그대로 두고 1-5·모둠원의 생각·분석 단계가 계속 읽는다. */}
-        {personal ? null : (
+        {/* 「모둠원의 생각」 칸도 화면에서만 뺐다(사장님 12/10 14:5x). 되살리려면 SHOW_MEMBER_THOUGHTS 를 true 로. 데이터·API 는 그대로. */}
+        {personal || !SHOW_MEMBER_THOUGHTS ? null : (
         <Section panel title="모둠원의 생각">
           <ul className="divide-y divide-line">
             {members
