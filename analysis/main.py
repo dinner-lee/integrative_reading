@@ -174,6 +174,7 @@ class MiningSettingsIn(BaseModel):
     exclude: list[str] = Field(default=[], max_length=300)
     merge: bool = True  # 같은 뜻·같은 핵심 낱말 묶음 접기
     noise: bool = True  # 기사 틀 말·뜻 넓은 서술어 빼기
+    top: int = Field(default=30, ge=10, le=60)  # 지도에 올릴 낱말 수
 
 
 class PhraseMapIn(BaseModel):

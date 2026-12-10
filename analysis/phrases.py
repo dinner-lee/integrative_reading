@@ -215,7 +215,7 @@ GENERIC = set("""공식 사업 관계자 계획 예정 발표 진행 추진 지�
 활용하다 필요하다 가능하다 다양하다 나타나다 나오다 받다 만들다 되다 하다 있다 없다""".split())
 BG_PRIOR_DOCS = 10  # 주제가 다른 배경 글이 이만큼 쌓이면 출발값(GENERIC)과 실제 빈도가 반반
 COMMON_RATE = 0.3  # 지금 자료에서 드문 말(글 10편 중 3편 아래)은 이 비율을 기준으로 견준다
-DEFAULT_SETTINGS = {"method": "tfidf", "ratio": 1 / 30, "min": 2, "a": 0.6, "b": 0.4, "exclude": [], "merge": True, "noise": True}
+DEFAULT_SETTINGS = {"method": "tfidf", "ratio": 1 / 30, "min": 2, "a": 0.6, "b": 0.4, "exclude": [], "merge": True, "noise": True, "top": 30}
 # 같은 뜻을 다르게 쓴 말(왼쪽 → 오른쪽으로 합침). ponytail: 손으로 적은 작은 표. 더 필요해지면 모둠 설정에서 받게 할 것.
 ALIASES = {"인공지능": "AI", "에이아이": "AI", "챗지피티": "챗GPT", "ChatGPT": "챗GPT"}
 MAX_PER_CORE = 2  # 같은 핵심 낱말을 품은 묶음은 지도에 이만큼만, 나머지는 대표 점의 variants 로 접는다
@@ -371,7 +371,8 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
     terms = [k for k in terms if k not in set(noise)]
     dropped = sorted((k for k in df if k not in excluded and kind.get(k) != "predicate" and not multi(k) and 2 <= df[k] < need), key=lambda k: -df[k])[:20]
     # 3) 낱말 개성: 주제가 다른 글(배경)에 얼마나 흔한가. 여러 낱말 묶음은 가장 개성 있는 낱말을 따른다.
-    words = {w for k in terms for w in parts[k]}
+    cands = [k for k in df if df[k] >= 2]  # 표에 보여 줄 후보 전부(지도에 못 오른 말도 이유와 함께)
+    words = {w for k in cands for w in parts[k]}
     here: Counter = Counter()  # 지금 자료에서 낱말이 나온 글 수
     for rs in per_doc:
         here.update({w for r in rs for u in r["units"] for w in u[3]} | {lemma for r in rs for lemma, _ in r["preds"]})
@@ -386,11 +387,12 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
         return round(max(one(w) for w in parts[k]), 3)
 
     most = max((df[k] for k in terms), default=1)
-    score = {k: (distinct(k), influence(df[k], most, distinct(k), cfg["a"], cfg["b"])) for k in terms}
+    score = {k: (distinct(k), influence(min(df[k], most), most, distinct(k), cfg["a"], cfg["b"])) for k in cands}
     terms.sort(key=lambda k: (-score[k][1], -df[k], k))
     # 겹치는 말 접기: 묶음의 핵심 낱말 = 그 속에서 가장 자주 나온 낱말. 핵심 낱말마다 영향력 순으로 MAX_PER_CORE 개만 남기고
     # 나머지는 대표(핵심 낱말이 지도에 있으면 그 점, 없으면 남은 첫 묶음)의 variants 로 접는다.
     variants: dict[str, list[dict]] = {k: [{"text": f, "count": n} for f, n in shapes.get(k, {}).items() if f.replace(" ", "") != shape[k].replace(" ", "")] for k in terms}
+    into: dict[str, str] = {}
     if cfg["merge"]:
         on_map, kept, folded = set(terms), {}, set()
         for k in terms:
@@ -402,9 +404,24 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
                 mine.append(k)
             else:
                 folded.add(k)
+                into[k] = core if core in on_map else mine[0]
                 variants[core if core in on_map else mine[0]].append({"text": shape[k], "count": df[k]})
         terms = [k for k in terms if k not in folded]
+    top = int(cfg["top"])
     chosen = terms[:top]
+    # 설정 화면의 표: 후보마다 왜 지도에 있는지/없는지. map=지도에 보임, rank=순위 밖, below=기준 미달, excluded=뺀 낱말, folded=접힌 말, noise=잡음
+    def why(k):
+        if k in excluded:
+            return "excluded"
+        if cfg["noise"] and all(w in NOISE for w in parts[k]):
+            return "noise"
+        if k in into:
+            return "folded"
+        return "below" if k not in rank_of else "map" if rank_of[k] <= top else "rank"
+    rank_of = {k: i for i, k in enumerate(terms, 1)}
+    rest = sorted((k for k in cands if k not in rank_of), key=lambda k: (k not in excluded, -score[k][1], -df[k], k))  # 뺀 낱말은 되살릴 수 있게 늘 넣는다
+    table = [{"text": shape[k], "kind": kind.get(k, "phrase"), "count": df[k], "total": total.get(k, df[k]), "distinctiveness": score[k][0], "influence": score[k][1],
+              "status": why(k), "rank": rank_of.get(k), "into": shape[into[k]] if k in into else None} for k in terms[:150] + rest[:150]]
     keep = set(chosen)
     pair: Counter = Counter()
     hits: dict[str, list[dict]] = {t: [] for t in chosen}
@@ -435,7 +452,7 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
               "variants": sorted(variants[t], key=lambda v: -v["count"])[:12]} for t in chosen]
     return {"nodes": nodes, "links": links, "sentences": len(sents), "docs": len(docs), "threshold": need,
             "dropped": [{"text": shape[k], "count": df[k]} for k in dropped], "backgroundDocs": outside,
-            "noise": [{"text": shape[k], "count": df[k]} for k in noise[:20]],
+            "noise": [{"text": shape[k], "count": df[k]} for k in noise[:20]], "table": table, "top": top,
             "method": "띄어쓰기 묶음 빈도(n-gram) + 배경 문서 빈도로 낱말 개성(IDF 계열) · 선은 같은 문장 동시 출현(PMI)", "settings": cfg}
 
 

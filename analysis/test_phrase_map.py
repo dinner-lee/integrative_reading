@@ -62,3 +62,17 @@ def test_merge_overlapping_and_noise():
     assert len([k for k in on if k.startswith("AI ")]) == 2 and "AI 시대" in {v["text"] for v in on["AI"]["variants"]}
     assert on["AI"]["count"] == 5 and "인공지능" in on["AI"]["forms"]  # 3(인공지능 AI) + 2(AI 혼자)
     assert [x["text"] for x in phrase_map([], docs)["noise"]] == ["맞다", "본문"] or {x["text"] for x in phrase_map([], docs)["noise"]} == {"맞다", "본문"}
+
+
+def test_table_statuses_and_top():
+    """설정 화면 표: 후보마다 상태가 붙고, 지도에 올릴 개수(top)를 줄이면 넘친 말은 「순위 밖」이 된다."""
+    text = " ".join(["생성 모델을 개선했다."] * 4 + ["생성이 늦다."] * 6 + ["회장이 왔다."] * 3 + ["본문 내용이다."] * 2 + ["AI 교육이다.", "AI 교육 계획이다.", "AI 기술이다.", "AI 기술 발전이다.", "AI 시대다.", "AI 시대 준비다."])
+    docs = [Doc(id=str(i), title="", text=text if i == 0 else "빈 글이다.") for i in range(100)]
+    out = phrase_map([], docs, settings={"exclude": ["생성"], "top": 10})
+    st = {r["text"]: r for r in out["table"]}
+    assert out["threshold"] == 4 and st["회장"]["status"] == "below" and st["생성"]["status"] == "excluded" and st["본문"]["status"] == "noise"
+    assert st["AI 시대"]["status"] == "folded" and st["AI 시대"]["into"] in ("AI", "AI 교육", "AI 기술")
+    on_map = [r["text"] for r in out["table"] if r["status"] == "map"]
+    assert on_map == [n["id"] for n in out["nodes"]] and len(on_map) <= 10
+    wide = phrase_map([], docs, settings={"exclude": ["생성"], "top": 60})
+    assert len(wide["nodes"]) >= len(out["nodes"]) and not [r for r in wide["table"] if r["status"] == "rank"]
