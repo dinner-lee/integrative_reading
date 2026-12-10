@@ -152,7 +152,8 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
     });
     // 고쳐쓰기·성찰을 모둠으로 했을 때의 모둠 성찰 (student 열은 '모둠')
     const groupRows = await db.groupReflection.findMany({ where: { group: { classroomId: id } } });
-    const keys = [...new Set([...rows, ...groupRows].flatMap((r) => Object.keys(r.answers as object)))];
+    // "mining2"(모둠 텍스트 마이닝 설정)는 성찰 답이 아니라서 뺀다
+    const keys = [...new Set([...rows, ...groupRows].flatMap((r) => Object.keys(r.answers as object)))].filter((k) => k !== "mining2");
     return file(
       csv([
         ["group", "scope", "student", "updated", ...keys],

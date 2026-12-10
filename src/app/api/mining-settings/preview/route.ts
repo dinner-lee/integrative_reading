@@ -1,0 +1,30 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { ApiError, handle, requireGroupedStudent } from "@/lib/auth";
+import { analysisPost } from "@/lib/analysis";
+import { db } from "@/lib/db";
+import { MiningSettings, loadMining } from "@/lib/mining-settings";
+
+const Body = z.object({ settings: MiningSettings, materialIds: z.array(z.string()).max(200), personal: z.boolean() });
+
+type MapResult = { nodes: { text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number }[]; threshold: number; docs: number; dropped: unknown; method: string; backgroundDocs: number };
+const slim = (r: MapResult) => ({
+  nodes: r.nodes.map((n) => ({ text: n.text, kind: n.kind, count: n.count, total: n.total, distinctiveness: n.distinctiveness, influence: n.influence })),
+  threshold: r.threshold, docs: r.docs, dropped: r.dropped, method: r.method, backgroundDocs: r.backgroundDocs,
+});
+
+/** 설정을 바꾸기 전(지금 적용된 설정)과 후(보낸 설정)의 낱말 지도 낱말 목록. 저장하지 않는다. */
+export const POST = handle(async (req: Request) => {
+  const st = await requireGroupedStudent();
+  const parsed = Body.safeParse(await req.json());
+  if (!parsed.success) throw new ApiError(400, "설정 값을 확인해 주세요.");
+  const { settings, materialIds, personal } = parsed.data;
+  const materials = await db.material.findMany({
+    where: { groupId: st.groupId, deletedAt: null, id: { in: materialIds }, ...(personal ? { OR: [{ authorId: st.id }, { authorId: null }] } : {}) },
+    select: { id: true, title: true, content: true },
+  });
+  const docs = materials.map((m) => ({ id: m.id, title: m.title, text: m.content }));
+  const applied = (await loadMining(st.groupId)).settings;
+  const [before, after] = await Promise.all([applied, settings].map((s) => analysisPost("/phrase-map", { questions: [], docs, settings: s })));
+  return NextResponse.json({ before: slim(before), after: slim(after) });
+});

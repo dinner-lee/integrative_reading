@@ -19,7 +19,7 @@ import { GO_STAGE } from "./Missing";
 import { StepChecklist } from "./StepChecklist";
 import { StageSpace } from "./Space";
 import { AnalyzeStage } from "./stages/AnalyzeStage";
-import { Analyze2Stage } from "./stages/Analyze2Stage";
+import { Analyze2Tabs } from "./stages/Analyze2Tabs";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { CollectStage } from "./stages/CollectStage";
 import { OrganizeStage } from "./stages/OrganizeStage";
@@ -153,7 +153,7 @@ export function StageShell({
             <div data-guide={stage === "plan" ? undefined : stage}><StageSpace stage={stage}>
               {stage === "plan" && <PlanStage />}
               {stage === "collect" && <CollectStage />}
-              {stage === "analyze" && (v2on ? <Analyze2Stage /> : <AnalyzeStage />)}
+              {stage === "analyze" && (v2on ? <Analyze2Tabs /> : <AnalyzeStage />)}
               {stage === "organize" && <OrganizeStage />}
               {stage === "write" && <WriteStage />}
               {stage === "reflect" && <ReflectStage />}

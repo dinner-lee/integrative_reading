@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ApiError, handle, requireGroupedStudent } from "@/lib/auth";
 import { analysisPost } from "@/lib/analysis";
 import { db } from "@/lib/db";
+import { loadMining } from "@/lib/mining-settings";
 
 const Body = z.object({
   questions: z.array(z.string().trim().min(1).max(1000)).max(100),
@@ -19,6 +20,8 @@ export const POST = handle(async (req: Request) => {
     where: { groupId: st.groupId, deletedAt: null, id: { in: materialIds }, ...(personal ? { OR: [{ authorId: st.id }, { authorId: null }] } : {}) },
     select: { id: true, title: true, content: true },
   });
-  const result = await analysisPost("/phrase-map", { questions, docs: materials.map((m) => ({ id: m.id, title: m.title, text: m.content })) });
+  // 모둠이 정한 텍스트 마이닝 설정(기준 횟수·영향력 계수·뺀 낱말)을 함께 보낸다
+  const { settings } = await loadMining(st.groupId);
+  const result = await analysisPost("/phrase-map", { questions, settings, docs: materials.map((m) => ({ id: m.id, title: m.title, text: m.content })) });
   return NextResponse.json(result);
 });

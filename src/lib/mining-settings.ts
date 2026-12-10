@@ -1,0 +1,49 @@
+import "server-only";
+import { z } from "zod";
+import { db } from "./db";
+
+/**
+ * 텍스트 마이닝 설정(모둠별). 분석 서버 /phrase-map 의 settings 와 같은 모양.
+ * ponytail: DB 스키마를 바꾸지 않으려고 모둠 성찰 답(GroupReflection.answers)의 "mining2" 칸에 JSON 글로 넣는다.
+ * 설정이 더 늘면 Group 에 전용 Json 열을 만들 것(그때 prisma db push 필요).
+ */
+export const MiningSettings = z.object({
+  method: z.literal("tfidf"),
+  ratio: z.number().gt(0).max(1),
+  min: z.number().int().min(1).max(50),
+  a: z.number().min(0).max(5),
+  b: z.number().min(0).max(5),
+  exclude: z.array(z.string().trim().min(1).max(40)).max(300),
+});
+export type MiningSettings = z.infer<typeof MiningSettings>;
+export const DEFAULT_MINING: MiningSettings = { method: "tfidf", ratio: 1 / 30, min: 2, a: 0.6, b: 0.4, exclude: [] };
+export const MINING_KEY = "mining2";
+
+type Saved = { settings: MiningSettings; prev: MiningSettings | null };
+
+function read(answers: unknown): Saved {
+  try {
+    const raw = JSON.parse(((answers as Record<string, string> | null) ?? {})[MINING_KEY] ?? "null");
+    const settings = MiningSettings.safeParse(raw?.settings);
+    const prev = MiningSettings.safeParse(raw?.prev);
+    if (settings.success) return { settings: settings.data, prev: prev.success ? prev.data : null };
+  } catch {}
+  return { settings: DEFAULT_MINING, prev: null };
+}
+
+export async function loadMining(groupId: string): Promise<Saved> {
+  const r = await db.groupReflection.findUnique({ where: { groupId }, select: { answers: true } });
+  return read(r?.answers);
+}
+
+/** next 가 없으면 직전 설정으로 되돌린다(지금 것과 맞바꿈). 다른 성찰 답은 건드리지 않고 이 칸만 합친다. */
+export async function saveMining(groupId: string, next: MiningSettings | null): Promise<Saved> {
+  return db.$transaction(async (tx) => {
+    const cur = await tx.groupReflection.findUnique({ where: { groupId } });
+    const now = read(cur?.answers);
+    const saved: Saved = next ? { settings: next, prev: now.settings } : { settings: now.prev ?? now.settings, prev: now.prev ? now.settings : null };
+    const answers = { ...((cur?.answers as Record<string, string>) ?? {}), [MINING_KEY]: JSON.stringify(saved) };
+    await tx.groupReflection.upsert({ where: { groupId }, create: { groupId, answers }, update: { answers } });
+    return saved;
+  });
+}

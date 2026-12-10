@@ -14,6 +14,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
+import cache
 from mining import METHODS, Doc, MiningOptions, match_questions, evidence_candidates, get_kiwi_sentences, thought_map
 from preprocess import DEFAULT_STOPWORDS, POS_PRESETS, PreprocessOptions, tokenize
 
@@ -108,6 +109,16 @@ class PreviewIn(BaseModel):
     preprocess: PreprocessIn = PreprocessIn()
 
 
+def remember(name: str, body: BaseModel, fn, extra=None):
+    """같은 요청(내용 해시가 같음)이면 저장해 둔 결과를 돌려준다. 자료·질문·설정이 하나라도 바뀌면 키가 달라진다."""
+    return cache.cached("res:" + name, [body.model_dump(), extra], fn)
+
+
+@app.get("/cache", dependencies=[Depends(check_secret)])
+def cache_stats():
+    return {"enabled": cache.enabled(), "stats": dict(cache.stats)}
+
+
 @app.get("/health")
 def health():
     return {"ok": True, "methods": list(METHODS)}
@@ -138,40 +149,61 @@ def analyze(body: AnalyzeIn):
     m = body.mining
     opts = MiningOptions(k=m.k, min_df=m.minDf, max_df=m.maxDf, ngram=m.ngram, seed=m.seed)
     try:
-        return fn(docs, body.preprocess.to_options(), opts)
+        return remember("analyze", body, lambda: fn(docs, body.preprocess.to_options(), opts))
     except (ValueError, RuntimeError) as e:
         raise HTTPException(422, str(e))
 
 
 @app.post("/match", dependencies=[Depends(check_secret)])
 def match(body: MatchIn):
-    return match_questions(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs], body.mode, body.top)
+    return remember("match", body, lambda: match_questions(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs], body.mode, body.top))
 
 
 @app.post("/thought-map", dependencies=[Depends(check_secret)])
 def map_thoughts(body: ThoughtMapIn):
-    return thought_map(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs], body.k)
+    return remember("thought-map", body, lambda: thought_map(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs], body.k))
+
+
+class MiningSettingsIn(BaseModel):
+    """텍스트 마이닝 설정(모둠별). method 는 지금 실제로 되는 것만 받는다."""
+    method: Literal["tfidf"] = "tfidf"
+    ratio: float = Field(default=1 / 30, gt=0, le=1)  # 기준 횟수 = 글 수 × ratio (올림)
+    min: int = Field(default=2, ge=1, le=50)
+    a: float = Field(default=0.6, ge=0, le=5)  # 영향력 = a×횟수 + b×낱말 개성
+    b: float = Field(default=0.4, ge=0, le=5)
+    exclude: list[str] = Field(default=[], max_length=300)
 
 
 class PhraseMapIn(BaseModel):
     questions: list[str] = Field(max_length=100)
     docs: list[DocIn] = Field(max_length=200)
+    settings: MiningSettingsIn = MiningSettingsIn()
 
 
 @app.post("/phrase-map", dependencies=[Depends(check_secret)])
 def map_phrases(body: PhraseMapIn):
     from phrases import phrase_map
 
-    return phrase_map(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs])
+    # 낱말 개성은 배경 글 수에 따라 달라지므로 그 수도 키에 넣는다(다른 모둠 글이 쌓이면 다시 계산)
+    run = lambda: phrase_map(body.questions, [Doc(id=d.id, title=d.title, text=d.text) for d in body.docs], settings=body.settings.model_dump())
+    hit = cache.get("res:phrase-map", [body.model_dump(), cache.bg_count()])
+    if hit is not None:
+        return hit
+    result = run()  # 처음 보는 글이면 여기서 배경 글 수가 늘어난다 → 늘어난 수로 저장
+    return cache.put("res:phrase-map", [body.model_dump(), cache.bg_count()], result)
 
 
 @app.post("/evidence", dependencies=[Depends(check_secret)])
 def evidence(body: EvidenceIn):
-    return evidence_candidates([{ "id": c.id, "keywords": c.keywords, "refs": [r.model_dump() for r in c.refs], "docs": [Doc(id=d.id, title=d.title, text=d.text) for d in c.docs] } for c in body.clusters])
+    return remember("evidence", body, lambda: evidence_candidates([{ "id": c.id, "keywords": c.keywords, "refs": [r.model_dump() for r in c.refs], "docs": [Doc(id=d.id, title=d.title, text=d.text) for d in c.docs] } for c in body.clusters]))
 
 
 @app.post("/facets", dependencies=[Depends(check_secret)])
 def facets(body: FacetsIn):
+    return remember("facets", body, lambda: _facets(body))
+
+
+def _facets(body: FacetsIn):
     opts = PreprocessOptions(pos="content", stopwords=[])
     rows = [{"name": f.name, "materials": {}} for f in body.facets]
     keywords = [[tokenize(word, opts)["tokens"] for word in facet.words] for facet in body.facets]

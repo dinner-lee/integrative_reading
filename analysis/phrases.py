@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 
 import numpy as np
@@ -204,60 +205,205 @@ def relations(texts: list[str], keys: list[str], top: int = 12, stopwords: list[
     return out, {k: v for k, v in forms.items() if k in used}
 
 
-def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwords: list[str] | None = None) -> dict:
-    """낱말 지도: 점 = 자료에 자주 나온 구(1~3어절 명사구)·서술어, 선 = 같은 문장에 함께 나온 짝.
-    점마다 문장 수(count)와 그 말이 든 실제 문장(최대 kwic개), 선마다 함께 나온 문장 수와 PMI.
-    inQuestion = 내 질문에 든 낱말과 겹치는 점."""
+# ── 낱말 지도 2.0: 띄어쓰기 묶음 세기 ─────────────────────────────────────────────
+# 흔한 뉴스 말(어느 기사에나 나오는 말). 배경 글이 아직 적을 때의 출발값으로만 쓰고, 글이 쌓이면 실제 배경 문서 빈도가 이긴다.
+GENERIC = set("""공식 사업 관계자 계획 예정 발표 진행 추진 지원 확대 강화 마련 제공 운영 방침 올해 지난해 내년 이날 오전 오후 기자 뉴스 사진 대표 회장
+대상 이후 이상 이하 가운데 확인 활용 기존 분야 공개 변경 방식 방안 결과 과정 필요 가능 예상 전망 설명 강조 계속 최대 최소 전체 다양 주요 중심 기반 도입 적용
+개선 구축 실시 시행 참여 협력 논의 검토 결정 계기 상황 수준 규모 차원 측면 입장 의견 지적 평가 기대 우려 목표 역할 의미 이유 사실 정도 시간 기간 단계 시작
+마지막 처음 이용 사용 포함 제외 증가 감소 유지 변화 영향 대응 해결 노력 준비 완료 선정 체결 개최 참석 방문 소개 전달 요청 제안 관심 주목 조사 분석 자료 정보 내용
+밝히다 말하다 전하다 설명하다 강조하다 덧붙이다 확인하다 진행하다 추진하다 지원하다 제공하다 마련하다 발표하다 예정이다 계획이다 통하다 위하다 대하다 따르다 관하다
+활용하다 필요하다 가능하다 다양하다 나타나다 나오다 받다 만들다 되다 하다 있다 없다""".split())
+BG_PRIOR_DOCS = 10  # 주제가 다른 배경 글이 이만큼 쌓이면 출발값(GENERIC)과 실제 빈도가 반반
+COMMON_RATE = 0.3  # 지금 자료에서 드문 말(글 10편 중 3편 아래)은 이 비율을 기준으로 견준다
+DEFAULT_SETTINGS = {"method": "tfidf", "ratio": 1 / 30, "min": 2, "a": 0.6, "b": 0.4, "exclude": []}
+JOIN_JOSA = {"JKO", "JKG"}  # 묶음 안쪽에 남겨도 되는 조사: 을·를·의 (「생성 모델을 개선」「모델의 위험」)
+
+
+def threshold(n_docs: int, ratio: float = 1 / 30, minimum: int = 2) -> int:
+    """낱말 지도에 한 낱말(1구)이 보이려면 넘어야 하는 횟수 = 글 수 × 비율(소수점 올림), 최소 minimum."""
+    return max(int(minimum), math.ceil(n_docs * ratio - 1e-9))
+
+
+def influence(count: int, most: int, distinct: float, a: float = 0.6, b: float = 0.4) -> float:
+    """영향력 = a×(정규화한 횟수) + b×(낱말 개성), 0~1. 횟수는 log로 눌러 가장 많은 낱말 대비 0~1."""
+    norm = math.log1p(count) / math.log1p(max(most, 1))
+    return round((a * norm + b * distinct) / ((a + b) or 1), 3)
+
+
+def units(sentence: str, stop: set[str], max_words: int = 3) -> list[tuple[int, int, str, tuple[str, ...]]]:
+    """문장을 띄어쓰기 단위(어절)로 놓고, 이름 말 어절이 이어진 1~max_words 어절 묶음을 모두 돌려준다.
+    (시작 어절, 끝 어절, 겉모양, 묶음 속 낱말들). 묶음 끝 어절의 조사(을·이·은·에서, ~이다)는 떼고,
+    안쪽 어절은 조사가 없거나 을·를·의일 때만 잇는다. 쉼표·따옴표를 넘어서는 잇지 않는다."""
+    text = clean_text(sentence)
+    toks = get_kiwi().tokenize(text)
+    words = []  # (낱말, 안쪽 겉모양, 앞과 이을 수 있나, 뒤와 이을 수 있나) 또는 None
+    at = 0
+    for m in re.finditer(r"\S+", text):
+        mine = []
+        while at < len(toks) and toks[at].start < m.end():
+            mine.append(toks[at])
+            at += 1
+        tag = lambda t: t.tag.split("-")[0]
+        punct = lambda t: tag(t)[0] == "S" and tag(t) not in ("SL", "SH", "SN")
+        lead = 0
+        while lead < len(mine) and punct(mine[lead]):
+            lead += 1
+        core = lead
+        while core < len(mine) and (tag(mine[core]) in NOUN or (tag(mine[core]) in GLUE and core > lead)):
+            core += 1
+        rest = mine[core:]
+        tail = [tag(t) for t in rest if not punct(t)]
+        # 끝 어절로 쓸 수 있는 모양: 이름 말 + (조사 | ~이다 | ~하다·되다)  예) 모델을, 모델이다, 개선하는 → 모델, 모델, 개선
+        ok = core > lead and (not tail or tail[0] in SUFFIX_VERB or all(k[0] == "J" or k == "VCP" or (k[0] == "E" and "VCP" in tail) for k in tail))
+        word = text[mine[lead].start : mine[core - 1].start + mine[core - 1].len] if ok else ""
+        if not ok or (tail and tail[0] in SUFFIX_VERB and len(word) < 2):  # 「말했다」의 「말」 같은 한 글자 줄기는 뺀다
+            words.append(None)
+            continue
+        joins = len(tail) == len(rest) and all(k in JOIN_JOSA for k in tail)  # 뒤 어절과 이어도 되나(쉼표·따옴표 없음, 조사는 을·를·의만)
+        words.append((word, text[mine[lead].start : m.end()], lead == 0, joins))
+    out = []
+    for i, w in enumerate(words):
+        if not w or w[0] in stop:
+            continue
+        for j in range(i, min(i + max_words, len(words))):
+            last = words[j]
+            if not last or (j > i and not (words[j - 1][3] and last[2])):
+                break
+            if last[0] in stop:
+                continue
+            parts = tuple(x[0] for x in words[i : j + 1])
+            if len(set(parts)) < len(parts) or (j == i and (len(w[0]) < 2 or w[0].isdigit())):
+                continue
+            out.append((i, j, " ".join([x[1] for x in words[i:j]] + [last[0]]), parts))
+    return out
+
+
+def doc_units(text: str, stop: set[str]) -> list[dict]:
+    """자료 한 편의 문장별 묶음·서술어. 자료 글 해시로 캐시한다(자료를 넣거나 빼도 다른 자료는 다시 세지 않는다).
+    처음 보는 글이면 그 글에 나온 낱말을 배경 문서 빈도에 더한다."""
+    import cache
     from mining import get_kiwi_sentences
 
+    def make():
+        rows = [{"s": s, "units": units(s, stop), "preds": predicates(s, stop)} for s in get_kiwi_sentences(text)]
+        cache.bg_add(cache.digest(text), {w for r in rows for u in r["units"] for w in u[3]} | {lemma for r in rows for lemma, _ in r["preds"]})
+        return rows
+
+    return cache.cached("doc-units", [text, sorted(stop)], make)
+
+
+def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwords: list[str] | None = None, settings: dict | None = None) -> dict:
+    """낱말 지도: 점 = 자료에 자주 나온 말(띄어쓰기 1~3묶음)·서술어, 선 = 같은 문장에 함께 나온 짝.
+    세는 법(형태소로 쪼개기 전에 띄어쓰기 단위로):
+    - 「생성 모델」과 「생성모델」은 띄어쓰기를 지운 같은 열쇠로 합친다. 보여 주는 모양은 더 자주 쓰인 쪽.
+    - 2묶음 넘는 말은 문장 2개 이상에 나오면 남긴다(더 긴 말 안에서만 나오면 긴 말만 남긴다).
+    - 한 낱말(1구)은 남은 긴 말 안에 든 자리(「생성 모델」 속 「생성」)를 빼고 센 횟수(count)가 기준(threshold) 이상일 때만 보인다. 빼기 전 횟수는 total.
+    점마다 count(문장 수), distinctiveness(낱말 개성 0~1), influence(영향력 0~1), 그 말이 든 문장(최대 kwic개)."""
+    import cache
+
+    cfg = {**DEFAULT_SETTINGS, **(settings or {})}
     stop = set(stopwords if stopwords is not None else DEFAULT_STOPWORDS) | EXTRA_STOP
+    key = lambda phrase: phrase.replace(" ", "")
+    excluded = {key(w) for w in cfg["exclude"]}
+    per_doc = [doc_units(d.text, stop) for d in docs]
+    rows = [(d.id, no, r) for d, rs in zip(docs, per_doc) for no, r in enumerate(rs, 1)]
+    # 1) 전체 횟수와 겉모양
+    total: Counter = Counter()
+    shapes: dict[str, Counter] = {}
+    parts: dict[str, tuple[str, ...]] = {}
+    inside: dict[str, Counter] = {}  # 짧은 말 → 그 말을 품은 긴 말별 문장 수
+    for _, _, r in rows:
+        seen = set()
+        for i, j, surface, ws in r["units"]:
+            k = key(surface)
+            shapes.setdefault(k, Counter())[surface] += 1
+            parts.setdefault(k, ws)
+            seen.add(k)
+        total.update(seen)
+        for a, b in {(key(u[2]), key(v[2])) for u in r["units"] for v in r["units"] if v[0] <= u[0] and u[1] <= v[1] and v[1] - v[0] > u[1] - u[0]}:
+            inside.setdefault(a, Counter())[b] += 1
+    shape = {k: max(c, key=lambda f: (c[f], f.count(" "))) for k, c in shapes.items()}
+    multi = lambda k: " " in shape[k]
+    long_kept = {k for k in total if multi(k) and total[k] >= 2 and not any(total[o] >= 2 and n >= total[k] for o, n in inside.get(k, {}).items())}
+    # 2) 한 낱말은 남은 긴 말에 덮이지 않은 자리만 센다
+    need = threshold(len(docs), cfg["ratio"], cfg["min"])
     sents: list[tuple[str, int, str, set[str]]] = []
     df: Counter = Counter()
     forms: dict[str, list[str]] = {}
     kind: dict[str, str] = {}
-    for d in docs:
-        for no, s in enumerate(get_kiwi_sentences(d.text), 1):
-            items = set(candidates(s, stop))
-            for p in items:
-                kind.setdefault(p, "phrase")
-            for lemma, surface in predicates(s, stop):
-                items.add(lemma)
-                kind[lemma] = "predicate"
-                f = forms.setdefault(lemma, [])
+    for mid, no, r in rows:
+        long_here = [(i, j) for i, j, surface, _ in r["units"] if j > i and key(surface) in long_kept]
+        items = set()
+        for i, j, surface, _ in r["units"]:
+            k = key(surface)
+            # 「빼기」한 긴 말도 자리는 차지한다(빼면 그 속 낱말이 대신 튀어나오지 않게)
+            if k in long_kept or (not multi(k) and j == i and not any(a <= i <= b for a, b in long_here)):
+                items.add(k)
+                f = forms.setdefault(k, [])
                 if surface not in f and len(f) < 6:
                     f.append(surface)
-            df.update(items)
-            sents.append((d.id, no, s, items))
-    # 더 긴 구 안에서만 나오는 짧은 구(「구조」⊂「구조 계산」)는 뺀다. 여러 어절 구를 조금 앞세운다.
-    terms = [t for t, c in df.items() if c >= 2 and not any(len(o) > len(t) and f" {t} " in f" {o} " and df[o] >= c for o in df)]
-    terms.sort(key=lambda t: (-df[t] * (0.75, 1.1, 1.2)[min(t.count(" "), 2)], t))
+        for lemma, surface in r["preds"]:
+            items.add(lemma)
+            kind[lemma] = "predicate"
+            shape.setdefault(lemma, lemma)
+            parts.setdefault(lemma, (lemma,))
+            f = forms.setdefault(lemma, [])
+            if surface not in f and len(f) < 6:
+                f.append(surface)
+        df.update(items)
+        sents.append((mid, no, r["s"], items))
+    passes = lambda k: k not in excluded and df[k] >= (2 if kind.get(k) == "predicate" or multi(k) else need)
+    terms = [k for k in df if passes(k)]
+    dropped = sorted((k for k in df if k not in excluded and kind.get(k) != "predicate" and not multi(k) and 2 <= df[k] < need), key=lambda k: -df[k])[:20]
+    # 3) 낱말 개성: 주제가 다른 글(배경)에 얼마나 흔한가. 여러 낱말 묶음은 가장 개성 있는 낱말을 따른다.
+    words = {w for k in terms for w in parts[k]}
+    here: Counter = Counter()  # 지금 자료에서 낱말이 나온 글 수
+    for rs in per_doc:
+        here.update({w for r in rs for u in r["units"] for w in u[3]} | {lemma for r in rs for lemma, _ in r["preds"]})
+    signature = [w for w, _ in sorted(here.items(), key=lambda x: (-x[1], x[0]))[:20]]
+    outside, bg = cache.bg_lookup(words, signature, {cache.digest(d.text) for d in docs})
+
+    def distinct(k: str) -> float:
+        """1 − (주제가 다른 글에서 나온 비율 ÷ 지금 자료에서 나온 비율). 지금 자료에만 유난히 많으면 1, 어디에나 비슷하게 나오면 0."""
+        def one(w):
+            rate = (bg.get(w, 0) + BG_PRIOR_DOCS * (0.9 if w in GENERIC else 0.02)) / (outside + BG_PRIOR_DOCS)
+            return max(0.0, 1 - rate / max(here[w] / max(len(docs), 1), COMMON_RATE))
+        return round(max(one(w) for w in parts[k]), 3)
+
+    most = max((df[k] for k in terms), default=1)
+    score = {k: (distinct(k), influence(df[k], most, distinct(k), cfg["a"], cfg["b"])) for k in terms}
+    terms.sort(key=lambda k: (-score[k][1], -df[k], k))
     chosen = terms[:top]
     keep = set(chosen)
     pair: Counter = Counter()
     hits: dict[str, list[dict]] = {t: [] for t in chosen}
     for mid, no, s, items in sents:
-        here = sorted(items & keep)
-        for t in here:
+        here_ = sorted(items & keep)
+        for t in here_:
             if len(hits[t]) < kwic:
                 hits[t].append({"materialId": mid, "sentenceNumber": no, "sentence": s})
-        for i, a in enumerate(here):
-            for b in here[i + 1 :]:
+        for i, a in enumerate(here_):
+            for b in here_[i + 1 :]:
                 if a not in b and b not in a:
                     pair[(a, b)] += 1
     n = max(len(sents), 1)
     floor = 2 if sum(1 for c in pair.values() if c >= 2) >= 10 else 1
-    links = [{"source": a, "target": b, "count": c, "pmi": round(math.log2(c * n / (df[a] * df[b])), 3)} for (a, b), c in pair.items() if c >= floor]
+    links = [{"source": shape[a], "target": shape[b], "count": c, "pmi": round(math.log2(c * n / (df[a] * df[b])), 3)} for (a, b), c in pair.items() if c >= floor]
     links.sort(key=lambda r: (-r["count"], -r["pmi"], r["source"], r["target"]))
     links = links[: top * 2]
-    most = max((r["count"] for r in links), default=1)
+    top_count = max((r["count"] for r in links), default=1)
     for r in links:
-        r["w"] = round(r["count"] / most, 3)
+        r["w"] = round(r["count"] / top_count, 3)
         r["words"] = []
-    qwords = {w for q in questions for w in candidates(q, stop)} | {lemma for q in questions for lemma, _ in predicates(q, stop)}
+    qwords = {key(w) for q in questions for w in candidates(q, stop)} | {lemma for q in questions for lemma, _ in predicates(q, stop)}
     qwords = {w for w in qwords if len(w) >= 2}
-    nodes = [{"id": t, "type": "s", "kind": kind[t], "text": t, "count": df[t], "cluster": 1 if kind[t] == "predicate" else 0,
-              "inQuestion": any(w in t or t in w for w in qwords), "forms": forms.get(t, [t]), "hits": hits[t]} for t in chosen]
-    return {"nodes": nodes, "links": links, "sentences": len(sents)}
+    nodes = [{"id": shape[t], "type": "s", "kind": kind.get(t, "phrase"), "text": shape[t], "count": df[t], "total": total.get(t, df[t]),
+              "distinctiveness": score[t][0], "influence": score[t][1], "distinctive": score[t][0] >= 0.5,
+              "cluster": 1 if kind.get(t) == "predicate" else 0,
+              "inQuestion": any(w in t or t in w for w in qwords), "forms": forms.get(t, [shape[t]]), "hits": hits[t]} for t in chosen]
+    return {"nodes": nodes, "links": links, "sentences": len(sents), "docs": len(docs), "threshold": need,
+            "dropped": [{"text": shape[k], "count": df[k]} for k in dropped], "backgroundDocs": outside,
+            "method": "띄어쓰기 묶음 빈도(n-gram) + 배경 문서 빈도로 낱말 개성(IDF 계열) · 선은 같은 문장 동시 출현(PMI)", "settings": cfg}
 
 
 def default_encoder():

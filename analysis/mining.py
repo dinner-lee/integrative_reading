@@ -20,6 +20,7 @@ from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 from sklearn.metrics import silhouette_score
 from sklearn.metrics.pairwise import cosine_similarity
 
+import cache
 from preprocess import PreprocessOptions, tokenize
 
 
@@ -378,24 +379,53 @@ def get_embedding_model():
     return _embedding_model
 
 
+def _texts_tokens_vectors(questions: list[str], docs: list[Doc], want_vectors: bool):
+    """질문·자료의 문장, 내용어 토큰, 뜻 벡터를 캐시에서 꺼내고 없는 것만 계산한다.
+    자료는 글 내용, 질문은 질문 글의 해시가 키 → 자료 하나를 넣으면 그 자료만, 질문을 고치면 그 질문만 새로 계산.
+    돌려주는 값: (문장 목록[(doc, 번호, 문장)], 토큰 목록(질문 먼저), 벡터 행렬 또는 None). 벡터 계산이 실패하면 예외를 그대로 낸다."""
+    content = PreprocessOptions(pos="content")
+    q_tokens = [cache.cached("q-tokens", q, lambda q=q: tokenize(q, content)["tokens"]) or [] for q in questions]
+
+    def parts(text):
+        sents = get_kiwi_sentences(text)
+        return {"sents": sents, "tokens": [tokenize(s, content)["tokens"] for s in sents]}
+
+    doc_parts = [cache.cached("doc-parts", d.text, lambda d=d: parts(d.text)) for d in docs]
+    sentences = [(d, number, s) for d, p in zip(docs, doc_parts) for number, s in enumerate(p["sents"], 1)]
+    tokens = q_tokens + [t for p in doc_parts for t in p["tokens"]]
+    if not want_vectors:
+        return sentences, tokens, None
+    keys = [("q-emb", q) for q in questions] + [("doc-emb", d.text) for d, p in zip(docs, doc_parts) if p["sents"]]
+    groups = [[q] for q in questions] + [p["sents"] for p in doc_parts if p["sents"]]
+    found = [cache.get(ns, key) for ns, key in keys]
+    need = [t for g, v in zip(groups, found) if v is None for t in g]
+    if need:  # 없는 것만 한 번에 모아 모델에 넣는다
+        new = np.asarray(get_embedding_model().encode(need))
+        at = 0
+        for i, (g, v) in enumerate(zip(groups, found)):
+            if v is None:
+                found[i] = cache.put(*keys[i], new[at : at + len(g)])
+                at += len(g)
+    return sentences, tokens, np.vstack(found) if found else np.zeros((0, 1))
+
+
 def match_questions(questions: list[str], docs: list[Doc], mode: str = "tfidf", top: int = 3) -> dict:
     """질문과 문장의 낱말 및 선택한 임베딩 유사도를 비교한다."""
-    sentences = [(doc.id, number, sentence) for doc in docs
-                 for number, sentence in enumerate(get_kiwi_sentences(doc.text), 1)]
-    texts = questions + [s[2] for s in sentences]
-    tokens = [tokenize(text, PreprocessOptions(pos="content"))["tokens"] for text in texts]
+    want = mode in ("emb", "hybrid") and bool(questions)
+    vectors, fallback = None, False
+    try:
+        found, tokens, vectors = _texts_tokens_vectors(questions, docs, want)
+    except Exception:  # 뜻 모델을 못 쓰면 낱말 비교만
+        found, tokens, _ = _texts_tokens_vectors(questions, docs, False)
+        fallback = True
+    sentences = [(doc.id, number, sentence) for doc, number, sentence in found]
     tfidf = np.zeros((len(questions), len(sentences)))
     if any(tokens) and sentences and questions:
         matrix = TfidfVectorizer(analyzer=_identity).fit_transform(tokens)
         tfidf = cosine_similarity(matrix[:len(questions)], matrix[len(questions):])
     embedding = None
-    fallback = False
-    if mode in ("emb", "hybrid") and questions and sentences:
-        try:
-            vectors = get_embedding_model().encode(texts)
-            embedding = np.clip(cosine_similarity(vectors[:len(questions)], vectors[len(questions):]), 0, 1)
-        except Exception:
-            fallback = True
+    if vectors is not None and sentences:
+        embedding = np.clip(cosine_similarity(vectors[:len(questions)], vectors[len(questions):]), 0, 1)
     scores = tfidf if embedding is None else embedding if mode == "emb" else (tfidf + embedding) / 2
     results = []
     for q, row in enumerate(scores):
@@ -418,7 +448,9 @@ def match_questions(questions: list[str], docs: list[Doc], mode: str = "tfidf", 
 
 def get_kiwi_sentences(text: str) -> list[str]:
     from preprocess import get_kiwi
-    return [s.text for s in get_kiwi().split_into_sents(text) if s.text.strip()]
+    split = lambda: [s.text for s in get_kiwi().split_into_sents(text) if s.text.strip()]
+    # 자료 한 편처럼 긴 글만 캐시(짧은 글은 계산이 캐시 조회보다 빠르다)
+    return cache.cached("sents", text, split) if len(text) >= 200 else split()
 
 
 def evidence_candidates(clusters: list[dict]) -> dict:
@@ -457,27 +489,30 @@ def evidence_candidates(clusters: list[dict]) -> dict:
 def thought_map(questions: list[str], docs: list[Doc], k: int | None = None) -> dict:
     """질문에 가까운 문장을 모아 의미와 낱말로 연결한다."""
 
-    sentences = [(d, number, s.strip()) for d in docs
-                 for number, s in enumerate(get_kiwi_sentences(d.text), 1)
-                 if 15 <= len(s.strip()) <= 220]
     nodes = [{"id": f"q{i}", "type": "q", "text": q} for i, q in enumerate(questions)]
+    fallback = False
+    try:
+        found, tokens, vectors = _texts_tokens_vectors(questions, docs, bool(questions))
+    except Exception:
+        found, tokens, vectors = *_texts_tokens_vectors(questions, docs, False)[:2], None
+        fallback = True
+    nq = len(questions)
+    keep = [i for i, (_, _, s) in enumerate(found) if 15 <= len(s.strip()) <= 220]
+    sentences = [(found[i][0], found[i][1], found[i][2].strip()) for i in keep]
     if not questions or not sentences:
         return {"nodes": nodes, "links": [], "clusters": [], "fallback": False}
     texts = questions + [s for _, _, s in sentences]
-    content = [tokenize(t, PreprocessOptions(pos="content"))["tokens"] for t in texts]
-    fallback = False
-    try:
-        vectors = np.asarray(get_embedding_model().encode(texts))
+    content = tokens[:nq] + [tokens[nq + i] for i in keep]
+    if vectors is not None:
+        vectors = vectors[list(range(nq)) + [nq + i for i in keep]]
         sim = cosine_similarity(vectors)
-    except Exception:
-        fallback = True
+    else:
         if any(content):
             vectors = TfidfVectorizer(analyzer=_identity).fit_transform(content)
             sim = cosine_similarity(vectors)
         else:
             vectors = np.zeros((len(texts), 1))
             sim = np.zeros((len(texts), len(texts)))
-    nq = len(questions)
     selected = sorted({int(j) for row in sim[:nq, nq:] for j in np.argsort(-row, kind="stable")[:8]})
     n = len(selected)
     # KMeans also accepts sparse TF-IDF vectors; identical vectors can yield fewer labels.
