@@ -17,11 +17,11 @@ import { Canvas, LAYOUT_GAP as G, ToolPalette, WindowFrame, extentOf, useLayout,
  * 창: 낱말 표(한 줄 = 낱말 하나, 열 머리로 정렬, 열 머리에서 바로 기준·계수 조정) · 낱말 지도 미리보기(점 그림) · 뺀 낱말.
  * 값을 바꾸면 곧바로 표가 다시 정렬되고 흐려진다(저장 전 미리보기). 「적용」을 눌러야 모둠에 저장된다.
  */
-type Settings = { method: "tfidf" | "lda" | "deep"; ratio: number; min: number; a: number; b: number; exclude: string[]; merge: boolean; noise: boolean; top: number; phraseShare: number; phraseBoost: number; topics: number; seed: number; byQuestion: boolean };
+type Settings = { method: "tfidf" | "lda" | "deep"; ratio: number; min: number; a: number; b: number; exclude: string[]; merge: boolean; noise: boolean; top: number; phraseShare: number; phraseBoost: number; topics: number; seed: number; byQuestion: boolean; longPhrase: number };
 type Saved = { settings: Settings; prev: Settings | null; defaults: Settings };
 type Status = "map" | "rank" | "below" | "excluded" | "folded" | "noise";
-type Row = { text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number; status: Status; rank: number | null; into: string | null; topic?: number | null };
-type Side = { nodes: { text: string }[]; table: Row[]; top: number; phraseStages?: { all: number; twoPlus: number; kept: number; afterNoise: number; afterFold: number; onMap: number }; threshold: number; docs: number; method: string; methodUsed?: string; notice?: string | null; topics?: { id: number; name: string; size: number; words: { text: string }[]; sentences: { sentence: string }[] }[]; backgroundDocs: number };
+type Row = { text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number; status: Status; rank: number | null; into: string | null; topic?: number | null; words?: number };
+type Side = { nodes: { text: string }[]; table: Row[]; top: number; phraseStages?: { all: number; twoPlus: number; kept: number; afterNoise: number; afterFold: number; onMap: number; longAll: number; longTwoPlus: number; longAfterFold: number; longOnMap: number }; threshold: number; docs: number; method: string; methodUsed?: string; notice?: string | null; topics?: { id: number; name: string; size: number; words: { text: string }[]; sentences: { sentence: string }[] }[]; backgroundDocs: number };
 type Preview = { before: Side; after: Side };
 type Tool = "table" | "map" | "excluded";
 type Col = "rank" | "text" | "count" | "distinctiveness" | "influence" | "status";
@@ -43,8 +43,8 @@ const same = (a: Settings, b: Settings) => JSON.stringify(a) === JSON.stringify(
 const squash = (s: string) => s.replace(/\s+/g, "");
 const errorText = (e: unknown, fallback: string) => (e instanceof ClientApiError && e.status < 500 ? e.message : fallback);
 /** 설정 값 이름(되돌리기 알림·바뀐 것 세기에 쓴다) */
-const LABELS: Record<keyof Settings, string> = { method: "방식", ratio: "기준 비율", min: "기준 최솟값", a: "횟수 계수 a", b: "개성 계수 b", exclude: "뺀 낱말", merge: "겹치는 말 접기", noise: "잡음 빼기", top: "지도에 올릴 개수", phraseShare: "구 우선", phraseBoost: "구 가산", topics: "주제 수", seed: "난수 씨앗", byQuestion: "내 질문 우선" };
-const show = (k: keyof Settings, v: Settings[keyof Settings]) => (k === "ratio" ? `글 ${Math.round(1 / (v as number))}개당 1` : k === "phraseShare" ? `${Math.round((v as number) * 100)}%` : typeof v === "boolean" ? (v ? "켬" : "끔") : Array.isArray(v) ? `${v.length}개` : String(v));
+const LABELS: Record<keyof Settings, string> = { method: "방식", ratio: "기준 비율", min: "기준 최솟값", a: "횟수 계수 a", b: "개성 계수 b", exclude: "뺀 낱말", merge: "겹치는 말 접기", noise: "잡음 빼기", top: "지도에 올릴 개수", phraseShare: "구 우선", phraseBoost: "구 가산", topics: "주제 수", seed: "난수 씨앗", byQuestion: "내 질문 우선", longPhrase: "긴 구 보이기" };
+const show = (k: keyof Settings, v: Settings[keyof Settings]) => (k === "ratio" ? `글 ${Math.round(1 / (v as number))}개당 1` : k === "phraseShare" || k === "longPhrase" ? `${Math.round((v as number) * 100)}%` : typeof v === "boolean" ? (v ? "켬" : "끔") : Array.isArray(v) ? `${v.length}개` : String(v));
 /** 두 설정 사이에 바뀐 것: [이름, 앞 값, 뒤 값]. 뺀 낱말은 낱말 하나를 하나로 센다. */
 function changes(from: Settings, to: Settings) {
   const out: { label: string; text: string }[] = [];
@@ -155,7 +155,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [picked, setPicked] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
-  const [onlyPhrases, setOnlyPhrases] = useState(false);
+  const [onlyPhrases, setOnlyPhrases] = useState<0 | 2 | 3>(0); // 거름: 0 전체, 2 구만, 3 세 묶음 넘는 구만
   const [wide, setWide] = useState(true);
   const [ask, setAsk] = useState<{ kind: "discard" } | { kind: "leave"; go: () => void } | null>(null); // 확인 창
   const pass = useRef(false); // 확인 뒤 다시 누르는 동안은 지킴이를 건너뛴다 // 작업대 크게: 페이지 칸을 벗어나 화면 폭(최대 1280)까지
@@ -188,7 +188,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
     const kids = new Map<string, typeof all>();
     for (const r of all) if (r.status === "folded" && r.into && texts.has(r.into)) kids.set(r.into, [...(kids.get(r.into) ?? []), r]);
     const isPhrase = (r: Row) => r.kind !== "predicate" && r.text.includes(" ");
-    const tops = all.filter((r) => !(r.status === "folded" && r.into && texts.has(r.into)) && (!onlyPhrases || isPhrase(r)));
+    const tops = all.filter((r) => !(r.status === "folded" && r.into && texts.has(r.into)) && (!onlyPhrases || (isPhrase(r) && (r.words ?? 2) >= onlyPhrases)));
     const dir = sort.asc ? 1 : -1;
     const val = (r: (typeof all)[number]) => (sort.col === "rank" ? (r.rank ?? 9999) : sort.col === "status" ? STATUS[r.status].order : r[sort.col]);
     if (sort.col !== "rank" || !sort.asc) tops.sort((x, y) => { const a = val(x), b = val(y); return (typeof a === "string" ? a.localeCompare(b as string, "ko") : (a as number) - (b as number)) * dir; });
@@ -306,7 +306,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
               </button>
             ) : null}
             <span className={clsx("break-keep font-medium", dim && "opacity-45", r.status === "excluded" && "line-through")}>{r.text}</span>
-            {r.kind === "predicate" ? <span className="shrink-0 text-[10.5px] text-ink-3">서술어</span> : r.text.includes(" ") ? <span className="shrink-0 rounded bg-accent/12 px-1 text-[10.5px] font-semibold text-accent" title="두 묶음 넘는 말(구)">구</span> : null}
+            {r.kind === "predicate" ? <span className="shrink-0 text-[10.5px] text-ink-3">서술어</span> : r.text.includes(" ") ? <span className="shrink-0 rounded bg-accent/12 px-1 text-[10.5px] font-semibold text-accent" title={`${r.words ?? 2}묶음짜리 말(구)`}>구{r.words ?? 2}</span> : null}
             {r.mark ? <span className={clsx("shrink-0 rounded-full px-1.5 text-[10.5px] font-semibold", r.mark === "new" ? "bg-ok/20 text-ok" : "bg-bad/15 text-bad")}>{r.mark === "new" ? "＋새로" : "－빠짐"}</span> : null}
           </span>
         </td>
@@ -330,8 +330,12 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
     table: (
       <div className={clsx("transition-opacity duration-200", loading && "opacity-60")} data-testid="ms-table">
         <p className="border-b border-line bg-paper-2 px-3 py-1.5 text-[12px] text-ink-2"><b className="text-warn">기준 횟수</b> — 이보다 적게 나온 낱말은 지도에서 뺍니다. 열 머리를 누르면 정렬, 줄의 「빼기」로 낱말을 뺄 수 있어요.
-          <label className="ml-2 inline-flex cursor-pointer items-center gap-1 whitespace-nowrap font-semibold text-ink"><input type="checkbox" checked={onlyPhrases} onChange={(e) => setOnlyPhrases(e.target.checked)} className="h-3.5 w-3.5 cursor-pointer accent-[var(--accent)]" aria-label="구만 보기" />구만 보기</label>
-          {preview?.after.phraseStages ? <span className="mt-0.5 block text-ink-3" data-testid="ms-stages">구(두 묶음 넘는 말) 후보 {preview.after.phraseStages.all}개 → 문장 2개 이상 {preview.after.phraseStages.twoPlus} → 더 긴 구에 묻힌 것·잡음 빼고 {preview.after.phraseStages.afterNoise} → 겹치는 말 접고 {preview.after.phraseStages.afterFold} → 지도에 {preview.after.phraseStages.onMap}개. 구는 문장 2개 이상, 한 낱말은 구 밖에서 {need}회 이상 나와야 지도에 올라요.</span> : null}</p>
+          <label className="ml-2 inline-flex cursor-pointer items-center gap-1 whitespace-nowrap font-semibold text-ink">보기
+            <select value={onlyPhrases} onChange={(e) => setOnlyPhrases(Number(e.target.value) as 0 | 2 | 3)} aria-label="묶음 수로 거르기" className="h-6 cursor-pointer rounded-md border border-line bg-surface px-1 text-[12px]">
+              <option value={0}>전체</option><option value={2}>구만(2묶음 이상)</option><option value={3}>긴 구만(3묶음 이상)</option>
+            </select>
+          </label>
+          {preview?.after.phraseStages ? <span className="mt-0.5 block text-ink-3" data-testid="ms-stages">구(두 묶음 넘는 말) 후보 {preview.after.phraseStages.all}개 → 문장 2개 이상 {preview.after.phraseStages.twoPlus} → 더 긴 구에 묻힌 것·잡음 빼고 {preview.after.phraseStages.afterNoise} → 겹치는 말 접고 {preview.after.phraseStages.afterFold} → 지도에 {preview.after.phraseStages.onMap}개. 그중 긴 구(3묶음 이상): 후보 {preview.after.phraseStages.longAll} → 문장 2개 이상 {preview.after.phraseStages.longTwoPlus} → 접고 {preview.after.phraseStages.longAfterFold} → 지도에 {preview.after.phraseStages.longOnMap}개. 구는 문장 2개 이상, 한 낱말은 구 밖에서 {need}회 이상 나와야 지도에 올라요.</span> : null}</p>
         <table className="w-full min-w-[756px] table-fixed border-separate border-spacing-0 text-[13px]">
           {/* 빼기·상태는 낱말 바로 옆(좁은 폭에서 가로로 밀지 않아도 뺄 수 있게), 숫자 열 3개는 같은 폭 */}
           <colgroup><col style={{ width: 40 }} /><col /><col style={{ width: 66 }} /><col style={{ width: 88 }} /><col style={{ width: 150 }} /><col style={{ width: 150 }} /><col style={{ width: 150 }} /></colgroup>
@@ -427,6 +431,11 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
           구 우선
           <input type="range" min={0} max={1} step={0.05} value={draft.phraseShare} disabled={!editable} onChange={(e) => set({ phraseShare: Number(e.target.value) })} className="w-24 cursor-pointer accent-[var(--accent)]" aria-label="구 우선 정도" />
           <b className="w-9 tabular-nums">{Math.round(draft.phraseShare * 100)}%</b>
+        </label>
+        <label className={check} title="세 묶음 넘는 긴 구를 얼마나 드러낼지. 올리면 4묶음까지 세고, 조사가 달라도 같은 구로 합치고(「생성 모델을 개선」=「생성 모델의 개선」), 긴 구가 자주 나오면 짧은 구 대신 대표로 올리고, 긴 구의 영향력과 지도 자리 몫을 키워요. 0%면 3묶음까지만 세요.">
+          긴 구 보이기
+          <input type="range" min={0} max={1} step={0.1} value={draft.longPhrase} disabled={!editable} onChange={(e) => set({ longPhrase: Number(e.target.value) })} className="w-24 cursor-pointer accent-[var(--accent)]" aria-label="긴 구 보이기" />
+          <b className="w-9 tabular-nums">{Math.round(draft.longPhrase * 100)}%</b>
         </label>
         <span className="ml-auto flex flex-wrap items-center justify-end gap-1.5" data-testid="ms-actions">
           {dirty ? <span className="rounded-full bg-warn/15 px-2.5 py-1 text-[12.5px] font-semibold text-warn" title={changed.map((c) => c.text).join("\n")} data-testid="ms-changed">바뀐 것 {changed.length}개</span> : null}

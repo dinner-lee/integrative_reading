@@ -215,7 +215,7 @@ GENERIC = set("""공식 사업 관계자 계획 예정 발표 진행 추진 지�
 활용하다 필요하다 가능하다 다양하다 나타나다 나오다 받다 만들다 되다 하다 있다 없다""".split())
 BG_PRIOR_DOCS = 10  # 주제가 다른 배경 글이 이만큼 쌓이면 출발값(GENERIC)과 실제 빈도가 반반
 COMMON_RATE = 0.3  # 지금 자료에서 드문 말(글 10편 중 3편 아래)은 이 비율을 기준으로 견준다
-DEFAULT_SETTINGS = {"method": "tfidf", "ratio": 1 / 30, "min": 2, "a": 0.6, "b": 0.4, "exclude": [], "merge": True, "noise": True, "top": 30, "phraseShare": 0.5, "phraseBoost": 1.3, "topics": 0, "seed": 42, "byQuestion": True}
+DEFAULT_SETTINGS = {"method": "tfidf", "ratio": 1 / 30, "min": 2, "a": 0.6, "b": 0.4, "exclude": [], "merge": True, "noise": True, "top": 30, "phraseShare": 0.5, "phraseBoost": 1.3, "topics": 0, "seed": 42, "byQuestion": True, "longPhrase": 0.3}
 # 같은 뜻을 다르게 쓴 말(왼쪽 → 오른쪽으로 합침). ponytail: 손으로 적은 작은 표. 더 필요해지면 모둠 설정에서 받게 할 것.
 ALIASES = {"인공지능": "AI", "에이아이": "AI", "챗지피티": "챗GPT", "ChatGPT": "챗GPT"}
 MAX_PER_CORE = 3  # 같은 핵심 낱말을 품은 구는 지도에 이만큼만, 나머지는 대표 점의 variants 로 접는다
@@ -319,9 +319,9 @@ def deep_scores(questions: list[str], docs, terms: list[str], shape: dict, df, d
     return scores, [pool[i] for i in chosen] + terms[limit:], {t: mat[i] for i, t in enumerate(pool)}
 
 
-def units(sentence: str, stop: set[str], max_words: int = 3) -> list[tuple[int, int, str, tuple[str, ...]]]:
+def units(sentence: str, stop: set[str], max_words: int = 3) -> list[tuple[int, int, str, tuple[str, ...], bool]]:
     """문장을 띄어쓰기 단위(어절)로 놓고, 이름 말 어절이 이어진 1~max_words 어절 묶음을 모두 돌려준다.
-    (시작 어절, 끝 어절, 겉모양, 묶음 속 낱말들). 묶음 끝 어절의 조사(을·이·은·에서, ~이다)는 떼고,
+    (시작 어절, 끝 어절, 겉모양, 묶음 속 낱말들, 문장 조각인가). 문장 조각 = 「건설기준을 활용(하다)」처럼 조사 뒤 ~하다 줄기로 끝나는 묶음. 묶음 끝 어절의 조사(을·이·은·에서, ~이다)는 떼고,
     안쪽 어절은 조사가 없거나 을·를·의일 때만 잇는다. 쉼표·따옴표를 넘어서는 잇지 않는다."""
     text = clean_text(sentence)
     toks = get_kiwi().tokenize(text)
@@ -349,7 +349,7 @@ def units(sentence: str, stop: set[str], max_words: int = 3) -> list[tuple[int, 
             words.append(None)
             continue
         joins = len(tail) == len(rest) and all(k in JOIN_JOSA for k in tail)  # 뒤 어절과 이어도 되나(쉼표·따옴표 없음, 조사는 을·를·의만)
-        words.append((word, text[mine[lead].start : m.end()], lead == 0, joins))
+        words.append((word, text[mine[lead].start : m.end()], lead == 0, joins, bool(tail) and tail[0] in SUFFIX_VERB))
     out = []
     for i, w in enumerate(words):
         if not w or w[0] in stop:
@@ -363,7 +363,7 @@ def units(sentence: str, stop: set[str], max_words: int = 3) -> list[tuple[int, 
             parts = tuple(x[0] for x in words[i : j + 1])
             if len(set(parts)) < len(parts) or (j == i and (len(w[0]) < 2 or w[0].isdigit())):
                 continue
-            out.append((i, j, " ".join([x[1] for x in words[i:j]] + [last[0]]), parts))
+            out.append((i, j, " ".join([x[1] for x in words[i:j]] + [last[0]]), parts, j > i and last[4] and words[j - 1][1] != words[j - 1][0]))
     return out
 
 
@@ -374,7 +374,7 @@ def doc_units(text: str, stop: set[str]) -> list[dict]:
     from mining import get_kiwi_sentences
 
     def make():
-        rows = [{"s": s, "units": units(s, stop), "preds": predicates(s, stop)} for s in get_kiwi_sentences(text)]
+        rows = [{"s": s, "units": units(s, stop, 4), "preds": predicates(s, stop)} for s in get_kiwi_sentences(text)]
         cache.bg_add(cache.digest(text), {w for r in rows for u in r["units"] for w in u[3]} | {lemma for r in rows for lemma, _ in r["preds"]})
         return rows
 
@@ -401,7 +401,11 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
 
     excluded = {key(w) for w in cfg["exclude"]}
     per_doc = [doc_units(d.text, stop) for d in docs]
-    rows = [(d.id, no, r) for d, rs in zip(docs, per_doc) for no, r in enumerate(rs, 1)]
+    # 긴 구 보이기(L): 0이면 3묶음까지·조사까지 같아야 같은 구. 0보다 크면 4묶음까지 세고, 조사가 달라도 같은 구로 합치고(「생성 모델을 개선」=「생성 모델의 개선」),
+    # 「건설기준을 활용(하다)」 같은 문장 조각은 뺀다.
+    L = float(cfg["longPhrase"])
+    keyed = lambda r: [(i, j, surface, ws, key(" ".join(ws)) if L > 0 and j > i else key(surface)) for i, j, surface, ws, frag in r["units"] if j - i < (4 if L > 0 else 3) and not (frag and L > 0)]
+    rows = [(d.id, no, {**r, "units": keyed(r)}) for d, rs in zip(docs, per_doc) for no, r in enumerate(rs, 1)]
     # 1) 전체 횟수와 겉모양
     total: Counter = Counter()
     shapes: dict[str, Counter] = {}
@@ -409,13 +413,12 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
     inside: dict[str, Counter] = {}  # 짧은 말 → 그 말을 품은 긴 말별 문장 수
     for _, _, r in rows:
         seen = set()
-        for i, j, surface, ws in r["units"]:
-            k = key(surface)
+        for i, j, surface, ws, k in r["units"]:
             shapes.setdefault(k, Counter())[surface] += 1
             parts.setdefault(k, tuple(dict.fromkeys(alias(w) for w in ws)))
             seen.add(k)
         total.update(seen)
-        for a, b in {(key(u[2]), key(v[2])) for u in r["units"] for v in r["units"] if v[0] <= u[0] and u[1] <= v[1] and v[1] - v[0] > u[1] - u[0]}:
+        for a, b in {(u[4], v[4]) for u in r["units"] for v in r["units"] if v[0] <= u[0] and u[1] <= v[1] and v[1] - v[0] > u[1] - u[0]}:
             inside.setdefault(a, Counter())[b] += 1
     # 보여 주는 모양: 띄어 쓴 모양이 있으면 그것(「생성 모델」), 없으면 가장 자주 쓰인 모양. 같은 뜻 합치기로 들어온 모양(「인공지능 AI」→AI)은 후보에서 뺀다.
     shape = {k: max([f for f in c if f.replace(" ", "") == k] or c, key=lambda f: (" " in f, c[f])) for k, c in shapes.items()}
@@ -428,10 +431,9 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
     forms: dict[str, list[str]] = {}
     kind: dict[str, str] = {}
     for mid, no, r in rows:
-        long_here = [(i, j) for i, j, surface, _ in r["units"] if j > i and key(surface) in long_kept]
+        long_here = [(i, j) for i, j, _, _, k in r["units"] if j > i and k in long_kept]
         items = set()
-        for i, j, surface, _ in r["units"]:
-            k = key(surface)
+        for i, j, surface, _, k in r["units"]:
             # 「빼기」한 긴 말도 자리는 차지한다(빼면 그 속 낱말이 대신 튀어나오지 않게)
             if k in long_kept or (not multi(k) and j == i and not any(a <= i <= b for a, b in long_here)):
                 items.add(k)
@@ -473,10 +475,52 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
 
     most = max((df[k] for k in terms), default=1)
     # 구는 한 낱말보다 횟수가 적게 마련이라 횟수에 길이 가산을 준다(2묶음 ×phraseBoost, 3묶음은 그 가산의 5/3배: 1.3 → 1.5)
-    boost = lambda k: 1 if kind.get(k) == "predicate" or not multi(k) else cfg["phraseBoost"] if shape[k].count(" ") == 1 else 1 + (cfg["phraseBoost"] - 1) * 5 / 3
+    n_words = lambda k: len(parts[k]) if kind.get(k) != "predicate" and multi(k) else 1
+    # 2묶음 ×phraseBoost, 3묶음은 그 가산의 5/3배(1.3 → 1.5), 긴 구 보이기 L 만큼 3묶음 +0.5L · 4묶음 +1.0L 을 더 준다
+    boost = lambda k: 1 if n_words(k) < 2 else cfg["phraseBoost"] if n_words(k) == 2 else 1 + (cfg["phraseBoost"] - 1) * 5 / 3 + L * 0.5 * (n_words(k) - 2)
     score = {k: (distinct(k), influence(min(df[k] * boost(k), most), most, distinct(k), cfg["a"], cfg["b"])) for k in cands}
     terms.sort(key=lambda k: (-score[k][1], -df[k], k))
-    # 방식: tfidf 는 위 순서 그대로. lda·deep 은 지도 후보의 점수와 순서를 바꾼다(못 쓰는 상황이면 이유를 알리고 tfidf 로).
+    # 겹치는 말 접기: 구의 핵심 낱말 = 그 속에서 가장 자주 나온 낱말. 핵심 낱말마다 영향력 순으로 구 MAX_PER_CORE 개를 지도 후보로 남기고
+    # 넘치는 구는 남은 첫 구의 variants 로 접는다(구가 대표). 한 낱말은 구 밖에서 따로 쓰인 횟수가 기준을 넘을 때만 따로 오른다.
+    is_phrase = lambda k: kind.get(k) != "predicate" and multi(k)
+    stages = {"all": sum(1 for k in total if multi(k)), "twoPlus": sum(1 for k in total if multi(k) and total[k] >= 2), "kept": len(long_kept),
+              "afterNoise": sum(1 for k in terms if is_phrase(k)),  # 구(2묶음 이상)가 단계마다 몇 개 남는지. long* = 3묶음 넘는 구
+              "longAll": sum(1 for k in total if multi(k) and len(parts[k]) >= 3), "longTwoPlus": sum(1 for k in total if multi(k) and len(parts[k]) >= 3 and total[k] >= 2),
+              "longAfterNoise": sum(1 for k in terms if n_words(k) >= 3)}
+    variants: dict[str, list[dict]] = {k: [{"text": f, "count": n} for f, n in shapes.get(k, {}).items() if f.replace(" ", "") != shape[k].replace(" ", "")] for k in terms}
+    into: dict[str, str] = {}
+    if cfg["merge"]:
+        kept, folded = {}, set()
+
+        def fold(k, home):
+            folded.add(k)
+            into[k] = home
+            variants[home].append({"text": shape[k], "count": df[k]})
+
+        # 짧은 구부터(2묶음 → 3 → 4), 같은 길이면 영향력 순. 이미 남긴 구를 품은 더 긴 구가 나오면:
+        # - 긴 구 횟수가 짧은 구 횟수의 (1−L) 이상이면 긴 구가 대표(짧은 구가 긴 구 밖에서 2문장 넘게 따로 쓰이면 둘 다, 아니면 짧은 구를 긴 구 아래로)
+        # - 아니면 지금처럼 긴 구를 짧은 구 아래로 접는다.
+        for k in sorted((k for k in terms if is_phrase(k)), key=n_words):
+            core = max(parts[k], key=lambda w: (total.get(w, 0), w))
+            mine = kept.setdefault(core, [])
+            inner = next((p for p in mine if p in k), None)
+            if inner and L > 0 and df[k] >= max(2, math.ceil(df[inner] * (1 - L) - 1e-9)):
+                if df[inner] - df[k] >= 2:
+                    mine.append(k)
+                else:
+                    mine[mine.index(inner)] = k
+                    for o, h in list(into.items()):
+                        if h == inner:
+                            into[o] = k
+                    variants[k].extend(variants[inner])
+                    variants[inner] = []
+                    fold(inner, k)
+            elif inner or len(mine) >= MAX_PER_CORE:
+                fold(k, inner or mine[0])
+            else:
+                mine.append(k)
+        terms = [k for k in terms if k not in folded]
+    # 방식: tfidf 는 위 순서 그대로(접기까지 끝난 뒤의 후보에 적용). lda·deep 은 지도 후보의 점수와 순서를 바꾼다(못 쓰는 상황이면 이유를 알리고 tfidf 로).
     used, notice, topic_of, topics, vec_of = cfg["method"], None, {}, [], {}
     if used == "lda":
         # 흔한 말(낱말 개성 0.5 미만: 확인·공개·사업…)은 주제를 흐리므로 주제 모형에는 넣지 않고 뒤에 둔다
@@ -494,27 +538,6 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
             terms, vec_of = res[1], res[2]
         except Exception as e:  # 모델 파일이 없거나 메모리가 모자랄 때
             used, notice = "tfidf", f"뜻 모델을 쓸 수 없어 TF-IDF 계열로 대신 뽑았어요. ({type(e).__name__})"
-    # 겹치는 말 접기: 구의 핵심 낱말 = 그 속에서 가장 자주 나온 낱말. 핵심 낱말마다 영향력 순으로 구 MAX_PER_CORE 개를 지도 후보로 남기고
-    # 넘치는 구는 남은 첫 구의 variants 로 접는다(구가 대표). 한 낱말은 구 밖에서 따로 쓰인 횟수가 기준을 넘을 때만 따로 오른다.
-    is_phrase = lambda k: kind.get(k) != "predicate" and multi(k)
-    stages = {"all": sum(1 for k in total if multi(k)), "twoPlus": sum(1 for k in total if multi(k) and total[k] >= 2), "kept": len(long_kept),
-              "afterNoise": sum(1 for k in terms if is_phrase(k))}  # 구(2묶음 이상)가 단계마다 몇 개 남는지
-    variants: dict[str, list[dict]] = {k: [{"text": f, "count": n} for f, n in shapes.get(k, {}).items() if f.replace(" ", "") != shape[k].replace(" ", "")] for k in terms}
-    into: dict[str, str] = {}
-    if cfg["merge"]:
-        kept, folded = {}, set()
-        # 짧은 구부터(2묶음 → 3묶음), 같은 길이면 영향력 순. 이미 남긴 구를 품은 더 긴 구(「생성 모델을 개선」⊃「생성 모델」)는 자리를 쓰지 않고 그 구 아래로.
-        for k in sorted((k for k in terms if is_phrase(k)), key=lambda k: shape[k].count(" ")):
-            core = max(parts[k], key=lambda w: (total.get(w, 0), w))
-            mine = kept.setdefault(core, [])
-            home = next((p for p in mine if p in k), None) or (mine[0] if len(mine) >= MAX_PER_CORE else None)
-            if home is None:
-                mine.append(k)
-            else:
-                folded.add(k)
-                into[k] = home
-                variants[home].append({"text": shape[k], "count": df[k]})
-        terms = [k for k in terms if k not in folded]
     # 구 안에서만 쓰인 한 낱말은 그 낱말을 품은 구(영향력 가장 큰 것) 아래로
     for k in absorbed:
         home = next((t for t in terms if is_phrase(t) and parts[k][0] in parts[t]), None)
@@ -523,11 +546,14 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
             variants[home].append({"text": shape[k], "count": total[k]})
     # 지도 자리 나누기: 「구 우선」 몫만큼은 구가 먼저 차지하고(자격 있는 구가 모자라면 있는 만큼), 나머지는 영향력 순
     top = int(cfg["top"])
-    first = [k for k in terms if is_phrase(k)][: round(top * cfg["phraseShare"])]
+    slots = round(top * cfg["phraseShare"])
+    long_first = [k for k in terms if n_words(k) >= 3][: round(slots * L)]  # 구 몫 가운데 L 만큼은 3묶음 넘는 구가 먼저(자격 있는 만큼)
+    first = long_first + [k for k in terms if is_phrase(k) and k not in set(long_first)][: slots - len(long_first)]
     picked = set(first) | set([k for k in terms if k not in set(first)][: top - len(first)])
     terms = [k for k in terms if k in picked] + [k for k in terms if k not in picked]
     chosen = terms[:top]
-    stages.update(afterFold=sum(1 for k in terms if is_phrase(k)), onMap=sum(1 for k in chosen if is_phrase(k)))
+    stages.update(afterFold=sum(1 for k in terms if is_phrase(k)), onMap=sum(1 for k in chosen if is_phrase(k)),
+                  longAfterFold=sum(1 for k in terms if n_words(k) >= 3), longOnMap=sum(1 for k in chosen if n_words(k) >= 3))
     # 설정 화면의 표: 후보마다 왜 지도에 있는지/없는지. map=지도에 보임, rank=순위 밖, below=기준 미달, excluded=뺀 낱말, folded=접힌 말, noise=잡음
     def why(k):
         if k in excluded:
@@ -540,7 +566,7 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
     rank_of = {k: i for i, k in enumerate(terms, 1)}
     rest = sorted((k for k in cands if k not in rank_of), key=lambda k: (k not in excluded, -score[k][1], -df[k], k))  # 뺀 낱말은 되살릴 수 있게 늘 넣는다
     table = [{"text": shape[k], "kind": kind.get(k, "phrase"), "count": df[k], "total": total.get(k, df[k]), "distinctiveness": score[k][0], "influence": score[k][1],
-              "status": why(k), "rank": rank_of.get(k), "into": shape[into[k]] if k in into else None, "topic": topic_of.get(k)} for k in terms[:150] + rest[:150]]
+              "status": why(k), "rank": rank_of.get(k), "into": shape[into[k]] if k in into else None, "topic": topic_of.get(k), "words": n_words(k)} for k in terms[:150] + rest[:150]]
     keep = set(chosen)
     pair: Counter = Counter()
     hits: dict[str, list[dict]] = {t: [] for t in chosen}

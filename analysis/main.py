@@ -180,6 +180,7 @@ class MiningSettingsIn(BaseModel):
     topics: int = Field(default=0, ge=0, le=8)  # LDA 주제 수(0 = 자료 양에 맞춰 3~6)
     seed: int = 42  # LDA 난수 씨앗(고정해야 돌릴 때마다 같다)
     byQuestion: bool = True  # 딥러닝: 내 질문과 뜻이 가까운 말 우선(질문이 없으면 자료 전체 기준)
+    longPhrase: float = Field(default=0.3, ge=0, le=1)  # 긴 구(3묶음 넘는 말) 보이기: 4묶음까지 세기·조사 달라도 합치기·긴 구를 대표로·가산·자리 몫을 한 번에
 
 
 class PhraseMapIn(BaseModel):

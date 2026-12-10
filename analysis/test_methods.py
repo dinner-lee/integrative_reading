@@ -17,7 +17,7 @@ def test_lda_reproducible_topics_and_fallback():
     assert one["methodUsed"] == "lda" and one == two  # 씨앗 고정 → 같은 결과
     assert all(SHAPE <= set(n) and 0 <= n["influence"] <= 1 and 0 <= n["distinctiveness"] <= 1 for n in one["nodes"]) and one["table"]
     topic = {n["id"]: n["topic"] for n in one["nodes"]}
-    assert topic["철근 배근"] == topic["거푸집 해체"] != topic["김치찌개 양념"] == topic["두부 손질"]  # 공사 말과 요리 말이 다른 주제
+    assert topic["철근 배근"] == topic["거푸집 해체"] != topic["두부 손질"] == topic["김치찌개 육수"]  # 공사 말과 요리 말이 다른 주제
     assert len(one["topics"]) == 2 and all(len(t["sentences"]) == 2 and t["name"] for t in one["topics"])
     assert phrase_map([], DOCS, settings={"method": "lda", "topics": 2, "seed": 7})["methodUsed"] == "lda"
     small = phrase_map([], [Doc(id="a", title="", text=" ".join(A))], settings={"method": "lda"})

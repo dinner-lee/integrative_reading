@@ -22,9 +22,10 @@ export const MiningSettings = z.object({
   topics: z.number().int().min(0).max(8).default(0), // LDA 주제 수(0 = 자동)
   seed: z.number().int().default(42), // LDA 난수 씨앗
   byQuestion: z.boolean().default(true), // 딥러닝: 내 질문과 뜻이 가까운 말 우선
+  longPhrase: z.number().min(0).max(1).default(0.3), // 긴 구(3묶음 넘는 말) 보이기
 });
 export type MiningSettings = z.infer<typeof MiningSettings>;
-export const DEFAULT_MINING: MiningSettings = { method: "tfidf", ratio: 1 / 30, min: 2, a: 0.6, b: 0.4, exclude: [], merge: true, noise: true, top: 30, phraseShare: 0.5, phraseBoost: 1.3, topics: 0, seed: 42, byQuestion: true };
+export const DEFAULT_MINING: MiningSettings = { method: "tfidf", ratio: 1 / 30, min: 2, a: 0.6, b: 0.4, exclude: [], merge: true, noise: true, top: 30, phraseShare: 0.5, phraseBoost: 1.3, topics: 0, seed: 42, byQuestion: true, longPhrase: 0.3 };
 export const MINING_KEY = "mining2";
 
 type Saved = { settings: MiningSettings; prev: MiningSettings | null };

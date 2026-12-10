@@ -8,7 +8,7 @@ def test_cache_hits_and_never_stale(tmp_path, monkeypatch):
     monkeypatch.setenv("ANALYSIS_CACHE", str(tmp_path / "c.sqlite"))
     calls = []
     real = phrases.units
-    monkeypatch.setattr(phrases, "units", lambda s, stop, **kw: calls.append(s) or real(s, stop, **kw))
+    monkeypatch.setattr(phrases, "units", lambda s, stop, *a, **kw: calls.append(s) or real(s, stop, *a, **kw))
     a = {"id": "a", "title": "", "text": "철근 배근 검토가 끝났다. 철근 배근 도면이다."}
     b = {"id": "b", "title": "", "text": "구조 계산 결과다. 구조 계산 검증이다."}
     ids = lambda r: {n["id"] for n in r["nodes"]}

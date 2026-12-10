@@ -27,7 +27,9 @@ def test_units_spacing_josa_and_subtraction():
     assert out["threshold"] == 5  # 150편 × 1/30
     assert nodes["생성 모델"]["count"] == 10 and set(nodes["생성 모델"]["forms"]) == {"생성 모델", "생성모델"}
     assert nodes["생성"]["count"] == 5 and nodes["생성"]["total"] == 12  # 12문장 중 「생성 모델」 속 7문장은 뺀다
-    assert {"text": "생성 모델을 개선", "count": 4} in nodes["생성 모델"]["variants"]  # 더 긴 구는 「생성 모델」 아래로 접힌다
+    assert "생성 모델을 개선" not in nodes and all(v["text"] != "생성 모델을 개선" for v in nodes["생성 모델"]["variants"])  # 「~을 개선(하다)」는 문장 조각이라 뺀다
+    old = {n["id"]: n for n in phrase_map([], [Doc(id=str(i), title="", text=text if i == 0 else "빈 글이다.") for i in range(150)], settings={"longPhrase": 0})["nodes"]}
+    assert {"text": "생성 모델을 개선", "count": 4} in old["생성 모델"]["variants"]  # 긴 구 보이기 0: 예전처럼 세고 「생성 모델」 아래로 접는다
     assert "회장" not in nodes and {"text": "회장", "count": 4} in out["dropped"]  # 4회 < 기준 5 → 탈락
     assert "회장" in {n["id"] for n in phrase_map([], [Doc(id="0", title="", text=text)])["nodes"]}  # 글 1편이면 기준 2
     assert "생성 모델" not in {n["id"] for n in phrase_map([], [Doc(id="0", title="", text=text)], settings={"exclude": ["생성모델"]})["nodes"]}
@@ -97,3 +99,23 @@ def test_phrases_first():
     assert phr({"phraseShare": 0}) == [] and set(phr({"phraseShare": 1})) == {"가나 다라", "마바 사아"}
     inf = lambda b: {r["text"]: r["influence"] for r in phrase_map([], docs, settings={"phraseBoost": b})["table"]}["가나 다라"]
     assert inf(2.0) > inf(1.0)
+
+
+def test_long_phrases_knob():
+    """긴 구 보이기: 4묶음까지 세고, 조사가 달라도 같은 구로 합치고, 긴 구가 충분히 나오면 긴 구가 대표가 된다. 문장 조각은 뺀다."""
+    text = " ".join(["생성 모델의 평가 기준이 나왔다."] * 3 + ["생성 모델 평가 기준을 고쳤다."] * 2 + ["생성 모델은 빠르다."] * 1 + ["디지털 건설기준을 활용했다."] * 3)
+    docs = [Doc(id="a", title="", text=text)]
+    def run(L):
+        out = phrase_map([], docs, settings={"longPhrase": L})
+        return {n["id"]: n for n in out["nodes"]}, {r["text"]: r for r in out["table"]}, out["phraseStages"]
+    n0, t0, s0 = run(0)
+    assert "생성 모델" in n0 and "생성 모델의 평가 기준" not in n0 and s0["longOnMap"] == 0 or all(r["words"] < 4 for r in t0.values())  # 0: 4묶음은 세지 않는다
+    assert "디지털 건설기준을 활용" in t0  # 0: 문장 조각도 예전처럼 센다
+    n1, t1, s1 = run(1)
+    long = next(k for k in n1 if k.replace(" ", "").replace("의", "") == "생성모델평가기준")
+    assert n1[long]["count"] == 5 and t1[long]["words"] == 4  # 「…의 평가 기준」3 + 「… 평가 기준」2 = 조사 달라도 한 구
+    assert t1["생성 모델"]["status"] == "folded" and t1["생성 모델"]["into"] == long  # 긴 구가 대표, 짧은 구(밖에서 1번뿐)는 그 아래로
+    assert "디지털 건설기준을 활용" not in t1 and "디지털 건설기준" in n1 and s1["longOnMap"] >= 1  # 문장 조각은 빼고 명사로 끝나는 구만
+    both = " ".join(["생성 모델의 평가 기준이 나왔다."] * 3 + ["생성 모델은 빠르다."] * 4)
+    nb = {n["id"] for n in phrase_map([], [Doc(id="a", title="", text=both)], settings={"longPhrase": 1})["nodes"]}
+    assert {"생성 모델", "생성 모델의 평가 기준"} <= nb  # 짧은 구가 밖에서 따로 충분히 쓰이면 둘 다
