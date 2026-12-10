@@ -4,7 +4,7 @@ import { LiveList, LiveObject } from "@liveblocks/client";
 import { useRoom } from "@liveblocks/react";
 import { getYjsProviderForRoom } from "@liveblocks/yjs";
 import { useMutation, useStorage, useUpdateMyPresence } from "../live";
-import { ArrowDown, ArrowUp, Check, Ellipsis, GripVertical, MessageCircle, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Ellipsis, GripVertical, Link2, ListTree, MessageCircle, Plus, Trash2, X } from "lucide-react";
 import { AnimatePresence, Reorder, motion } from "motion/react";
 import { nanoid } from "nanoid";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -21,6 +21,7 @@ import { useRoomCtx } from "../context";
 import { Discussion } from "../Discussion";
 import { OutlineEvidence } from "../write/OutlineEvidence";
 import { BasketCards, useBasketItems } from "./BasketEvidence";
+import { PairBoard } from "./PairBoard";
 import { PREFIX, type Item } from "./Analyze2Stage";
 import { DraggableItem, dropClass, useDragToDrop } from "../dnd";
 import { mergeClusters, mergeDecisions, useScopedMaterials, useSource, type ClusterImm } from "../Space";
@@ -49,8 +50,73 @@ function useDraftHas() {
   return useCallback((sentence: string) => has.current(sentence), []);
 }
 
-/** 조직하기: 왼쪽은 선정한 자료 목록, 오른쪽은 처음·가운데·끝 개요 칸 */
+/** 짝 맞추기 ↔ 개요 탭 바꾸기: window.dispatchEvent(new CustomEvent(ORGANIZE_TAB, { detail: "pair" })) */
+const ORGANIZE_TAB = "organize:tab";
+const ORGANIZE_TABS = [
+  { key: "pair", label: "짝 맞추기", icon: Link2 },
+  { key: "outline", label: "개요", icon: ListTree },
+] as const;
+
+/**
+ * 조직하기. 시험용 반(88888)에서만 맨 앞에 「주장–근거 짝 맞추기」 탭이 붙는다(다른 반은 개요 화면 그대로).
+ * 탭을 옮겨도 두 화면을 없애지 않고 숨겨 둔다(쓰던 글·펼친 것 유지).
+ */
 export function OrganizeStage() {
+  const sandbox = !!useRoomCtx().me?.classroom.sandbox;
+  const [tab, setTab] = useState<(typeof ORGANIZE_TABS)[number]["key"]>("pair");
+  // 개요로 보낸 뒤 알림: 탭 바로 아래 작은 줄로 4초(떠 있는 알림이 자료·개요 글을 덮지 않게)
+  const [sentMsg, setSentMsg] = useState("");
+  useEffect(() => {
+    if (!sentMsg) return;
+    const t = setTimeout(() => setSentMsg(""), 4000);
+    return () => clearTimeout(t);
+  }, [sentMsg]);
+  useEffect(() => {
+    const on = (e: Event) => setTab((e as CustomEvent<"pair" | "outline">).detail);
+    window.addEventListener(ORGANIZE_TAB, on);
+    return () => window.removeEventListener(ORGANIZE_TAB, on);
+  }, []);
+  if (!sandbox) return <OutlineStage />;
+  return (
+    <div className="mx-auto max-w-6xl">
+      {/* 분석하기 2.0 과 같은 큰 알약 탭 */}
+      <div role="tablist" aria-label="조직하기 메뉴" className="mx-auto mb-5 flex w-fit max-w-full gap-1 rounded-full bg-paper-2 p-1.5 shadow-[0_0_0_1px_var(--line)]" data-testid="organize-tabs">
+        {ORGANIZE_TABS.map((t, i) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.key}
+            onClick={() => {
+              setTab(t.key);
+              track("organize.tab", { tab: t.key }, { stage: "organize" });
+            }}
+            className={clsx("pressable flex cursor-pointer items-center gap-2 rounded-full px-5 py-2.5 text-[15.5px] font-semibold transition-colors duration-200 max-sm:px-3.5 max-sm:text-[14px]", tab === t.key ? "bg-primary text-on-primary shadow" : "text-ink-2 hover:bg-paper-3 hover:text-ink")}
+          >
+            <t.icon size={17} aria-hidden />
+            {i + 1}. {t.label}
+          </button>
+        ))}
+      </div>
+      <AnimatePresence>
+        {sentMsg ? (
+          <motion.p key="sent" data-pair-sent-msg role="status" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2 }} className="-mt-2 mb-4 overflow-hidden text-center">
+            <span className="inline-block rounded-full bg-ok-soft px-4 py-1.5 text-[13px] font-medium text-ink">{sentMsg}</span>
+          </motion.p>
+        ) : null}
+      </AnimatePresence>
+      <div hidden={tab !== "pair"}>
+        <PairBoard onSent={(m) => { setTab("outline"); setSentMsg(m); window.scrollTo({ top: 0 }); }} />
+      </div>
+      <div hidden={tab !== "outline"}>
+        <OutlineStage />
+      </div>
+    </div>
+  );
+}
+
+/** 개요: 왼쪽은 선정한 자료 목록, 오른쪽은 처음·가운데·끝 개요 칸 */
+function OutlineStage() {
   const { canEdit, viewer } = useRoomCtx();
   // 선정한 자료·묶음은 생성 단계를 한 곳에서 이어 받는다 (개별 생성 → 모둠 조직이면 모둠원 것을 모음)
   const { materials } = useScopedMaterials();
@@ -298,7 +364,7 @@ export function OrganizeStage() {
   );
 }
 
-type SectionView = { id: string; title: string; role: Role; point: string; evidenceClusterId?: string; materialIds: readonly string[]; evidence?: readonly { materialId: string; sentenceNo: number }[] };
+type SectionView = { id: string; title: string; role: Role; point: string; evidenceClusterId?: string; materialIds: readonly string[]; evidence?: readonly { materialId: string; sentenceNo: number }[]; pairId?: string; link?: string; counter?: boolean };
 
 function SectionCard({
   section: s,
@@ -467,8 +533,16 @@ function SectionCard({
             disabled={!canEdit}
             maxLength={800}
             placeholder={SCAFFOLD_CONFIG.enabled ? SCAFFOLD_CONTENT.pointExamples[s.role] : s.role === "intro" ? "화제를 어떻게 소개하고 독자의 관심을 끌까요?" : s.role === "conclusion" ? "무엇을 정리하고 강조할까요?" : "이 부분에서 전할 중심 내용"}
-            className="mt-1 !bg-transparent !px-0 py-1 text-sm text-ink-2 !shadow-none focus:!shadow-none"
+            // 짝 맞추기에서 보낸 칸(시험용 반)만: 주장 글 길이에 맞춰 칸이 스스로 커진다(다른 반 칸 모양은 그대로)
+            className={clsx("mt-1 !bg-transparent !px-0 py-1 text-sm text-ink-2 !shadow-none focus:!shadow-none", s.pairId && "[field-sizing:content]")}
           />
+          {/* 짝 맞추기에서 보낸 칸(시험용 반): 주장 = 위 핵심 문장, 이음말은 여기 보여 주고 짝 맞추기에서 고친다 */}
+          {s.pairId ? (
+            <p data-pair-link={s.pairId} className="mt-1 rounded-lg bg-paper-2/60 px-3 py-2 text-[13px] leading-relaxed text-ink-2">
+              <b className="mr-1.5 text-ink">{s.counter ? "↔ 반대에 대한 내 답" : "이음말"}</b>{s.link}
+              <button type="button" onClick={() => window.dispatchEvent(new CustomEvent(ORGANIZE_TAB, { detail: "pair" }))} className="ml-2 cursor-pointer whitespace-nowrap text-xs text-accent underline underline-offset-2" title="이 칸은 짝 맞추기에서 보낸 칸이에요. 거기서 고치고 다시 보내면 여기도 바뀌어요">짝 맞추기에서 고치기</button>
+            </p>
+          ) : null}
         </div>
         <PopMenu icon={Ellipsis} label="칸 메뉴">
           <MenuSection>

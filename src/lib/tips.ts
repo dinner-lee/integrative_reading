@@ -46,6 +46,15 @@ export function questionTip(s: { questions: { text: string; mark: "" | "open" | 
   return { ...list[turn % list.length], ...(words.length ? { words } : {}) };
 }
 
+/** 조직하기 짝 맞추기: 주장 칸 Tip. 주장을 대신 써 주지 않는다 — 머리말과 낱말 지도에서 많이 나온 낱말만 준다 */
+const CLAIM_TIPS: Tip[] = [
+  { title: "주장은 내 생각 한 문장", body: "「나는 …라고 생각한다」「…해야 한다」「…은 문제다, 왜냐하면 …」처럼 내 생각이 드러나게 써요. 자료에 나온 사실을 옮겨 적은 것은 주장이 아니라 근거예요.", heads: ["나는 ", "우리는 "] },
+  { title: "내 질문에 답해 보기", body: "계획하기에서 정한 내 질문을 다시 읽고 한 문장으로 답해 보세요. 그 답이 주장이에요.", heads: ["내 생각에는 ", "나는 "] },
+  { title: "근거에서 거꾸로", body: "왼쪽 「쓸 근거」 카드 한 장을 고르고 「그래서 나는 무엇을 말하고 싶은가」를 적어 보세요.", heads: ["그래서 나는 ", "이것을 보면 "] },
+  { title: "반대 의견에 답하는 줄", body: "「다른 관점」 카드를 넣은 줄은 반론 줄이에요. 그 의견을 인정하되 내 생각은 어떻게 다른지 써요.", heads: ["물론 ", "그렇지만 나는 "] },
+];
+export const claimTip = (turn: number, words: string[] = []): Tip => ({ ...CLAIM_TIPS[turn % CLAIM_TIPS.length], ...(words.length ? { words: words.slice(0, 5) } : {}) });
+
 const REASON_TIPS: Tip[] = [
   { title: "풀리면 무엇이 따라 풀리나", body: "1위 질문의 답을 알면 다른 질문도 같이 풀리나요? 그 까닭을 한 줄로 적어 보세요.", heads: ["이 질문이 풀리면 "] },
   { title: "누가 가장 궁금해할까", body: "이 질문의 답을 가장 알고 싶어 할 사람을 떠올리고, 그 점을 이유에 넣어 보세요.", heads: ["이 질문은 "] },

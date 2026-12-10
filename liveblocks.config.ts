@@ -30,6 +30,10 @@ export type SectionData = {
   evidenceClusterId?: string;
   materialIds: LiveList<string>;
   evidence?: { materialId: string; sentenceNo: number }[];
+  /** 짝 맞추기(시험용 반)에서 보낸 칸: 그 줄의 id, 이음말, 반론 줄 여부. 그 밖의 칸에는 없다 */
+  pairId?: string;
+  link?: string;
+  counter?: boolean;
 };
 
 export type QftQuestion = { id: string; authorId: string; authorName: string; text: string; mark: "" | "open" | "closed"; parentId?: string;
@@ -62,6 +66,8 @@ declare global {
       clusters: LiveList<LiveObject<ClusterData>>;
       decisions: LiveMap<string, LiveObject<DecisionData>>;
       outline: LiveList<LiveObject<SectionData>>;
+      /** 조직하기 「주장–근거 짝 맞추기」의 줄(시험용 반만 씀, 예전 방에는 없음). src/lib/pairs.ts */
+      pairs?: LiveList<LiveObject<import("./src/lib/pairs").PairRow>>;
       /** 편집기 field별 글 제목 (예전 방에는 없을 수 있음) */
       titles?: LiveMap<string, string>;
       /** 분석 조건 (예전 방에는 없을 수 있음) */

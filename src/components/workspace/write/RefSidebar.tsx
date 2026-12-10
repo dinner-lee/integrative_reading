@@ -15,6 +15,7 @@ import { mergeDecisions, mergeOutline, useSource } from "../Space";
 import type { Material } from "../types";
 
 type Tab = "outline" | "materials" | "plan" | "guide";
+const BONE = "px-3 pt-1.5 text-[11px] font-bold text-ink-2";
 const ROLE = { intro: "처음", body: "가운데", conclusion: "끝" } as const;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -64,7 +65,7 @@ export function RefSidebar({
   ];
 
   const insertOutline = () =>
-    insert((outline ?? []).map((s) => `<h2>${esc(s.title)}</h2>${s.point ? `<p>${esc(s.point)}</p>` : "<p></p>"}`).join(""), "outline_all", { sections: outline?.length ?? 0 });
+    insert((outline ?? []).map((s) => `<h2>${esc(s.title)}</h2>${s.point ? `<p>${esc(s.point)}</p>` : "<p></p>"}${s.pairId && s.link ? `<p>${esc(s.link)}</p>` : ""}`).join(""), "outline_all", { sections: outline?.length ?? 0 });
   const insertReferences = () =>
     insert(`<h2>출처</h2><ol>${usedIds.map((id) => `<li><p>${esc(citation(byId.get(id)!))}</p></li>`).join("")}</ol>`, "references", { count: usedIds.length });
 
@@ -120,8 +121,12 @@ export function RefSidebar({
                   bold
                   action={canInsert ? { label: "제목 넣기", onClick: () => insert(`<h2>${esc(s.title)}</h2><p></p>`, "outline_heading", { sectionId: s.id }) } : undefined}
                 />
+                {/* 짝 맞추기에서 보낸 칸(시험용 반)은 「주장 → 근거 → 이음말」 뼈대로 보여 준다 */}
+                {s.pairId ? <p data-pair-bone="claim" className={BONE}>① 주장</p> : null}
                 {s.point ? <p className="px-3 pb-1 text-[13px] leading-snug text-ink-3">{s.point}</p> : null}
+                {s.pairId ? <p data-pair-bone="evidence" className={BONE}>② 근거</p> : null}
                 {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.evidenceScaffold ? <OutlineEvidence refs={s.evidence ?? []} materials={materials} onInsert={canInsert ? insert : undefined} /> : null}
+                {s.pairId ? <><p data-pair-bone="link" className={BONE}>③ 이음말{s.counter ? " · 반대에 대한 내 답" : ""}</p><p className="px-3 pb-1 text-[13px] leading-snug text-ink-3">{s.link}</p></> : null}
                 {s.materialIds.map((id) => {
                   const m = byId.get(id);
                   return m ? <MaterialItem key={id} m={m} onInsert={canInsert ? insert : undefined} indent /> : null;

@@ -148,7 +148,7 @@ function SpaceBar({
 /** 방 Storage의 읽기 전용 스냅숏 (예전 방에는 빠진 키가 있을 수 있다) */
 export type DecisionImm = { status: "undecided" | "selected" | "hold" | "excluded"; reason: string; updatedBy: string; updatedAt: number };
 export type ClusterImm = { id: string; name: string; note: string; keywords: readonly string[]; origin: "ai" | "human"; materialIds: readonly string[] };
-export type SectionImm = { id: string; title: string; role: "intro" | "body" | "conclusion"; point: string; evidenceClusterId?: string; materialIds: readonly string[]; evidence?: readonly { materialId: string; sentenceNo: number }[] };
+export type SectionImm = { id: string; title: string; role: "intro" | "body" | "conclusion"; point: string; evidenceClusterId?: string; materialIds: readonly string[]; evidence?: readonly { materialId: string; sentenceNo: number }[]; pairId?: string; link?: string; counter?: boolean };
 export type Board = {
   plan?: { topic: string; purpose: string; audience: string; format: string };
   memberPlans?: Record<string, { purpose: string; audience: string; questions: string }>;
