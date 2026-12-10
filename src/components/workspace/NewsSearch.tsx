@@ -1,11 +1,11 @@
 "use client";
 
-import { Check, RotateCcw, Search, Square } from "lucide-react";
+import { Check, ChevronDown, RotateCcw, Search, Square, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client/api";
 import { markDuplicates } from "@/lib/keyword-import";
-import { MAX_NEWS, type NewsHit } from "@/lib/news-search";
-import { Badge, Button, Input, Notice, Spinner, clsx } from "../ui";
+import { MAX_NEWS, buildNewsQuery, type NewsHit } from "@/lib/news-search";
+import { Badge, Button, Collapse, Notice, Spinner, clsx } from "../ui";
 import type { Material } from "./types";
 
 type Result = { title: string; chars: number; full: boolean; reason: string | null; image?: string | null };
@@ -13,10 +13,14 @@ type Row = NewsHit & { dup: boolean };
 type Done = Result & { skipped?: boolean; error?: string };
 /** 본문 가져오기 진행: ids 순서대로 한 건씩. done[i] 가 있으면 끝난 건. */
 type Run = { ids: number[]; done: Record<number, Done>; started: number; stop: boolean };
-type State = { q: string; items: Row[] | null; picked: number[]; scroll: number; run: Run | null };
+type Removed = { title: string; url: string; source: string | null; hit: string };
+/** terms = 검색 단어 칩, mode = 모두 포함/하나라도 포함, ex = 제외할 단어 칩, removed = 제외 단어로 뺀 기사. q 는 불러온 자료의 메모에 적는 글(검색 단어를 이은 것). */
+type State = { q: string; terms: string[]; mode: "all" | "any"; ex: string[]; removed: Removed[]; items: Row[] | null; picked: number[]; scroll: number; run: Run | null };
 type OnDone = (created: number, skipped: number, results: Result[]) => void;
 
-const EMPTY: State = { q: "", items: null, picked: [], scroll: 0, run: null };
+const EMPTY: State = { q: "", terms: [], mode: "all", ex: [], removed: [], items: null, picked: [], scroll: 0, run: null };
+/** 「새로 검색」·추가 끝: 검색어·결과만 비운다. 제외할 단어와 포함 방식은 모둠의 설정처럼 남긴다. */
+const RESET = { q: "", terms: [], removed: [], items: null, picked: [], scroll: 0, run: null } satisfies Partial<State>;
 
 /*
  * 창을 닫아도(컴포넌트가 사라져도) 검색 상태와 본문 가져오기가 이어지도록 모듈에 둔다.
@@ -35,6 +39,7 @@ function read(key: string): State {
     try {
       const raw = localStorage.getItem(LS(key));
       if (raw) s = { ...EMPTY, ...JSON.parse(raw) };
+      if (s.q && !s.terms.length) s = { ...s, terms: [s.q] }; // 예전에 저장한 검색어(글 한 줄)를 칩 하나로
     } catch {
       /* 저장소가 막히면 빈 상태로 */
     }
@@ -48,7 +53,7 @@ function write(key: string, patch: Partial<State> | ((s: State) => Partial<State
   const next = { ...cur, ...(typeof patch === "function" ? patch(cur) : patch) };
   states.set(key, next);
   try {
-    if (!next.items && !next.q && !next.run) localStorage.removeItem(LS(key));
+    if (!next.items && !next.q && !next.run && !next.ex.length && next.mode === "all") localStorage.removeItem(LS(key));
     else localStorage.setItem(LS(key), JSON.stringify(next));
   } catch {
     /* 꽉 찼거나 막힘 — 화면 상태는 그대로 유지 */
@@ -83,7 +88,7 @@ async function runAdd(key: string) {
       try {
         const r = await api<{ created: number; skipped: number; results: Result[] }>("/api/materials/news", {
           method: "POST",
-          json: { keyword: s.q.trim(), items: [{ title: it.title, url: it.url, source: it.source, publishedAt: it.publishedAt, summary: it.summary, image: it.image }] },
+          json: { keyword: s.q.trim().slice(0, 100), items: [{ title: it.title, url: it.url, source: it.source, publishedAt: it.publishedAt, summary: it.summary, image: it.image }] },
         });
         d = r.results[0] ?? { title: it.title, chars: 0, full: false, reason: "이미 있음", skipped: true };
       } catch (e) {
@@ -93,7 +98,7 @@ async function runAdd(key: string) {
     }
     const done = Object.values(read(key).run?.done ?? {});
     const ok = done.filter((d) => !d.skipped && !d.error);
-    write(key, EMPTY);
+    write(key, RESET);
     doneCbs.get(key)?.(ok.length, done.length - ok.length, ok);
   } finally {
     running.delete(key);
@@ -116,6 +121,41 @@ export function NewsThumb({ src, label, size = 72, className }: { src?: string |
   );
 }
 
+/** 낱말 칩 입력: Enter·쉼표로 칩이 되고 ✕ 로 뺀다. 칸이 비었을 때 ⌫ 는 마지막 칩을 뺀다. 치던 글은 pending 으로 올려 「찾기」 때 함께 쓴다. */
+function Chips({ label, words, onChange, pending, onPending, placeholder, disabled, tone, autoFocus }: { label: string; words: string[]; onChange: (w: string[]) => void; pending: string; onPending: (s: string) => void; placeholder: string; disabled?: boolean; tone?: "bad"; autoFocus?: boolean }) {
+  const add = (raw: string) => {
+    const fresh = raw.split(",").map((w) => w.trim()).filter((w) => w && !words.includes(w));
+    if (fresh.length) onChange([...words, ...fresh].slice(0, 12));
+    onPending("");
+  };
+  return (
+    <label className={clsx("flex min-h-10 min-w-0 flex-1 cursor-text flex-wrap items-center gap-1.5 rounded-[var(--radius)] border bg-surface px-2.5 py-1.5 text-sm focus-within:border-accent", tone === "bad" ? "border-bad/40" : "border-line", disabled && "opacity-60")}>
+      <span className={clsx("shrink-0 text-[12.5px] font-semibold", tone === "bad" ? "text-bad" : "text-ink-2")}>{label}</span>
+      {words.map((w) => (
+        <span key={w} className={clsx("inline-flex items-center gap-0.5 rounded-full py-0.5 pl-2.5 pr-1 text-[13px]", tone === "bad" ? "bg-bad-soft text-bad" : "bg-accent/12 text-ink")}>
+          {w}
+          <button type="button" disabled={disabled} onClick={() => onChange(words.filter((x) => x !== w))} aria-label={`${w} 빼기`} title="빼기" className="flex h-5 w-5 cursor-pointer items-center justify-center rounded-full hover:bg-paper-3"><X size={12} /></button>
+        </span>
+      ))}
+      <input
+        value={pending}
+        disabled={disabled}
+        autoFocus={autoFocus}
+        maxLength={40}
+        aria-label={label}
+        placeholder={words.length ? "" : placeholder}
+        onChange={(e) => (e.target.value.includes(",") ? add(e.target.value) : onPending(e.target.value))}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && pending.trim() && !e.nativeEvent.isComposing) { e.preventDefault(); add(pending); }
+          else if (e.key === "Backspace" && !pending && words.length) onChange(words.slice(0, -1));
+        }}
+        onBlur={() => pending.trim() && add(pending)}
+        className="min-w-[7rem] flex-1 bg-transparent py-0.5 outline-none placeholder:text-ink-3"
+      />
+    </label>
+  );
+}
+
 /** 자료 불러오기 › 🔎 뉴스 검색 — 키워드를 치면 바로 기사 목록, 고른 기사만 원문에서 본문을 가져와 추가한다. */
 export function NewsSearch({ existing, onDone, storeKey }: { existing: Material[]; onDone: OnDone; storeKey: string }) {
   const s = useNewsState(storeKey);
@@ -125,6 +165,8 @@ export function NewsSearch({ existing, onDone, storeKey }: { existing: Material[
   const lastClick = useRef<number | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const [now, setNow] = useState(0);
+  const [typing, setTyping] = useState({ terms: "", ex: "" }); // 아직 칩이 안 된, 치고 있는 글
+  const [showRemoved, setShowRemoved] = useState(false);
 
   useEffect(() => {
     doneCbs.set(storeKey, onDone);
@@ -145,6 +187,7 @@ export function NewsSearch({ existing, onDone, storeKey }: { existing: Material[
   }, [s.run]);
 
   const items = s.items;
+  const mode = s.mode;
   const picked = new Set(s.picked);
   const run = s.run;
   const selectable = items ? items.flatMap((it, i) => (it.dup ? [] : [i])) : [];
@@ -152,22 +195,32 @@ export function NewsSearch({ existing, onDone, storeKey }: { existing: Material[
 
   async function search(e: React.FormEvent) {
     e.preventDefault();
-    if (!s.q.trim() || run) return;
+    // 치던 글도 칩으로 넣고 찾는다
+    const more = (cur: string[], raw: string) => [...cur, ...raw.split(",").map((w) => w.trim()).filter((w) => w && !cur.includes(w))];
+    const terms = more(s.terms, typing.terms), ex = more(s.ex, typing.ex);
+    if (!terms.length || run) return;
+    setTyping({ terms: "", ex: "" });
+    write(storeKey, { terms, ex, q: terms.join(mode === "any" ? " | " : " ") });
+    // 제외할 단어는 질의에 -단어 로 붙이지 않는다: 시험해 보니 Bing 뉴스 RSS 는 -단어 를 붙이면 결과가 2건으로 줄고 그마저 제외 단어가 든 기사였다.
+    // 대신 검색 단어만으로 받아 와 서버가 제목·요약에서 거르고, 20건이 찰 때까지 다음 쪽을 더 받는다.
+    const query = buildNewsQuery(terms, mode, []);
     setBusy("기사 찾는 중");
     setFound(0);
     setError(null);
     try {
       // 쪽(약 10건)마다 받아 진행률을 올린다. 20건이 차거나 더 없으면 멈춘다.
       const hits: NewsHit[] = [];
+      const removed: Removed[] = [];
       const seen = new Set<string>();
       for (let page = 0; page < 5 && hits.length < MAX_NEWS; page++) {
-        const r = await api<{ items: NewsHit[] }>(`/api/materials/news?${new URLSearchParams({ q: s.q.trim(), page: String(page) })}`);
+        const r = await api<{ items: NewsHit[]; removed: (NewsHit & { hit: string })[]; received: number }>(`/api/materials/news?${new URLSearchParams({ q: query, exclude: ex.join("\n"), page: String(page) })}`);
         const fresh = r.items.filter((h) => !seen.has(h.url) && seen.add(h.url));
-        if (!fresh.length) break;
+        removed.push(...r.removed.filter((h) => !seen.has(h.url) && seen.add(h.url)).map((h) => ({ title: h.title, url: h.url, source: h.source, hit: h.hit })));
+        if (!r.received) break;
         hits.push(...fresh);
         setFound(Math.min(hits.length, MAX_NEWS));
       }
-      write(storeKey, { items: markDuplicates(hits.slice(0, MAX_NEWS), existing), picked: [], scroll: 0 });
+      write(storeKey, { items: markDuplicates(hits.slice(0, MAX_NEWS), existing), removed, picked: [], scroll: 0 });
       lastClick.current = null;
     } catch (err) {
       setError((err as Error).message);
@@ -213,19 +266,28 @@ export function NewsSearch({ existing, onDone, storeKey }: { existing: Material[
 
   return (
     <div className="relative space-y-4" data-testid="news-search">
-      <form onSubmit={search} className="flex gap-2">
-        <Input value={s.q} onChange={(e) => write(storeKey, { q: e.target.value })} placeholder="(예시) 필터버블" aria-label="검색 키워드" maxLength={100} autoFocus disabled={!!run} />
-        <Button type="submit" variant="primary" className="shrink-0 whitespace-nowrap" disabled={!!busy || !!run || !s.q.trim()}>
+      <form onSubmit={search} className="flex flex-wrap gap-2">
+        <Chips label="검색 단어" words={s.terms} onChange={(terms) => write(storeKey, { terms })} pending={typing.terms} onPending={(v) => setTyping((t) => ({ ...t, terms: v }))} placeholder="(예시) 필터버블 — Enter·쉼표로 여러 개" disabled={!!run} autoFocus />
+        {s.terms.length + (typing.terms.trim() ? 1 : 0) > 1 ? (
+          <select value={mode} disabled={!!run} onChange={(e) => write(storeKey, { mode: e.target.value as State["mode"] })} aria-label="검색 단어 포함 방식" title="검색 단어가 여러 개일 때" className="select-pill h-10 shrink-0 cursor-pointer rounded-full bg-paper-2 pl-3 text-[13px] font-medium">
+            <option value="all">모두 포함</option>
+            <option value="any">하나라도 포함</option>
+          </select>
+        ) : null}
+        <Button type="submit" variant="primary" className="shrink-0 cursor-pointer whitespace-nowrap" disabled={!!busy || !!run || !(s.terms.length || typing.terms.trim())}>
           <Search size={15} /> 찾기
         </Button>
-        {items || s.q ? (
+        <div className="order-last flex basis-full">
+          <Chips label="제외할 단어" tone="bad" words={s.ex} onChange={(ex) => write(storeKey, { ex })} pending={typing.ex} onPending={(v) => setTyping((t) => ({ ...t, ex: v }))} placeholder="이 말이 든 기사는 빼요 — Enter·쉼표로 여러 개" disabled={!!run} />
+        </div>
+        {items || s.terms.length ? (
           <Button
             type="button"
             className="shrink-0 whitespace-nowrap"
             disabled={!!run}
             title="검색어·결과·고른 것을 모두 지우고 처음부터"
             onClick={() => {
-              write(storeKey, EMPTY);
+              write(storeKey, RESET);
               setError(null);
             }}
           >
@@ -240,7 +302,28 @@ export function NewsSearch({ existing, onDone, storeKey }: { existing: Material[
       ) : null}
 
       {error ? <Notice tone="bad">{error}</Notice> : null}
-      {items && !items.length ? <Notice tone="warn">찾은 기사가 없어요. 다른 낱말로 찾아봐요.</Notice> : null}
+      {items && !items.length ? <Notice tone="warn">찾은 기사가 없어요. 다른 낱말로 찾아봐요.{s.removed.length ? ` (제외 단어로 ${s.removed.length}건을 뺐어요)` : ""}</Notice> : null}
+      {items && s.removed.length ? (
+        <div className="rounded-lg bg-paper-2 px-3 py-2 text-[13px]" data-testid="news-removed">
+          <button type="button" onClick={() => setShowRemoved((v) => !v)} aria-expanded={showRemoved} className="flex w-full cursor-pointer items-center gap-1.5 text-left text-ink-2 hover:text-ink">
+            <span>
+              받은 {items.length + s.removed.length}건 중 <b className="text-bad">제외 단어로 {s.removed.length}건</b> 뺌
+            </span>
+            <span className="ml-auto flex items-center gap-0.5 text-[12px]">뺀 기사 보기 <ChevronDown size={14} className={clsx("transition-transform duration-200", showRemoved && "rotate-180")} /></span>
+          </button>
+          <Collapse open={showRemoved}>
+            <ul className="mt-1.5 max-h-40 space-y-1 overflow-auto text-ink-2">
+              {s.removed.map((r) => (
+                <li key={r.url} className="flex items-baseline gap-2">
+                  <span className="shrink-0 rounded-full bg-bad-soft px-1.5 text-[11.5px] font-semibold text-bad">{r.hit}</span>
+                  <a href={r.url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate hover:text-accent" title={r.title}>{r.title}</a>
+                  <span className="shrink-0 text-[12px] text-ink-3">{r.source}</span>
+                </li>
+              ))}
+            </ul>
+          </Collapse>
+        </div>
+      ) : null}
 
       {items && items.length ? (
         <div>

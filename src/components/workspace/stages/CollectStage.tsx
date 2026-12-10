@@ -52,10 +52,11 @@ export function CollectStage() {
         actions={
           canEdit ? (
             <span className="flex flex-wrap gap-2">
-              <Button onClick={() => setImporting(true)}>
-                <Search size={16} /> 🔎 뉴스 기사 검색
+              {/* 뉴스 기사 검색이 주 단추(채움·크게·맨 앞), 직접 등록은 보조(테두리만) */}
+              <Button variant="primary" className="h-11 cursor-pointer px-5 text-[15px] shadow" onClick={() => setImporting(true)}>
+                <Search size={17} /> 뉴스 기사 검색
               </Button>
-              <Button variant="primary" onClick={() => setEditing("new")}>
+              <Button variant="ghost" className="cursor-pointer border border-line" onClick={() => setEditing("new")} title="내가 가진 자료를 직접 적어 넣어요">
                 <Plus size={16} /> 자료 등록
               </Button>
             </span>
@@ -95,7 +96,16 @@ export function CollectStage() {
       ) : null}
 
       {materials && list.length === 0 ? (
-        <Empty title="아직 등록한 자료가 없어요" icon={<FileText size={28} />}>
+        <Empty title="아직 모은 자료가 없어요" icon={<FileText size={28} />}>
+          {canEdit ? (
+            <span className="mb-2 flex flex-col items-center gap-2">
+              <span className="text-[15px] font-semibold text-ink">뉴스 기사 검색으로 자료를 찾아보세요</span>
+              <Button variant="primary" className="h-11 cursor-pointer px-5 text-[15px]" onClick={() => setImporting(true)}>
+                <Search size={17} /> 뉴스 기사 검색
+              </Button>
+              <button type="button" onClick={() => setEditing("new")} className="cursor-pointer text-[12.5px] text-ink-3 underline-offset-2 hover:text-ink hover:underline">가진 자료를 직접 넣으려면 「자료 등록」</button>
+            </span>
+          ) : null}
           {canEdit ? (scopedTo ? "각자 자료를 모아요. 자료가 4개 이상 모이면 다음 단계에서 내 자료를 묶어 볼 수 있어요." : "모둠원이 함께 자료를 모아요. 자료가 4개 이상 모이면 다음 단계에서 묶어 볼 수 있어요.") : null}
         </Empty>
       ) : null}

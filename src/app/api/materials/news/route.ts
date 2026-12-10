@@ -4,7 +4,7 @@ import { ApiError, handle, requireGroupedStudent } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { markDuplicates } from "@/lib/keyword-import";
 import { logEvent } from "@/lib/log";
-import { MAX_NEWS, NEWS_UA, decodeHtml, extractArticle, httpsImage, ogImage, parseBingRss, robotsAllows, type NewsHit } from "@/lib/news-search";
+import { MAX_NEWS, NEWS_UA, decodeHtml, extractArticle, httpsImage, ogImage, parseBingRss, robotsAllows, splitExcluded, type NewsHit } from "@/lib/news-search";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 
 // ponytail: 서버 프로세스 하나 기준 초당 1건. 여러 대로 늘리면 공용 대기열이 필요하다.
@@ -40,12 +40,15 @@ export const GET = handle(async (req: Request) => {
   const sp = new URL(req.url).searchParams;
   const q = (sp.get("q") ?? "").trim();
   const page = Math.min(4, Math.max(0, Number(sp.get("page")) || 0));
-  if (!q || q.length > 100) throw new ApiError(400, "키워드를 1~100자로 적어 주세요.");
+  if (!q || q.length > 300) throw new ApiError(400, "검색 단어를 줄여 주세요(제외할 단어까지 300자 안).");
+  // 제외할 단어(줄바꿈으로 구분): 질의의 -단어 와 별도로, 받아 온 제목·요약에서 한 번 더 거른다
+  const exclude = (sp.get("exclude") ?? "").split("\n").map((w) => w.trim()).filter(Boolean).slice(0, 30);
   try {
     const res = await politeFetch(`https://www.bing.com/news/search?${new URLSearchParams({ q, format: "rss", setlang: "ko", cc: "KR", first: String(1 + page * 10) })}`);
     if (!res.ok) throw new ApiError(502, `뉴스 검색 서버가 거절했어요(${res.status}). 잠시 뒤 다시 해 보세요.`);
-    const items: NewsHit[] = parseBingRss(await res.text()).filter((h) => h.title);
-    return NextResponse.json({ items, max: MAX_NEWS });
+    const all: NewsHit[] = parseBingRss(await res.text()).filter((h) => h.title);
+    const { kept: items, removed } = splitExcluded(all, exclude);
+    return NextResponse.json({ items, removed, received: all.length, max: MAX_NEWS });
   } catch (e) {
     if (e instanceof ApiError) throw e;
     console.error(e);

@@ -165,3 +165,28 @@ export function decodeHtml(buf: ArrayBuffer, contentType: string | null): string
     return new TextDecoder("utf-8").decode(buf);
   }
 }
+
+
+/** 검색 단어 여러 개 + 제외할 단어 → 검색 엔진에 보낼 질의. 띄어쓰기가 든 말은 따옴표로 묶고, 제외 단어는 앞에 - 를 붙인다. */
+export function buildNewsQuery(terms: string[], mode: "all" | "any", exclude: string[]): string {
+  const quote = (w: string) => (/\s/.test(w) ? `"${w}"` : w);
+  const clean = (ws: string[]) => [...new Set(ws.map((w) => w.trim().replace(/"/g, "")).filter(Boolean))];
+  const inc = clean(terms).map(quote).join(mode === "any" ? " OR " : " ");
+  const exc = clean(exclude).map((w) => `-${quote(w)}`).join(" ");
+  return [inc, exc].filter(Boolean).join(" ");
+}
+
+/** 제외 단어가 제목·요약에 든 기사를 걸러 낸다(검색 엔진이 - 연산자를 무시해도 빠지게). 대소문자·띄어쓰기는 무시. */
+export function splitExcluded<T extends { title: string; summary: string }>(items: T[], exclude: string[]): { kept: T[]; removed: (T & { hit: string })[] } {
+  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, "");
+  const words = exclude.map((w) => w.trim()).filter(Boolean);
+  const kept: T[] = [];
+  const removed: (T & { hit: string })[] = [];
+  for (const it of items) {
+    const text = norm(`${it.title} ${it.summary}`);
+    const hit = words.find((w) => text.includes(norm(w)));
+    if (hit) removed.push({ ...it, hit });
+    else kept.push(it);
+  }
+  return { kept, removed };
+}
