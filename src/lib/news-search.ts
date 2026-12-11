@@ -4,6 +4,7 @@
  * Google 뉴스 RSS 는 robots.txt 가 /rss 를 막고(Disallow: /) 자동 요청에 429 를 줘서 쓰지 않는다.
  */
 import { normDate, plain } from "./keyword-import";
+import { stripParticle } from "./korean-particles";
 
 export type NewsHit = { title: string; url: string; source: string | null; publishedAt: string | null; summary: string; image: string | null };
 
@@ -169,13 +170,60 @@ export function decodeHtml(buf: ArrayBuffer, contentType: string | null): string
 }
 
 
-/** 검색 단어 여러 개 + 제외할 단어 → 검색 엔진에 보낼 질의. 띄어쓰기가 든 말은 따옴표로 묶고, 제외 단어는 앞에 - 를 붙인다. */
+/** 검색 칩 → 낱말: 띄어쓴 말도 낱말마다 나누고 끝의 조사를 뗀다(「제약 회사의 책임」→ 제약·회사·책임). 사용자가 "…" 로 감싼 칩만 그 말 그대로 찾는다. */
+export function queryWords(terms: string[]): string[] {
+  return [...new Set(terms.flatMap((t) => {
+    const v = t.trim();
+    if (/^".+"$/.test(v)) return [v];
+    return v.replace(/"/g, "").split(/\s+/).filter(Boolean).map(stripParticle);
+  }))];
+}
+
+/**
+ * 검색 단어 여러 개 + 제외할 단어 → 검색 엔진에 보낼 질의. 모두 포함 = 낱말을 띄어 이음, 하나라도 = 칩마다 OR.
+ * 따옴표로 묶지 않는다: 시험해 보니 Bing 은 "제약 회사의 책임" 처럼 묶으면 0건, 제약 회사 책임 은 35건이었다.
+ */
 export function buildNewsQuery(terms: string[], mode: "all" | "any", exclude: string[]): string {
   const quote = (w: string) => (/\s/.test(w) ? `"${w}"` : w);
-  const clean = (ws: string[]) => [...new Set(ws.map((w) => w.trim().replace(/"/g, "")).filter(Boolean))];
-  const inc = clean(terms).map(quote).join(mode === "any" ? " OR " : " ");
-  const exc = clean(exclude).map((w) => `-${quote(w)}`).join(" ");
+  const inc = mode === "any" ? [...new Set(terms.map((t) => queryWords([t]).join(" ")).filter(Boolean))].join(" OR ") : queryWords(terms).join(" ");
+  const exc = [...new Set(exclude.map((w) => w.trim().replace(/"/g, "")).filter(Boolean))].map((w) => `-${quote(w)}`).join(" ");
   return [inc, exc].filter(Boolean).join(" ");
+}
+
+/** AI 가 낸 비슷한 말 거르기: 원래 말·1글자·뜻이 뒤집히는 무/불/비 붙은 말·원래 말에 낱말을 덧붙인 것·문장 빼고 3개까지 */
+export function cleanSynonyms(word: string, list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set([word.replace(/\s/g, "")]);
+  return list.flatMap((x) => {
+    if (typeof x !== "string") return [];
+    const v = x.trim().replace(/\s+/g, " ");
+    const k = v.replace(/\s/g, "");
+    if (k.length < 2 || k.length > 10 || seen.has(k) || !/^[가-힣a-zA-Z0-9 ]+$/.test(v) || v.split(" ").length > 2) return [];
+    if (/^[무불비]/.test(k) && !/^[무불비]/.test(word)) return [];
+    if (v.includes(" ") && v.includes(word)) return []; // 「원자력 발전소」처럼 원래 말에 덧붙인 것은 검색을 좁힐 뿐이라 뺀다
+    seen.add(k);
+    return [v];
+  }).slice(0, 3);
+}
+
+/**
+ * 비슷한 말로 바꾼 검색어: 낱말 하나를 비슷한 말 하나로 바꾼 질의들(Bing 뉴스 RSS 는 OR·괄호 묶음이 0~1건이라 질의를 따로 돌린다).
+ * 낱말마다 돌아가며 첫째 비슷한 말, 둘째 … 순으로 cap 개까지.
+ */
+export function variantQueries(words: string[], syn: Record<string, string[]>, cap = 4): string[] {
+  const out: string[] = [];
+  for (let i = 0; out.length < cap; i++) {
+    let any = false;
+    for (const w of words) {
+      const s = syn[w]?.[i];
+      if (!s) continue;
+      any = true;
+      out.push(words.map((x) => (x === w ? s : x)).join(" "));
+      if (out.length >= cap) break;
+    }
+    if (!any) break;
+  }
+  return out;
 }
 
 /** 제외 단어가 제목·요약에 든 기사를 걸러 낸다(검색 엔진이 - 연산자를 무시해도 빠지게). 대소문자·띄어쓰기는 무시. */

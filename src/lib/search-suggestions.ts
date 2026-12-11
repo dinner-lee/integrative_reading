@@ -1,9 +1,9 @@
 import { aiChain } from "./ai-providers";
+import { PARTICLE } from "./korean-particles";
 
 const cache = new Map<string, { suggestions: string[]; provider: string }>();
 const pending = new Map<string, Promise<{ suggestions: string[]; provider: string } | null>>();
 
-const PARTICLE = /(으로|에서|에게|하는|한|은|는|이|가|을|를|의|와|과|도|에|들)$/;
 const GENERIC = /^(ai|인공지능|상황|회사|학교|학생|사람|과정|문제|사용|확인|기준|개발|안전|평가|어떻게|무엇|위한|있는|수있다|누가|어떤|무엇인가|해야|하는가)$/;
 
 /** 낱말 줄기(조사 떼기) */
