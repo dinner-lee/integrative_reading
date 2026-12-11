@@ -36,6 +36,7 @@ export type AiChainOptions = {
   maxTokens?: number;
   timeoutMs?: number; // 외부 공급자 한 곳당
   localTimeoutMs?: number; // ollama(작은 맥에서 느리다)
+  localModel?: string; // 이 일만 다른 ollama 모델로(예: 뉴스 비슷한 말은 qwen2.5:7b). 없으면 SENTENCE_AI_MODEL
   schema?: Record<string, unknown>; // ollama 구조화 출력용 JSON 스키마
   fetcher?: typeof fetch;
   fakeOk?: unknown; // 개발용: COACH_FAKE_OK 에 이름이 있으면 그 공급자가 이 값을 돌려준 것으로
@@ -68,7 +69,7 @@ export async function aiChain<T>(messages: AiMessage[], accept: (raw: unknown) =
       openUntil.delete(p.name);
       tried.push(`${p.name}:ok`);
       console.info(`[ai] ${opts.task} ← ${p.name} (${p.model}) ${Date.now() - t}ms · 시도 ${tried.join(" → ")}`);
-      return { value, provider: p.name, model: fake ? "fake" : p.model!, ms: Date.now() - t, tried };
+      return { value, provider: p.name, model: fake ? "fake" : (p.name === "ollama" && opts.localModel) || p.model!, ms: Date.now() - t, tried };
     } catch (error) {
       const reason = error instanceof Error && /^(HTTP \d+|invalid response|missing configuration)/.test(error.message) ? error.message
         : error instanceof SyntaxError ? "JSON parse error"
@@ -102,7 +103,7 @@ async function callOllama(p: Provider, messages: AiMessage[], opts: AiChainOptio
   const res = await (opts.fetcher ?? fetch)(`${p.base!.replace(/\/$/, "")}/api/chat`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     signal: AbortSignal.timeout(opts.localTimeoutMs ?? 45_000),
-    body: JSON.stringify({ model: p.model, stream: false, think: false, ...(opts.schema ? { format: opts.schema } : { format: "json" }), options: { temperature: opts.temperature ?? 0, ...(opts.maxTokens ? { num_predict: opts.maxTokens } : {}) }, messages }),
+    body: JSON.stringify({ model: opts.localModel ?? p.model, stream: false, think: false, ...(opts.schema ? { format: opts.schema } : { format: "json" }), options: { temperature: opts.temperature ?? 0, ...(opts.maxTokens ? { num_predict: opts.maxTokens } : {}) }, messages }),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json() as { message?: { content?: string } };

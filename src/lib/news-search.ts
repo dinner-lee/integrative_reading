@@ -208,22 +208,29 @@ export function cleanSynonyms(word: string, list: unknown): string[] {
 
 /**
  * 비슷한 말로 바꾼 검색어: 낱말 하나를 비슷한 말 하나로 바꾼 질의들(Bing 뉴스 RSS 는 OR·괄호 묶음이 0~1건이라 질의를 따로 돌린다).
- * 낱말마다 돌아가며 첫째 비슷한 말, 둘째 … 순으로 cap 개까지.
+ * 낱말마다 돌아가며 첫째 비슷한 말, 둘째 … 순으로 cap 개까지. to = 바꿔 넣은 말(결과 거르기에 씀)
  */
-export function variantQueries(words: string[], syn: Record<string, string[]>, cap = 4): string[] {
-  const out: string[] = [];
+export function variantQueries(words: string[], syn: Record<string, string[]>, cap = 4): { q: string; to: string }[] {
+  const out: { q: string; to: string }[] = [];
   for (let i = 0; out.length < cap; i++) {
     let any = false;
     for (const w of words) {
       const s = syn[w]?.[i];
       if (!s) continue;
       any = true;
-      out.push(words.map((x) => (x === w ? s : x)).join(" "));
+      out.push({ q: words.map((x) => (x === w ? s : x)).join(" "), to: s });
       if (out.length >= cap) break;
     }
     if (!any) break;
   }
   return out;
+}
+
+/** 바꾼 검색어로 찾은 기사 중 원래 낱말 하나 이상이나 바꿔 넣은 말이 제목·요약에 실제로 든 것만 남길지(띄어쓰기·대소문자 무시) */
+export function relevantHit(hit: { title: string; summary: string }, words: string[], to: string): boolean {
+  const norm = (x: string) => x.toLowerCase().replace(/["\s]/g, "");
+  const text = norm(`${hit.title} ${hit.summary}`);
+  return [...words, to].some((w) => norm(w) && text.includes(norm(w)));
 }
 
 /** 제외 단어가 제목·요약에 든 기사를 걸러 낸다(검색 엔진이 - 연산자를 무시해도 빠지게). 대소문자·띄어쓰기는 무시. */

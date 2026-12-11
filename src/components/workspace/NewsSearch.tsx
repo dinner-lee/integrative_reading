@@ -4,7 +4,7 @@ import { Check, ChevronDown, RotateCcw, Search, Square, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client/api";
 import { markDuplicates } from "@/lib/keyword-import";
-import { MAX_NEWS, MAX_PAGES, buildNewsQuery, queryWords, variantQueries, type NewsHit } from "@/lib/news-search";
+import { MAX_NEWS, MAX_PAGES, buildNewsQuery, queryWords, relevantHit, variantQueries, type NewsHit } from "@/lib/news-search";
 import { Badge, Button, Collapse, Notice, Spinner, clsx } from "../ui";
 import type { Material } from "./types";
 import { SearchSuggestions } from "./SearchSuggestions";
@@ -195,6 +195,8 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   const [now, setNow] = useState(0);
   const [typing, setTyping] = useState({ terms: "", ex: "" }); // 아직 칩이 안 된, 치고 있는 글
   const [showRemoved, setShowRemoved] = useState(false);
+  const searchId = useRef(0);
+  const [synBusy, setSynBusy] = useState(false);
   const [history, setHistory] = useState<{ term: string; terms?: string[]; ex?: string[]; mode?: "all" | "any"; items: NewsHit[]; removed: Removed[]; time: number }[]>([]);
   const [undo, setUndo] = useState<typeof history | null>(null);
   useEffect(() => { const t = window.setTimeout(() => { try { setHistory(JSON.parse(localStorage.getItem(`newsHistory:${storeKey}`) || "[]")); } catch { /* 저장소를 쓸 수 없으면 빈 목록 */ } }, 0); return () => window.clearTimeout(t); }, [storeKey]);
@@ -226,6 +228,40 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   const selectable = items ? items.flatMap((it, i) => (it.dup ? [] : [i])) : [];
   const allOn = selectable.length > 0 && selectable.every((i) => picked.has(i));
 
+  /**
+   * 비슷한 말로 더 찾기(뒤에서): 로컬 AI 가 낱말을 같은 뜻으로 바꿔 쓸 말을 주면(큰 모델 10초 → 작은 모델 3초),
+   * 낱말 하나를 바꾼 검색어마다 1쪽씩 받아 원래 낱말이나 바꾼 말이 제목·요약에 실제로 든 기사만 목록 아래에 붙인다(앞 결과·고른 것 그대로).
+   * 그사이 새로 검색했으면 버린다.
+   */
+  async function expandMore(id: number, terms: string[], words: string[], ex: string[]) {
+    setSynBusy(true);
+    try {
+      const r = await api<{ syn: Record<string, string[]> | null; model: "big" | "small" | null; reason: "timeout" | "fail" | null; bigMissed: "missing" | "timeout" | "fail" | null }>("/api/materials/news/expand", { method: "POST", json: { phrase: terms.join(" ").slice(0, 120), words: words.slice(0, 6) } })
+        .catch(() => ({ syn: null, model: null, reason: "fail" as const, bigMissed: null }));
+      if (id !== searchId.current) return;
+      const small = r.model === "small" ? ` · 작은 AI로 만든 말이에요(큰 AI가 ${r.bigMissed === "missing" ? "이 컴퓨터에 없어서" : r.bigMissed === "timeout" ? "10초 안에 못 만들어서" : "못 만들어서"})` : "";
+      if (!r.syn) {
+        write(storeKey, { syn: null, synNote: `비슷한 말 없이 찾았어요 — AI가 ${r.reason === "timeout" ? "제때 못 만들었어요(다음 검색부터 쓸 수 있어요)" : "바꿔 쓸 말을 못 찾았어요"}` });
+        return;
+      }
+      const off = new Set(read(storeKey).synOff ?? []);
+      const use = Object.fromEntries(Object.entries(r.syn).map(([w, l]) => [w, l.filter((x) => !off.has(`${w}:${x}`))]));
+      write(storeKey, { syn: r.syn, synNote: `비슷한 말로 찾는 중…${small}` });
+      const all = queryWords(terms);
+      const cur = read(storeKey);
+      const seen = new Set([...(cur.items ?? []).map((it) => it.url), ...cur.removed.map((x) => x.url)]);
+      const found: NewsHit[] = [];
+      for (const v of variantQueries(all, use)) {
+        const got = await api<{ items: NewsHit[] }>(`/api/materials/news?${new URLSearchParams({ q: v.q, exclude: ex.join("\n"), page: "0" })}`).catch(() => ({ items: [] as NewsHit[] }));
+        if (id !== searchId.current) return;
+        found.push(...got.items.filter((h) => !seen.has(h.url) && relevantHit(h, all, v.to) && seen.add(h.url)));
+      }
+      write(storeKey, (c) => ({ items: [...(c.items ?? []), ...markDuplicates(found, existing)], synNote: (found.length ? `비슷한 말로 ${found.length}건 더 찾았어요(목록 아래)` : "비슷한 말로 더 찾은 기사는 없어요") + small }));
+    } finally {
+      if (id === searchId.current) setSynBusy(false);
+    }
+  }
+
   async function search(e?: React.FormEvent, selected?: string) {
     e?.preventDefault();
     // 치던 글도 칩으로 넣고 찾는다
@@ -237,20 +273,10 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
     // 제외할 단어는 질의에 -단어 로 붙이지 않는다: 시험해 보니 Bing 뉴스 RSS 는 -단어 를 붙이면 결과가 2건으로 줄고 그마저 제외 단어가 든 기사였다.
     // 대신 검색 단어만으로 받아 와 서버가 제목·요약에서 거르고, 20건이 찰 때까지 다음 쪽을 더 받는다.
     const query = buildNewsQuery(terms, mode, []);
-    // 비슷한 말(로컬 AI, 3초까지): 낱말 하나를 비슷한 말로 바꾼 검색어를 따로 돌려 합친다. 실패하면 원래 검색어로만 찾고 까닭을 적는다
-    let queries = [query], syn: Record<string, string[]> | null = null, synNote: string | null = null;
-    const words = queryWords(terms).filter((w) => !w.startsWith('"'));
-    if (s.expand !== false && mode === "all" && words.length) {
-      setBusy("비슷한 말 찾는 중");
-      const r = await api<{ syn: Record<string, string[]> | null; reason: "timeout" | "fail" | null }>("/api/materials/news/expand", { method: "POST", json: { words: words.slice(0, 6) } }).catch(() => ({ syn: null, reason: "fail" as const }));
-      syn = r.syn;
-      if (!syn) synNote = r.reason === "timeout" ? "비슷한 말 없이 찾았어요 — AI가 3초 안에 못 만들었어요(다음 검색부터 쓸 수 있어요)" : "비슷한 말 없이 찾았어요 — AI가 비슷한 말을 못 만들었어요";
-      else {
-        const off = new Set(s.synOff ?? []);
-        queries = [query, ...variantQueries(queryWords(terms), Object.fromEntries(Object.entries(syn).map(([w, l]) => [w, l.filter((x) => !off.has(`${w}:${x}`))])))];
-      }
-    }
-    write(storeKey, { syn, synNote, queries });
+    // 결과는 원래 검색어로 바로 보여 주고, 비슷한 말(로컬 AI)은 뒤에서 만들어 오면 그 말로 찾은 기사를 목록 아래에 덧붙인다(expandMore)
+    const queries = [query];
+    const id = ++searchId.current;
+    write(storeKey, { syn: null, synNote: null, queries });
     setBusy("기사 찾는 중");
     setFound(0);
     setError(null);
@@ -258,6 +284,8 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
       // 쪽(약 10건)마다 받아 진행률을 올린다. 20건이 차거나 더 없으면 멈춘다.
       const { hits: result, removed, next } = await fetchPages(queries, ex, 0, new Set(), setFound);
       write(storeKey, { items: markDuplicates(result, existing), removed, picked: [], scroll: 0, next });
+      const words = queryWords(terms).filter((w) => !w.startsWith('"'));
+      if (s.expand !== false && mode === "all" && words.length) void expandMore(id, terms, words, ex);
       const term = terms.join(mode === "any" ? " | " : " ");
       saveHistory([{ term, terms, ex, mode, items: result, removed, time: Date.now() }, ...history.filter((h) => !(h.term.replace(/\s/g, "") === term.replace(/\s/g, "") && JSON.stringify(h.ex ?? []) === JSON.stringify(ex) && (h.mode ?? "all") === mode))].slice(0, 20));
       lastClick.current = null;
@@ -367,6 +395,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                 </span>
               )))
             : null}
+          {s.expand !== false && synBusy && !s.syn ? <span className="inline-flex items-center gap-1 text-ink-3"><Spinner /> 비슷한 말 만드는 중…</span> : null}
           {s.expand !== false && s.synNote ? <span className="text-ink-3" data-testid="news-expand-note">{s.synNote}</span> : null}
         </div>
       ) : null}

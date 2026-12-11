@@ -1,6 +1,6 @@
 // 「🔎 뉴스 검색」 순수 함수 시험 (네트워크 없이)
 import assert from "node:assert/strict";
-import { decodeHtml, extractArticle, ogImage, parseBingRss, robotsAllows, trimTail, buildNewsQuery, splitExcluded, queryWords, cleanSynonyms, variantQueries } from "../src/lib/news-search";
+import { decodeHtml, extractArticle, ogImage, parseBingRss, robotsAllows, trimTail, buildNewsQuery, splitExcluded, queryWords, cleanSynonyms, variantQueries, relevantHit } from "../src/lib/news-search";
 
 const rss = `<rss><channel><item><title>필터버블 &apos;네&apos;</title><link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fwww.ajunews.com%2fview%2f1&amp;c=1</link><description>요약 &amp; 설명</description><pubDate>Wed, 26 Jan 2022 07:48:00 GMT</pubDate><News:Source>아주경제</News:Source><News:Image>http://www.bing.com/th?id=ONUT.abc&amp;pid=News</News:Image></item><item><title>x</title><link>javascript:1</link></item></channel></rss>`;
 const hits = parseBingRss(rss);
@@ -57,7 +57,10 @@ assert.equal(parseBingRss(`<item><title>&amp;lsquo;필터&amp;rsquo; &amp;middot
   assert.deepEqual(queryWords(["제약 회사의 책임", "회사가"]), ["제약", "회사", "책임"]);
   // 비슷한 말 거르기·바꾼 검색어
   assert.deepEqual(cleanSynonyms("책임", ["불명료", "무책임", "책임", "의무", "약", "법적 책임", "긴 문장으로 된 설명입니다", "제약사"]), ["의무", "제약사"]);
-  assert.deepEqual(variantQueries(["제약", "회사", "책임"], { 제약: ["제약사", "의약품"], 회사: ["기업"] }, 4), ["제약사 회사 책임", "제약 기업 책임", "의약품 회사 책임"]);
+  assert.deepEqual(variantQueries(["제약", "회사", "책임"], { 제약: ["제약사", "의약품"], 회사: ["기업"] }, 4).map((v) => v.q), ["제약사 회사 책임", "제약 기업 책임", "의약품 회사 책임"]);
+  // 바꾼 검색어로 찾은 기사: 원래 낱말이나 바꾼 말이 실제로 든 것만
+  assert.equal(relevantHit({ title: "의약품 업계 윤리", summary: "" }, ["제약", "회사", "책임"], "의약품"), true);
+  assert.equal(relevantHit({ title: "주식 병합 승부수", summary: "경영 정상화" }, ["제약", "회사", "책임"], "의약품"), false);
   assert.equal(buildNewsQuery(["필터버블", " 유튜브 ", "필터버블"], "any", []), "필터버블 OR 유튜브");
   const hits = [{ title: "필터버블과 부동산 시장", summary: "x" }, { title: "필터 버블이란", summary: "해외  주식 이야기" }, { title: "유튜브 추천", summary: "알고리즘" }];
   const { kept, removed } = splitExcluded(hits, ["부동산", "해외 주식"]);
