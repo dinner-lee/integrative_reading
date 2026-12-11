@@ -365,7 +365,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
     <div className="relative space-y-4" data-testid="news-search">
       <form onSubmit={(e) => search(e)} className="flex flex-wrap gap-2">
         <Chips label="검색 단어" words={s.terms} onChange={(terms) => write(storeKey, { terms })} pending={typing.terms} onPending={(v) => setTyping((t) => ({ ...t, terms: v }))} placeholder="(예시) 필터버블 — Enter·쉼표로 여러 개" disabled={!!run} autoFocus />
-        {s.terms.length + (typing.terms.trim() ? 1 : 0) > 1 ? (
+        {queryWords([...s.terms, typing.terms]).length > 1 ? (   /* 12/11 사장님 「모든 단어가 포함, 일부 단어포함 사라졌어?」 — 칩 하나에 띄어 쓴 「제약 회사의 책임」도 낱말이 여럿이면 보인다 */
           <select value={mode} disabled={!!run} onChange={(e) => write(storeKey, { mode: e.target.value as State["mode"] })} aria-label="검색 단어 포함 방식" title="검색 단어가 여러 개일 때" className="select-pill h-10 shrink-0 cursor-pointer rounded-full bg-paper-2 pl-3 text-[13px] font-medium">
             <option value="all">모두 포함</option>
             <option value="any">하나라도 포함</option>
