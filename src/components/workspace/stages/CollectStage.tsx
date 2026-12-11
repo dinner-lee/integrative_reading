@@ -2,7 +2,7 @@
 
 import { FileText, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { springs } from "../../motion";
 import { useToast } from "../../toast";
 import { Button, Card, Empty, Modal, Notice, Segmented, SectionTitle, Spinner, clsx } from "../../ui";
@@ -17,6 +17,7 @@ import { NewsSearch, NewsThumb } from "../NewsSearch";
 import { useMaterialSelect } from "../MaterialSelect";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { useScopedMaterials } from "../Space";
+import { CollectSidePanel, pad3 } from "../CollectSidePanel";
 import type { Material } from "../types";
 
 export function CollectStage() {
@@ -34,12 +35,24 @@ export function CollectStage() {
   const focus = useStorage((root) => root.qft?.focus ?? "");
   const questions = useStorage((root) => root.memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? "");
   const scenario = QFT_CONTENT.find((item) => item.text === focus);
-  const [planOpen, setPlanOpen] = useState(true);
+  const [flash, setFlash] = useState<string | null>(null);
+  const flashTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(flashTimer.current), []);
 
   const list = useMemo(
     () => (materials ?? []).filter((m) => scopedTo || filter === "all" || m.author?.id === viewer.id),
     [materials, filter, viewer.id, scopedTo],
   );
+  // 자료번호: 서버가 준 등록 순서 번호(지운 자료도 세어 고정). 없으면(예시 자료) 목록 순서
+  const numbered = useMemo(() => list.map((m, i) => ({ ...m, no: m.no ?? i + 1 })), [list]);
+  /** 오른쪽 창에서 자료를 누르면 그 카드로 부드럽게 굴리고 잠깐 강조 */
+  function jump(m: Material) {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById(`material-${m.id}`)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+    setFlash(m.id);
+    window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setFlash(null), 1600);
+  }
   const onlineCount = (materials ?? []).filter((m) => m.isOnline).length;
 
   // 바로 지우고 되돌릴 기회를 준다 (확인 창은 되돌릴 수 없는 일에만). 여러 개 고르기·오른쪽 클릭 메뉴도 여기서
@@ -54,41 +67,42 @@ export function CollectStage() {
 
   return (
     <div className="mx-auto max-w-5xl">
-      <div className="mb-4 rounded-xl border border-line bg-paper-2 p-4" data-testid="collect-plan">
-        <button type="button" className="cursor-pointer font-semibold" onClick={() => setPlanOpen(!planOpen)} aria-expanded={planOpen}>우리의 글 · 계획 {planOpen ? "▴" : "▾"}</button>
-        <motion.div initial={false} animate={{ height: planOpen ? "auto" : 0, opacity: planOpen ? 1 : 0 }} transition={{ duration: 0.2 }} className="overflow-hidden">
-          <div className="mt-3 space-y-2 text-sm"><p><b>화제</b> · {plan?.topic || "아직 정하지 않았어요"}</p><p><b>목적</b> · {plan?.purpose || "아직 정하지 않았어요"}</p><p><b>독자</b> · {plan?.audience || "아직 정하지 않았어요"}</p>
-          {focus && <div className="flex items-center gap-3">{/* eslint-disable-next-line @next/next/no-img-element -- 기존 상황 그림 경로를 그대로 사용 */}
-          {scenario && <img src={`/scenarios/${scenario.id}.webp`} alt="" width={96} height={54} className="w-24 rounded object-cover" />}<p><b>고른 상황</b> · {scenario ? scenario.tags.join(" · ") : focus}</p></div>}
-          <p className="whitespace-pre-line"><b>내 계획 질문</b> · {questions || "아직 정하지 않았어요"}</p></div>
-        </motion.div>
-      </div>
-      <SectionTitle
-        title="자료 모으기"
-        desc="화제와 관련된 자료를 찾아 등록해요."
-        actions={
-          canEdit ? (
-            <span className="flex flex-wrap gap-2">
-              {/* 뉴스 기사 검색이 주 단추(채움·크게·맨 앞), 직접 등록은 보조(테두리만) */}
-              <Button variant="primary" className="h-11 cursor-pointer px-5 text-[15px] shadow" onClick={() => setImporting(true)}>
-                <Search size={17} /> 뉴스 기사 검색
-              </Button>
-              <Button variant="ghost" className="cursor-pointer border border-line" onClick={() => setEditing("new")} title="내가 가진 자료를 직접 적어 넣어요">
-                <Plus size={16} /> 자료 등록
-              </Button>
-              <Button variant="ghost" className="cursor-pointer border border-line" onClick={() => setEditing("paper")} title="논문의 초록을 넣고, 원문 PDF도 넣을 수 있어요">
-                📄 논문 추가
-              </Button>
-            </span>
-          ) : null
-        }
-      />
+      <CollectSidePanel plan={plan} scenario={scenario} focus={focus} questions={questions} materials={numbered} onJump={jump} />
+      <SectionTitle title="자료 모으기" desc="화제와 관련된 자료를 찾아 등록해요." />
+      {canEdit ? (
+        <div className="mb-6 flex flex-col items-center gap-2.5" data-testid="collect-actions">
+          {/* 뉴스 기사 검색이 주 단추(가운데·길게). 누르면 위로 올라가며 검색 창으로 바뀐다(Modal morphId) */}
+          <div className="h-12 w-full max-w-xl">
+            {!importing ? (
+              <motion.button
+                type="button"
+                layoutId="news-search-morph"
+                data-testid="news-search-open"
+                onClick={() => setImporting(true)}
+                transition={{ layout: { duration: 0.3, ease: [0.22, 1, 0.36, 1] } }}
+                style={{ borderRadius: 999 }}
+                className="flex h-12 w-full cursor-pointer items-center justify-center gap-2 bg-accent text-[16px] font-semibold text-white shadow-md hover:brightness-105"
+              >
+                <Search size={18} /> 뉴스 기사 검색
+              </motion.button>
+            ) : null}
+          </div>
+          <span className="flex flex-wrap justify-center gap-2">
+            <Button size="sm" variant="ghost" className="cursor-pointer border border-line" onClick={() => setEditing("new")} title="내가 가진 자료를 직접 적어 넣어요">
+              <Plus size={14} /> 자료 등록
+            </Button>
+            <Button size="sm" variant="ghost" className="cursor-pointer border border-line" onClick={() => setEditing("paper")} title="논문의 초록을 넣고, 원문 PDF도 넣을 수 있어요">
+              📄 논문 추가
+            </Button>
+          </span>
+        </div>
+      ) : null}
 
       {materials ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink-2">
             <span>
-            {scopedTo ? (scopedTo.id === viewer.id ? "내 자료" : `${scopedTo.name}의 자료`) : "모둠 자료"} <b className="text-ink">{materials.length}</b>개 (온라인 {onlineCount}, 오프라인 {materials.length - onlineCount})
+            {scopedTo ? (scopedTo.id === viewer.id ? "내 자료" : `${scopedTo.name}의 자료`) : "내 자료"} <b className="text-ink">{materials.length}</b>개 (온라인 {onlineCount}, 오프라인 {materials.length - onlineCount})
             </span>
             {pick.toolbar}
           </div>
@@ -119,14 +133,11 @@ export function CollectStage() {
         <Empty title="아직 모은 자료가 없어요" icon={<FileText size={28} />}>
           {canEdit ? (
             <span className="mb-2 flex flex-col items-center gap-2">
-              <span className="text-[15px] font-semibold text-ink">뉴스 기사 검색으로 자료를 찾아보세요</span>
-              <Button variant="primary" className="h-11 cursor-pointer px-5 text-[15px]" onClick={() => setImporting(true)}>
-                <Search size={17} /> 뉴스 기사 검색
-              </Button>
+              <span className="text-[15px] font-semibold text-ink">위 「뉴스 기사 검색」으로 자료를 찾아보세요</span>
               <button type="button" onClick={() => setEditing("new")} className="cursor-pointer text-[12.5px] text-ink-3 underline-offset-2 hover:text-ink hover:underline">가진 자료를 직접 넣으려면 「자료 등록」</button>
             </span>
           ) : null}
-          {canEdit ? (scopedTo ? "각자 자료를 모아요. 자료가 4개 이상 모이면 다음 단계에서 내 자료를 묶어 볼 수 있어요." : "모둠원이 함께 자료를 모아요. 자료가 4개 이상 모이면 다음 단계에서 묶어 볼 수 있어요.") : null}
+          {canEdit ? "자료가 4개 이상 모이면 다음 단계에서 내 자료를 묶어 볼 수 있어요." : null}
         </Empty>
       ) : null}
 
@@ -135,9 +146,11 @@ export function CollectStage() {
       {pick.areaBox}
       <ul className="grid gap-3 md:grid-cols-2">
         <AnimatePresence initial={false}>
-        {list.map((m) => (
-          <motion.li key={m.id} layout initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97 }} transition={springs.default}>
-            <Card className={clsx("flex h-full flex-col p-4", pick.sel.has(m.id) && "ring-2 ring-accent")} {...pick.itemProps(m)}>
+        {numbered.map((m) => (
+          <motion.li key={m.id} id={`material-${m.id}`} className="scroll-mt-24" layout initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97 }} transition={springs.default}>
+            {/* .card 의 그림자(box-shadow)가 ring 을 덮어 안 보이므로 고름·강조는 outline 으로 */}
+            <Card className={clsx("relative flex h-full flex-col p-4 outline-offset-2 transition-[outline-color] duration-300", (pick.sel.has(m.id) || flash === m.id) ? "outline-2 outline-accent" : "outline-2 outline-transparent")} {...pick.itemProps(m)}>
+              <span className="pointer-events-none absolute right-3 top-1.5 font-mono text-[10px] tabular-nums text-ink-3" title="자료번호" data-testid="material-no">{pad3(m.no)}</span>
               <div className="flex items-center gap-2">
                 {pick.checkbox(m)}
                 <MaterialMeta m={m} />
@@ -204,7 +217,7 @@ export function CollectStage() {
           />
         ) : null}
       </Modal>
-      <Modal open={importing} onClose={() => setImporting(false)} title="🔎 뉴스 기사 검색" wide>
+      <Modal open={importing} onClose={() => setImporting(false)} title="🔎 뉴스 기사 검색" wide morphId="news-search-morph">
         {importing && SCAFFOLD_CONFIG.newsSearch && SCAFFOLD_CONFIG.importSources.length ? (
           <div className="mb-4">
             <Segmented

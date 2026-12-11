@@ -18,6 +18,8 @@ export type Material = {
   createdAt: string;
   updatedAt: string;
   author: { id: string; name: string } | null;
+  /** 자료번호(등록 순서, 지운 자료도 세어 고정). 예시 자료처럼 없으면 목록 순서로 */
+  no?: number;
 };
 
 export type Me = {

@@ -15,7 +15,10 @@ export const GET = handle(async (req: Request) => {
     select: materialSelect,
     orderBy: { createdAt: "asc" },
   });
-  return NextResponse.json({ materials });
+  // 자료번호(001…): 지운 자료까지 넣어 등록 순서로 센다 — 하나를 지워도 다른 자료 번호는 그대로(지운 번호는 건너뜀)
+  const order = await db.material.findMany({ where: { groupId }, select: { id: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+  const no = new Map(order.map((m, i) => [m.id, i + 1]));
+  return NextResponse.json({ materials: materials.map((m) => ({ ...m, no: no.get(m.id) })) });
 });
 
 export const POST = handle(async (req: Request) => {

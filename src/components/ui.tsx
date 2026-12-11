@@ -212,6 +212,7 @@ export function Modal({
   children,
   wide,
   size,
+  morphId,
 }: {
   open: boolean;
   onClose: () => void;
@@ -219,6 +220,8 @@ export function Modal({
   children: ReactNode;
   wide?: boolean;
   size?: "sm";
+  /** 같은 layoutId 를 가진 단추에서 창이 자라 나오고, 닫으면 그 단추로 줄어든다(데스크톱만, 움직임 줄이기 설정이면 그냥 열림) */
+  morphId?: string;
 }) {
   const mounted = useSyncExternalStore(
     () => () => {},
@@ -233,6 +236,7 @@ export function Modal({
   const floatRef = floatAttach;
   const setPanel = useCallback((n: HTMLDivElement | null) => { panelRef.current = n; floatRef(n); }, [floatRef]);
   const y = useMotionValue(0);
+  const morph = morphId && !mobile ? morphId : undefined;
 
   // 열려 있는 동안: 바탕 스크롤 잠금, Esc로 닫기, 첫 입력 요소로 초점
   useEffect(() => {
@@ -287,10 +291,11 @@ export function Modal({
               size === "sm" ? "sm:max-w-md" : wide ? "sm:max-w-4xl" : "sm:max-w-xl",
             )}
             style={mobile ? { y } : float.moved ? { position: "fixed", margin: 0, width: float.el?.offsetWidth, ...float.style } : undefined}
-            initial={mobile ? { y: "100%" } : { opacity: 0, scale: 0.96, filter: "blur(8px)" }}
-            animate={mobile ? { y: 0 } : { opacity: 1, scale: 1, filter: "blur(0px)" }}
-            exit={mobile ? { y: "100%" } : { opacity: 0, scale: 0.98, filter: "blur(6px)" }}
-            transition={mobile ? springs.sheet : springs.default}
+            layoutId={morph}
+            initial={mobile ? { y: "100%" } : morph ? { opacity: 0 } : { opacity: 0, scale: 0.96, filter: "blur(8px)" }}
+            animate={mobile ? { y: 0 } : morph ? { opacity: 1, borderRadius: 28 } : { opacity: 1, scale: 1, filter: "blur(0px)" }}
+            exit={mobile ? { y: "100%" } : morph ? { opacity: 0 } : { opacity: 0, scale: 0.98, filter: "blur(6px)" }}
+            transition={mobile ? springs.sheet : morph ? { duration: 0.3, ease: [0.22, 1, 0.36, 1] } : springs.default}
             drag={mobile ? "y" : false}
             dragDirectionLock
             dragConstraints={{ top: 0, bottom: 0 }}
