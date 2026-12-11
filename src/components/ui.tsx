@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { X } from "lucide-react";
+import { Atom, MessageCircle, Pencil, RotateCcw, Search, StickyNote, X, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion, useMotionValue, type PanInfo } from "motion/react";
 import { createPortal } from "react-dom";
 import { forwardRef, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
@@ -148,6 +148,9 @@ export function Badge({ children, tone = "neutral", className }: { children: Rea
     </span>
   );
 }
+
+/** 단계 선 아이콘(한 가지 색 = 글자색). 학생 단계 탭·교사 「단계 열기」가 같이 쓴다. */
+export const STAGE_ICONS: Record<string, LucideIcon> = { plan: MessageCircle, collect: Search, analyze: Atom, organize: StickyNote, write: Pencil, reflect: RotateCcw };
 
 /** 원문자 대신 쓰는 둥근 단계 번호. 글자 크기는 둘레 글자와 같고, 「1-4」처럼 길면 알약 모양이 된다. */
 export function StepNum({ n, stage = "plan", className }: { n: ReactNode; stage?: string; className?: string }) {
