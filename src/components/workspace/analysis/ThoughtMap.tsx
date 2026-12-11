@@ -14,7 +14,7 @@ import { usePairWordCounts } from "./SentenceMaker";
 
 /** size = 점 크기 기준(없으면 연결 수), ring = 강조 테두리(낱말 지도: 내 질문에 든 말), kind = 읽어 주는 이름.
  *  낱말 지도(구 모양): r = 반지름(화면 픽셀), color = 구 색, tone = 진하기 0~1(낮으면 회색에 가깝게) */
-export type Node = { id: string; type: "q" | "s"; text: string; title?: string; cluster?: number; size?: number; ring?: boolean; kind?: string; r?: number; color?: string; tone?: number; /** 이름 없이 작은 점으로만(낱말 지도: 숨긴 낱말 자리) */ ghost?: boolean; group?: number };
+export type Node = { id: string; type: "q" | "s"; text: string; title?: string; cluster?: number; size?: number; ring?: boolean; kind?: string; r?: number; color?: string; tone?: number; /** 이름 없이 작은 점으로만(낱말 지도: 숨긴 낱말 자리) */ ghost?: boolean; /** 흐리게 + 회색 점선 테두리(마이닝 설정 미리보기: 최소 횟수 미만이라 지도에 안 들어가는 낱말) */ dashed?: boolean; group?: number };
 /** width = 선 굵기 0~1(없으면 같은 굵기) */
 /** dashed = 점선(낱말 지도: 뜻이 가까워서 이은 선) */
 export type Link = { source: string; target: string; w: number; words: string[]; width?: number; dashed?: boolean; /** dotted = 짧은 점 선, faint = 옅게, title = 마우스를 올리면 나오는 말 */ dotted?: boolean; faint?: boolean; title?: string };
@@ -325,7 +325,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     // 위아래로 거의 옆면일 때(cos ≈ 0)는 세로 끌기가 깊이 방향이라 y 를 못 정한다 → 그때는 y 그대로
     return { x, y: Math.abs(Math.cos(vv.tilt)) > 0.2 ? (at.y / f + (-x * sa + z * ca) * Math.sin(vv.tilt)) / Math.cos(vv.tilt) : cur.y };
   };
-  const fade = (id: string) => (faded?.has(id) ? 0.15 : 1);
+  const fade = (id: string) => (faded?.has(id) ? 0.15 : m?.byId.get(id)?.dashed ? 0.25 : 1);
   const dim = (p: Point) => (m?.opacity.get(p.id) ?? 1) * fade(p.id) * (p.depth === undefined ? 1 : 0.4 + 0.6 * p.depth); // 뒤로 간 구는 흐리게
   const emphasized = hover ?? selected;
   const labelFont = (p: Point) => LABEL_PX + (p.type === "q" ? 1 : 0);
@@ -432,6 +432,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
           <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={p.degree === 0 ? "#9a9aa5" : p.type === "q" ? "#D97757" : colors[(((p.cluster ?? 0) % colors.length) + colors.length) % colors.length]} style={p.type === "s" && p.degree ? { filter: "saturate(0.65)" } : undefined} fillOpacity={p.degree === 0 ? 0.5 : 1} opacity={m.opacity.get(p.id)} stroke={emphasis ? "#ffffff" : p.ring ? "#ffd166" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : p.ring ? 4 : 1.5) / v.scale} />
         )}
         {sphere ? <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={`url(#${lightId})`} opacity={dim(p)} pointerEvents="none" /> : null}
+        {p.dashed ? <circle data-below={p.id} cx={p.x} cy={p.y} r={radius * nodeScale} fill="none" stroke="#c4c4cf" strokeWidth={1.6 / v.scale} strokeDasharray={`${5 / v.scale} ${4 / v.scale}`} opacity={0.9} pointerEvents="none" /> : null}
         {pins?.get(p.id) && !pins.get(p.id)!.loose && !p.ghost ? <text data-pinned={p.id} x={p.x + radius * 0.62 * nodeScale} y={p.y - radius * 0.62 * nodeScale} fontSize={13 * nodeScale} textAnchor="middle" dominantBaseline="central" pointerEvents="none">📌</text> : null}
         {picked?.has(p.id) ? <circle data-picked={p.id} cx={p.x} cy={p.y} r={radius * nodeScale + 5 / v.scale} fill="none" stroke="#D97757" strokeWidth={4 / v.scale} pointerEvents="none" /> : null}
         {sphere && made.get(p.text) ? <g data-made={p.id} pointerEvents="none" opacity={m.opacity.get(p.id) ?? 1}><title>{`이 낱말로 만든 문장 ${made.get(p.text)}개`}</title><circle cx={p.x + radius * nodeScale * 0.72} cy={p.y - radius * nodeScale * 0.72} r={8 / v.scale} fill="#292933" stroke="#D97757" strokeWidth={1.5 / v.scale} /><text x={p.x + radius * nodeScale * 0.72} y={p.y - radius * nodeScale * 0.72} textAnchor="middle" dominantBaseline="central" fontSize={10 / v.scale} fontWeight={700} fill="#ffffff">{made.get(p.text)}</text></g> : null}
