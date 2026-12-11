@@ -4,10 +4,12 @@ import { Check, ChevronDown, RotateCcw, Search, Square, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client/api";
 import { markDuplicates } from "@/lib/keyword-import";
-import { MAX_NEWS, MAX_PAGES, buildNewsQuery, orderHits, queryWords, relevantHit, variantQueries, type NewsHit } from "@/lib/news-search";
+import { MAX_NEWS, MAX_PAGES, buildNewsQuery, hitMatch, hlSegments, orderHits, queryWords, relevantHit, variantQueries, type NewsHit } from "@/lib/news-search";
 import { Badge, Button, Collapse, Notice, Spinner, clsx } from "../ui";
 import type { Material } from "./types";
 import { SearchSuggestions } from "./SearchSuggestions";
+import { Hint } from "./analysis/MiningSettings";
+import { HL_SENT, HL_WORD } from "./MaterialDetail";
 
 type Result = { title: string; chars: number; full: boolean; reason: string | null; image?: string | null };
 type Row = NewsHit & { dup: boolean };
@@ -198,6 +200,9 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   const searchId = useRef(0);
   const [synBusy, setSynBusy] = useState(false);
   const [showLow, setShowLow] = useState(false);
+  // 요약에 마우스를 0.2초 올리면 검색 낱말이 든 문장을 형광펜으로(본문 창과 같은 칠)
+  const [hov, setHov] = useState<number | null>(null);
+  const hovT = useRef<number | undefined>(undefined);
   const [history, setHistory] = useState<{ term: string; terms?: string[]; ex?: string[]; mode?: "all" | "any"; items: NewsHit[]; removed: Removed[]; time: number }[]>([]);
   const [undo, setUndo] = useState<typeof history | null>(null);
   useEffect(() => { const t = window.setTimeout(() => { try { setHistory(JSON.parse(localStorage.getItem(`newsHistory:${storeKey}`) || "[]")); } catch { /* 저장소를 쓸 수 없으면 빈 목록 */ } }, 0); return () => window.clearTimeout(t); }, [storeKey]);
@@ -230,7 +235,8 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   const allOn = selectable.length > 0 && selectable.every((i) => picked.has(i));
   // 보여 줄 순서: 원래 낱말(조사 뗀)이 많이 든 기사가 위, 하나도 없으면 「관련 낮음」(접힘). 목록 자체(고른 번호)는 그대로 두고 보이는 순서만 바꾼다
   const synWords = s.expand !== false && s.syn ? Object.entries(s.syn).flatMap(([w, l]) => l.filter((x) => !(s.synOff ?? []).includes(`${w}:${x}`))) : [];
-  const view = items ? orderHits(items, queryWords(s.terms).map((w) => w.replace(/"/g, "")), synWords, s.sort ?? "rel") : { main: [], low: [] };
+  const qWords = queryWords(s.terms).map((w) => w.replace(/"/g, ""));
+  const view = items ? orderHits(items, qWords, synWords, s.sort ?? "rel") : { main: [], low: [], sc: [] };
   const order = [...view.main, ...view.low];
 
   /**
@@ -472,6 +478,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
               const it = items[i];
               const d = run?.done[i];
               const inRun = run?.ids.includes(i);
+              const m = view.sc[i] && hitMatch(view.sc[i], qWords, synWords);
               return (
                 <li key={it.url} data-row={i} className={clsx("flex items-start gap-3 p-2.5", it.dup && "opacity-55", i === current && "bg-accent/6")}>
                   <input
@@ -487,6 +494,18 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                     <a href={it.url} target="_blank" rel="noreferrer" className="font-semibold text-ink hover:text-accent" title={it.title}>
                       {it.title}
                     </a>{" "}
+                    {m && m.total ? (
+                      <Hint wrap className="cursor-pointer" tip={<div className="space-y-0.5">
+                        {m.title.length ? <div><b>제목에 든 낱말</b> {m.title.join(", ")}</div> : null}
+                        {m.summary.length ? <div><b>요약에만 든 낱말</b> {m.summary.join(", ")}</div> : null}
+                        {m.syn.length ? <div><b>비슷한 말</b> {m.syn.join(", ")}</div> : null}
+                        {m.missing.length ? <div className="text-ink-3"><b>없는 낱말</b> {m.missing.join(", ")}</div> : null}
+                      </div>}>
+                        <span data-testid="news-match" aria-label={`검색 낱말 ${m.total}개 중 ${m.n}개 포함`} className="mr-1.5 inline-flex items-center rounded-full border border-[#D97757]/40 bg-[#D97757]/8 px-1.5 text-[11px] leading-[18px] font-medium tabular-nums text-[#C8643F]">
+                          {m.n}/{m.total}
+                        </span>
+                      </Hint>
+                    ) : null}
                     {it.dup ? <Badge tone="warn">이미 있음</Badge> : null}
                     {d ? (
                       d.error ? (
@@ -510,8 +529,16 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                       <span className="text-[12px] text-ink-3">대기</span>
                     ) : null}
                     <div className="text-ink-3">{[it.source, it.publishedAt].filter(Boolean).join(" · ")}</div>
-                    <div className="line-clamp-2 text-ink-2" title={it.summary}>
-                      {it.summary}
+                    <div
+                      data-testid="news-summary"
+                      className={clsx("text-ink-2", hov !== i && "line-clamp-2")}
+                      title={it.summary}
+                      onMouseEnter={() => { window.clearTimeout(hovT.current); hovT.current = window.setTimeout(() => setHov(i), 200); }}
+                      onMouseLeave={() => { window.clearTimeout(hovT.current); setHov(null); }}
+                    >
+                      {hov === i
+                        ? hlSegments(it.summary, [...qWords, ...synWords]).map((g, k) => (g.word ? <b key={k} className={HL_WORD}>{g.text}</b> : g.hl ? <mark key={k} className={HL_SENT}>{g.text}</mark> : g.text))
+                        : it.summary}
                     </div>
                   </div>
                 </li>
@@ -532,7 +559,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
             ); })()}
           </ul>
           {/* 낮은 화면에서도 단추가 창 안에 보이게 아래에 붙인다(목록만 스크롤) */}
-          <div className="sticky bottom-0 z-10 mt-3 pt-1">
+          <div className="sticky bottom-0 z-10 -mx-1 mt-3 rounded-b-lg border-t border-line bg-surface/95 px-3 pb-2.5 pt-2.5 backdrop-blur-md">
             {run ? (
               <div className="space-y-1.5" role="status" data-testid="news-progress">
                 <div className="flex items-center justify-between gap-3 text-[13px]">

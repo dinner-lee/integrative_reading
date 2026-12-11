@@ -31,6 +31,9 @@ export function MaterialMeta({ m }: { m: Material }) {
 const isPartial = (m: Material) => m.content.includes("(본문을 가져오지 못했어요") || /\(요약만\)/.test(m.note ?? "") || (m.mediaType === "paper" && m.inputMethod !== "file");
 const isVirtual = (m: Material) => /^\[예시/.test(m.note ?? "") || /^\[예시\]/.test(m.source ?? "");
 /** 띄어쓰기·줄바꿈이 달라도 같은 문장으로 찾는다(분석 서버가 문장을 나누며 빈칸을 하나로 줄이기 때문) */
+/** 형광펜: 칠한 문장 · 그 안의 낱말(뉴스 검색 요약도 같은 것을 쓴다) */
+export const HL_SENT = "rounded bg-[#ffe066] px-0.5 text-[#1e1e24]";
+export const HL_WORD = "rounded bg-[#ff9f1c] px-0.5 font-extrabold text-[#1e1e24]";
 const looseRe = (h: string) => new RegExp(h.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "g");
 function marked(text: string, hits: string[]) {
   const ranges: [number, number][] = [];
@@ -150,12 +153,12 @@ export function MaterialDetail({ material, onClose, stage, highlight, words }: {
                   if (j % 2 === 0) return part;
                   const isFirst = !target;
                   target = true;
-                  return <b key={`${key}-${j}`} ref={isFirst ? (el) => { firstWord.current = el; } : undefined} data-testid={isFirst ? "material-hl-word" : undefined} className="rounded bg-[#ff9f1c] px-0.5 font-extrabold text-[#1e1e24]" style={isFirst ? { animation: "md-flash-w 1.6s ease-out 0.45s both" } : undefined}>{part}</b>;
+                  return <b key={`${key}-${j}`} ref={isFirst ? (el) => { firstWord.current = el; } : undefined} data-testid={isFirst ? "material-hl-word" : undefined} className={HL_WORD} style={isFirst ? { animation: "md-flash-w 1.6s ease-out 0.45s both" } : undefined}>{part}</b>;
                 });
               };
               spots.forEach(([a, b], i) => {
                 const seg = text.slice(a, b);
-                parts.push(text.slice(cursor, a), <mark key={a} ref={i === 0 ? (el) => { first.current = el; } : undefined} data-testid={i === 0 ? "material-hl" : undefined} className="rounded bg-[#ffe066] px-0.5 text-[#1e1e24]" style={i === 0 && !(wordRe && seg.search(wordRe) >= 0) ? { animation: "md-flash 1.6s ease-out 0.45s both" } : undefined}>{strong(seg, a)}</mark>);
+                parts.push(text.slice(cursor, a), <mark key={a} ref={i === 0 ? (el) => { first.current = el; } : undefined} data-testid={i === 0 ? "material-hl" : undefined} className={HL_SENT} style={i === 0 && !(wordRe && seg.search(wordRe) >= 0) ? { animation: "md-flash 1.6s ease-out 0.45s both" } : undefined}>{strong(seg, a)}</mark>);
                 cursor = b;
               });
               parts.push(text.slice(cursor));

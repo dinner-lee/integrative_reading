@@ -1,6 +1,6 @@
 // 「🔎 뉴스 검색」 순수 함수 시험 (네트워크 없이)
 import assert from "node:assert/strict";
-import { decodeHtml, extractArticle, ogImage, parseBingRss, robotsAllows, trimTail, buildNewsQuery, splitExcluded, queryWords, cleanSynonyms, variantQueries, relevantHit, orderHits } from "../src/lib/news-search";
+import { decodeHtml, extractArticle, ogImage, parseBingRss, robotsAllows, trimTail, buildNewsQuery, splitExcluded, queryWords, cleanSynonyms, variantQueries, relevantHit, orderHits, scoreHit, hitMatch, hlSegments } from "../src/lib/news-search";
 
 const rss = `<rss><channel><item><title>필터버블 &apos;네&apos;</title><link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fwww.ajunews.com%2fview%2f1&amp;c=1</link><description>요약 &amp; 설명</description><pubDate>Wed, 26 Jan 2022 07:48:00 GMT</pubDate><News:Source>아주경제</News:Source><News:Image>http://www.bing.com/th?id=ONUT.abc&amp;pid=News</News:Image></item><item><title>x</title><link>javascript:1</link></item></channel></rss>`;
 const hits = parseBingRss(rss);
@@ -74,6 +74,16 @@ assert.equal(parseBingRss(`<item><title>&amp;lsquo;필터&amp;rsquo; &amp;middot
     assert.deepEqual(v.main, [1, 3]);
     assert.deepEqual(v.low, [2, 0]);
     assert.deepEqual(orderHits(list, w, ["의무"], "new").main, [3, 1]);
+    // 칩·말풍선: 제목에 든 것 / 요약에만 든 것 / 비슷한 말 / 없는 낱말
+    assert.deepEqual(hitMatch(scoreHit({ title: "제약 책임", summary: "의약품 회사 의무" }, [...w, "윤리"], ["의약품", "의무"]), [...w, "윤리"], ["의약품", "의무"]), { n: 3, total: 4, title: ["제약", "책임"], summary: ["회사"], syn: ["의약품", "의무"], missing: ["윤리"] });
+  }
+  // 요약 형광펜: 낱말 든 문장만 칠하고 낱말(띄어쓰기·대소문자 무시)은 진하게
+  {
+    const seg = hlSegments("날씨가 맑다. 제약 회사가 책임을 졌다. AI는 끝!", ["제약회사", "ai"]);
+    assert.equal(seg.map((x) => x.text).join(""), "날씨가 맑다. 제약 회사가 책임을 졌다. AI는 끝!");
+    assert.deepEqual(seg.filter((x) => x.word).map((x) => x.text), ["제약 회사", "AI"]);
+    assert.deepEqual(seg.filter((x) => !x.hl).map((x) => x.text), ["날씨가 맑다. "]);
+    assert.deepEqual(hlSegments("낱말 없음", ["제약"]), [{ text: "낱말 없음", hl: false, word: false }]);
   }
   assert.equal(buildNewsQuery(["필터버블", " 유튜브 ", "필터버블"], "any", []), "필터버블 OR 유튜브");
   const hits = [{ title: "필터버블과 부동산 시장", summary: "x" }, { title: "필터 버블이란", summary: "해외  주식 이야기" }, { title: "유튜브 추천", summary: "알고리즘" }];
