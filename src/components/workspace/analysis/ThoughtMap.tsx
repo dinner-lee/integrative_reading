@@ -192,13 +192,17 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       const pk = clamp(Math.min(sizeRef.current.width, sizeRef.current.height) / 420, 0.5, 1) * ballRef.current * zoomBoost(s);
       const list = points.filter((p) => !p.ghost).map((p) => { const f = cam / (cam - zOf(p) * ext * DEPTH * proj); return { p, f, r: radiusPx(p) * clamp(f, 0.7, 1.4) * pk }; });
       let moved = false;
-      for (let pass = 0; pass < passes; pass++) for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-        const a = list[i], b = list[j];
-        const dx = (b.p.x * b.f - a.p.x * a.f) * s, dy = (b.p.y * b.f - a.p.y * a.f) * s, d = Math.hypot(dx, dy) || 0.01, need = a.r + b.r + margin;
-        if (d >= need) continue;
-        const push = ((need - d) / 2 / s) * strength, ux = dx / d, uy = dy / d;
-        if (a.p.fx == null) { a.p.x -= (ux * push) / a.f; a.p.y -= (uy * push) / a.f; moved = true; }
-        if (b.p.fx == null) { b.p.x += (ux * push) / b.f; b.p.y += (uy * push) / b.f; moved = true; }
+      for (let pass = 0; pass < passes; pass++) {
+        let passMoved = false;
+        for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+          const a = list[i], b = list[j];
+          const dx = (b.p.x * b.f - a.p.x * a.f) * s, dy = (b.p.y * b.f - a.p.y * a.f) * s, d = Math.hypot(dx, dy) || 0.01, need = a.r + b.r + margin;
+          if (d >= need) continue;
+          const push = ((need - d) / 2 / s) * strength, ux = dx / d, uy = dy / d;
+          if (a.p.fx == null) { a.p.x -= (ux * push) / a.f; a.p.y -= (uy * push) / a.f; moved = passMoved = true; }
+          if (b.p.fx == null) { b.p.x += (ux * push) / b.f; b.p.y += (uy * push) / b.f; moved = passMoved = true; }
+        }
+        if (!passMoved) break; // 더 밀 것이 없으면 그만(풀린 상태 유지)
       }
       return moved;
     };
@@ -237,17 +241,20 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
         const fit = clamp(Math.min(Math.max(width - padX, width * 0.35) / Math.max(x1 - x0, 1), Math.max(height - padTop - padBottom, height * 0.35) / Math.max(y1 - y0, 1)), 1 / 128, 2);
         v.scale = v.target = fit; v.x = -((x0 + x1) / 2) * fit - inset.right / 2; v.y = -((y0 + y1) / 2) * fit - (padBottom - padTop) / 2;
       }
-      // 3D 낱말 지도: 화면 맞춤 배율로 실제 겹친 쌍을 그리기 전에 밀어낸다(첫 2.5초는 3회·세게).
-      if (sphere && dimensionRef.current === 3 && autoFit.current && m.points.length) {
-        const warm = warm3d();
-        if (separateScreen(v.target, warm ? 3 : 1, warm ? 0.7 : 0.4, warm ? 8 : 4)) turned = turn();
-      }
       // 묶음 영역끼리 겹치면(중심 거리 < 두 묶음 반지름 합) 둘레 원을 넓혀 다시 민다 — 큰 묶음이 작은 묶음을 감싸지 않게
+      // (화면 겹침 풀기보다 먼저 — 둘레 원을 넓히며 시뮬레이션을 다시 깨워도 같은 프레임에서 겹침을 풀기 위해)
       if (anchorR && autoFit.current && simulation.alpha() < 0.08 && ringK < 4) {
         const geo = groupIds.map((g) => { const ms = m.points.filter((p) => p.group === g && !p.ghost && !(p.fx != null)); const cx = ms.reduce((t, p) => t + p.x, 0) / (ms.length || 1), cy = ms.reduce((t, p) => t + p.y, 0) / (ms.length || 1); return { cx, cy, r: Math.max(0, ...ms.map((p) => Math.hypot(p.x - cx, p.y - cy))) + 150 }; });
         let clash = false;
         for (let i = 0; i < geo.length && !clash; i++) for (let j = i + 1; j < geo.length; j++) if (Math.hypot(geo[i].cx - geo[j].cx, geo[i].cy - geo[j].cy) < geo[i].r + geo[j].r) { clash = true; break; }
         if (clash) { ringK *= 1.35; simulation.force("x", forceX<Point>((p) => anchor(p, "x")).strength(pull)).force("y", forceY<Point>((p) => anchor(p, "y")).strength(pull)); simulation.alpha(0.3); }
+      }
+      // 3D 낱말 지도: 화면 맞춤 배율로 실제 겹친 쌍을 그리기 전에 밀어낸다.
+      // 힘들이 구를 다시 밀어 넣으므로 2.5초에서 끊지 않고, 시뮬레이션이 도는 동안(alpha > alphaMin)은 계속 여러 번·세게 민다.
+      // (autoFit 은 학생이 끌거나 확대하면 꺼지므로 그때의 동작은 그대로다)
+      if (sphere && dimensionRef.current === 3 && autoFit.current && m.points.length) {
+        const strong = warm3d() || simulation.alpha() > simulation.alphaMin();
+        if (separateScreen(v.scale, strong ? 10 : 1, strong ? 0.9 : 0.4, strong ? 8 : 4)) turned = turn();
       }
       const next = reduced.current ? v.target : v.scale * 0.85 + v.target * 0.15;
       const ratio = next / v.scale;
