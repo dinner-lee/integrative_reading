@@ -147,7 +147,7 @@ function MiniMap({ rows, below = [], focus, onPick, topics, side }: { rows: Row[
  * 작업대가 overflow-hidden·스크롤 창 안이라 잘리지 않게 body 로 띄운다(position: fixed).
  * wrap: 안에 단추가 있으면 그 단추가 초점을 받으므로 따로 초점·밑줄을 두지 않는다.
  */
-export function Hint({ tip, children, className, wrap }: { tip: ReactNode | (() => ReactNode); children: ReactNode; className?: string; wrap?: boolean }) {
+export function Hint({ tip, children, className, wrap, fit }: { tip: ReactNode | (() => ReactNode); children: ReactNode; className?: string; wrap?: boolean; /** 짧은 글: 말풍선 폭을 글에 맞춘다(넓은 상자가 대상에서 떨어져 보이지 않게) */ fit?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<DOMRect | null>(null);
@@ -165,7 +165,7 @@ export function Hint({ tip, children, className, wrap }: { tip: ReactNode | (() 
       {children}
       {at ? createPortal(
         <div ref={box} role="tooltip" data-testid="ms-hint" style={{ position: "fixed", left: pos?.left ?? 0, top: pos?.top ?? 0, visibility: pos ? "visible" : "hidden", animation: "enter-fade 0.18s ease-out" }}
-          className="pointer-events-none z-[1000] w-[min(340px,calc(100vw-1rem))] whitespace-normal rounded-xl border border-[#D97757]/45 bg-surface px-3.5 py-3 text-left text-[12.5px] font-normal leading-relaxed text-ink shadow-xl">
+          className={clsx("pointer-events-none z-[1000] whitespace-normal", fit ? "w-max max-w-[min(260px,calc(100vw-1rem))]" : "w-[min(340px,calc(100vw-1rem))]", " rounded-xl border border-[#D97757]/45 bg-surface px-3.5 py-3 text-left text-[12.5px] font-normal leading-relaxed text-ink shadow-xl")}>
           {typeof tip === "function" ? tip() : tip}
         </div>,
         document.body,
