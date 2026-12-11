@@ -7,12 +7,13 @@ import { MAX_IMPORT, PROVIDERS, markDuplicates, type ImportItem, type Provider }
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { Badge, Button, Field, Input, Notice, Spinner, clsx } from "../ui";
 import type { Material } from "./types";
+import { SearchSuggestions } from "./SearchSuggestions";
 
 /** scaffold-config 에서 켠 출처만 칩으로 보인다 */
 const SOURCES = (Object.keys(PROVIDERS) as Provider[]).filter((p) => SCAFFOLD_CONFIG.importSources.includes(p));
 
 /** 자료 모으기 › 뉴스 기사 검색 (네이버 뉴스 · KCI · RISS — 키가 필요해서 지금은 숨김) */
-export function KeywordImport({ existing, onDone }: { existing: Material[]; onDone: (created: number, skipped: number) => void }) {
+export function KeywordImport({ existing, onDone, topic = "", focus = "", questions = "", storeKey = "default" }: { existing: Material[]; onDone: (created: number, skipped: number) => void; topic?: string; focus?: string; questions?: string; storeKey?: string }) {
   const [provider, setProvider] = useState<Provider>(SOURCES[0] ?? "naver");
   const [available, setAvailable] = useState<Record<string, boolean> | null>(null);
   const [q, setQ] = useState("");
@@ -23,6 +24,12 @@ export function KeywordImport({ existing, onDone }: { existing: Material[]; onDo
   const [error, setError] = useState<string | null>(null);
   const [items, setItems] = useState<(ImportItem & { dup: boolean })[] | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
+  type History = { q: string; provider: Provider; from: string; to: string; n: number; items: ImportItem[]; at: number }[];
+  const [history, setHistory] = useState<History>([]);
+  const [undo, setUndo] = useState<History | null>(null);
+  useEffect(() => { const t = window.setTimeout(() => { try { setHistory(JSON.parse(localStorage.getItem(`keywordHistory:${storeKey}`) || "[]")); } catch { /* 저장소가 막히면 빈 목록 */ } }, 0); return () => window.clearTimeout(t); }, [storeKey]);
+  function saveHistory(next: History) { setHistory(next); try { localStorage.setItem(`keywordHistory:${storeKey}`, JSON.stringify(next)); } catch { /* 화면에서는 유지 */ } }
+  function removeHistory(next: History) { setUndo(history); saveHistory(next); window.setTimeout(() => setUndo(null), 5000); }
 
   useEffect(() => {
     api<{ available: Record<string, boolean> }>("/api/materials/search")
@@ -44,16 +51,17 @@ export function KeywordImport({ existing, onDone }: { existing: Material[]; onDo
     setError(null);
   }
 
-  async function search() {
-    if (!q.trim()) return setError("키워드를 적어 주세요.");
+  async function search(selected = q) {
+    if (!selected.trim()) return setError("키워드를 적어 주세요.");
     setBusy(`${PROVIDERS[provider].label}에서 불러오는 중…`);
     setError(null);
     try {
-      const p = new URLSearchParams({ provider, q: q.trim(), n: String(n) });
+      const p = new URLSearchParams({ provider, q: selected.trim(), n: String(n) });
       if (from) p.set("from", from);
       if (to) p.set("to", to);
       const r = await api<{ items: ImportItem[] }>(`/api/materials/search?${p}`);
       show(r.items);
+      saveHistory([{ q: selected.trim(), provider, from, to, n, items: r.items, at: Date.now() }, ...history.filter((h) => !(h.q.replace(/\s/g, "") === selected.replace(/\s/g, "") && h.provider === provider && h.from === from && h.to === to && h.n === n))].slice(0, 20));
       if (!r.items.length) setError("찾은 자료가 없어요. 키워드나 기간을 바꿔 보세요.");
     } catch (e) {
       setError((e as Error).message);
@@ -141,6 +149,9 @@ export function KeywordImport({ existing, onDone }: { existing: Material[]; onDo
         </div>
       </form>
 
+      <SearchSuggestions topic={topic} focus={focus} questions={questions} onSearch={(word) => { setQ(word); search(word); }} />
+
+      {history.length > 0 || undo ? <div className="space-y-2 text-xs"><div className="flex gap-3"><b>최근 검색</b>{undo ? <button type="button" className="cursor-pointer text-accent" onClick={() => { saveHistory(undo); setUndo(null); }}>되돌리기</button> : <button type="button" className="cursor-pointer" onClick={() => removeHistory([])}>전체 지우기</button>}</div><div className="flex flex-wrap gap-2">{history.map((h, i) => <span key={`${h.q}-${i}`} className="inline-flex rounded-full border border-line"><button type="button" title={`${PROVIDERS[h.provider].label} · ${h.from || "전체"} ~ ${h.to || "전체"}`} className="cursor-pointer px-2 py-1" onClick={() => { setQ(h.q); setProvider(h.provider); setFrom(h.from); setTo(h.to); setN(h.n); if (Date.now() - h.at < 86400000) { show(h.items); setError(null); } else setError("저장된 결과가 만료됐어요. 불러오기를 눌러 다시 검색해 주세요."); }}>{h.q}</button><button type="button" className="cursor-pointer px-2" aria-label={`${h.q} 지우기`} onClick={() => removeHistory(history.filter((_, index) => index !== i))}>✕</button></span>)}</div></div> : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
 
       {items && items.length ? (

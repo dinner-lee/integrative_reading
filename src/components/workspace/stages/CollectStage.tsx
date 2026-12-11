@@ -6,7 +6,9 @@ import { useMemo, useState } from "react";
 import { springs } from "../../motion";
 import { useToast } from "../../toast";
 import { Button, Card, Empty, Modal, Notice, Segmented, SectionTitle, Spinner, clsx } from "../../ui";
-import { useRoomCtx } from "../context";
+import { useRoomCtx, userKey } from "../context";
+import { useStorage } from "../live";
+import { QFT_CONTENT } from "@/lib/qft-content";
 import { MaterialDetail, MaterialMeta } from "../MaterialDetail";
 import { MaterialForm } from "../MaterialForm";
 import { PaperForm } from "../PaperForm";
@@ -28,6 +30,11 @@ export function CollectStage() {
   const [importing, setImporting] = useState(false);
   const [importFrom, setImportFrom] = useState<"news" | "keyword">(SCAFFOLD_CONFIG.newsSearch ? "news" : "keyword");
   const toast = useToast();
+  const plan = useStorage((root) => root.plan);
+  const focus = useStorage((root) => root.qft?.focus ?? "");
+  const questions = useStorage((root) => root.memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? "");
+  const scenario = QFT_CONTENT.find((item) => item.text === focus);
+  const [planOpen, setPlanOpen] = useState(true);
 
   const list = useMemo(
     () => (materials ?? []).filter((m) => scopedTo || filter === "all" || m.author?.id === viewer.id),
@@ -47,6 +54,15 @@ export function CollectStage() {
 
   return (
     <div className="mx-auto max-w-5xl">
+      <div className="mb-4 rounded-xl border border-line bg-paper-2 p-4" data-testid="collect-plan">
+        <button type="button" className="cursor-pointer font-semibold" onClick={() => setPlanOpen(!planOpen)} aria-expanded={planOpen}>우리의 글 · 계획 {planOpen ? "▴" : "▾"}</button>
+        <motion.div initial={false} animate={{ height: planOpen ? "auto" : 0, opacity: planOpen ? 1 : 0 }} transition={{ duration: 0.2 }} className="overflow-hidden">
+          <div className="mt-3 space-y-2 text-sm"><p><b>화제</b> · {plan?.topic || "아직 정하지 않았어요"}</p><p><b>목적</b> · {plan?.purpose || "아직 정하지 않았어요"}</p><p><b>독자</b> · {plan?.audience || "아직 정하지 않았어요"}</p>
+          {focus && <div className="flex items-center gap-3">{/* eslint-disable-next-line @next/next/no-img-element -- 기존 상황 그림 경로를 그대로 사용 */}
+          {scenario && <img src={`/scenarios/${scenario.id}.webp`} alt="" width={96} height={54} className="w-24 rounded object-cover" />}<p><b>고른 상황</b> · {scenario ? scenario.tags.join(" · ") : focus}</p></div>}
+          <p className="whitespace-pre-line"><b>내 계획 질문</b> · {questions || "아직 정하지 않았어요"}</p></div>
+        </motion.div>
+      </div>
       <SectionTitle
         title="자료 모으기"
         desc="화제와 관련된 자료를 찾아 등록해요."
@@ -203,7 +219,7 @@ export function CollectStage() {
         ) : null}
         {importing && importFrom === "news" ? (
           <NewsSearch
-            storeKey={`${groupId}:collect`}
+            storeKey={`${groupId}:collect`} topic={plan?.topic ?? ""} focus={focus} questions={questions}
             existing={materials ?? []}
             onDone={(created, skipped, results) => {
               setImporting(false);
@@ -214,6 +230,7 @@ export function CollectStage() {
           />
         ) : importing ? (
           <KeywordImport
+            topic={plan?.topic ?? ""} focus={focus} questions={questions} storeKey={`${groupId}:collect`}
             existing={materials ?? []}
             onDone={(created, skipped) => {
               setImporting(false);

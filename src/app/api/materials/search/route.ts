@@ -56,6 +56,8 @@ async function riss(q: string, n: number, from?: string, to?: string) {
 }
 
 const SEARCH = { naver, kci, riss };
+// shortcut: 프로세스 메모리 캐시, 서버가 여러 대면 공유 캐시로 바꾼다.
+const searchCache = new Map<string, { at: number; items: ImportItem[] }>();
 
 /**
  * GET /api/materials/search — 키워드 없으면 출처별 키가 들어 있는지만 알려 준다.
@@ -74,7 +76,12 @@ export const GET = handle(async (req: Request) => {
   const from = sp.get("from") || undefined;
   const to = sp.get("to") || undefined;
   try {
+    const key = JSON.stringify([provider, q.replace(/\s+/g, "").toLowerCase(), n, from, to]);
+    const cached = searchCache.get(key);
+    if (cached && Date.now() - cached.at < 86400000) return NextResponse.json({ items: cached.items });
     const items = (await SEARCH[provider](q, n, from, to)).filter((it) => it.title).slice(0, n);
+    if (searchCache.size >= 500) searchCache.delete(searchCache.keys().next().value!);
+    searchCache.set(key, { at: Date.now(), items });
     return NextResponse.json({ items });
   } catch (e) {
     if (e instanceof ApiError) throw e;

@@ -17,6 +17,8 @@ async function politeFetch(url: string) {
 }
 
 const robotsCache = new Map<string, string>();
+// shortcut: 프로세스 메모리 캐시, 서버가 여러 대면 공유 캐시로 바꾼다.
+const searchCache = new Map<string, { at: number; items: NewsHit[] }>();
 async function allowed(url: string) {
   const u = new URL(url);
   if (!robotsCache.has(u.origin)) {
@@ -44,9 +46,18 @@ export const GET = handle(async (req: Request) => {
   // 제외할 단어(줄바꿈으로 구분): 질의의 -단어 와 별도로, 받아 온 제목·요약에서 한 번 더 거른다
   const exclude = (sp.get("exclude") ?? "").split("\n").map((w) => w.trim()).filter(Boolean).slice(0, 30);
   try {
+    const key = `${q.replace(/\s+/g, "").toLowerCase()}:${page}`;
+    let cached = searchCache.get(key);
+    if (cached && Date.now() - cached.at >= 86400000) { searchCache.delete(key); cached = undefined; }
+    let all: NewsHit[];
+    if (cached) all = cached.items;
+    else {
     const res = await politeFetch(`https://www.bing.com/news/search?${new URLSearchParams({ q, format: "rss", setlang: "ko", cc: "KR", first: String(1 + page * 10) })}`);
     if (!res.ok) throw new ApiError(502, `뉴스 검색 서버가 거절했어요(${res.status}). 잠시 뒤 다시 해 보세요.`);
-    const all: NewsHit[] = parseBingRss(await res.text()).filter((h) => h.title);
+    all = parseBingRss(await res.text()).filter((h) => h.title);
+    if (searchCache.size >= 500) searchCache.delete(searchCache.keys().next().value!);
+    searchCache.set(key, { at: Date.now(), items: all });
+    }
     const { kept: items, removed } = splitExcluded(all, exclude);
     return NextResponse.json({ items, removed, received: all.length, max: MAX_NEWS });
   } catch (e) {

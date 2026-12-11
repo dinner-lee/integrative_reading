@@ -7,6 +7,7 @@ import { markDuplicates } from "@/lib/keyword-import";
 import { MAX_NEWS, buildNewsQuery, type NewsHit } from "@/lib/news-search";
 import { Badge, Button, Collapse, Notice, Spinner, clsx } from "../ui";
 import type { Material } from "./types";
+import { SearchSuggestions } from "./SearchSuggestions";
 
 type Result = { title: string; chars: number; full: boolean; reason: string | null; image?: string | null };
 type Row = NewsHit & { dup: boolean };
@@ -157,7 +158,7 @@ function Chips({ label, words, onChange, pending, onPending, placeholder, disabl
 }
 
 /** 자료 불러오기 › 🔎 뉴스 검색 — 키워드를 치면 바로 기사 목록, 고른 기사만 원문에서 본문을 가져와 추가한다. */
-export function NewsSearch({ existing, onDone, storeKey }: { existing: Material[]; onDone: OnDone; storeKey: string }) {
+export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "", questions = "" }: { existing: Material[]; onDone: OnDone; storeKey: string; topic?: string; focus?: string; questions?: string }) {
   const s = useNewsState(storeKey);
   const [busy, setBusy] = useState<string | null>(null);
   const [found, setFound] = useState<number | null>(null);
@@ -167,6 +168,11 @@ export function NewsSearch({ existing, onDone, storeKey }: { existing: Material[
   const [now, setNow] = useState(0);
   const [typing, setTyping] = useState({ terms: "", ex: "" }); // 아직 칩이 안 된, 치고 있는 글
   const [showRemoved, setShowRemoved] = useState(false);
+  const [history, setHistory] = useState<{ term: string; terms?: string[]; ex?: string[]; mode?: "all" | "any"; items: NewsHit[]; removed: Removed[]; time: number }[]>([]);
+  const [undo, setUndo] = useState<typeof history | null>(null);
+  useEffect(() => { const t = window.setTimeout(() => { try { setHistory(JSON.parse(localStorage.getItem(`newsHistory:${storeKey}`) || "[]")); } catch { /* 저장소를 쓸 수 없으면 빈 목록 */ } }, 0); return () => window.clearTimeout(t); }, [storeKey]);
+  function saveHistory(next: typeof history) { setHistory(next); try { localStorage.setItem(`newsHistory:${storeKey}`, JSON.stringify(next)); } catch { /* 화면에서는 유지 */ } }
+  function removeHistory(next: typeof history) { setUndo(history); saveHistory(next); window.setTimeout(() => setUndo(null), 5000); }
 
   useEffect(() => {
     doneCbs.set(storeKey, onDone);
@@ -193,11 +199,11 @@ export function NewsSearch({ existing, onDone, storeKey }: { existing: Material[
   const selectable = items ? items.flatMap((it, i) => (it.dup ? [] : [i])) : [];
   const allOn = selectable.length > 0 && selectable.every((i) => picked.has(i));
 
-  async function search(e: React.FormEvent) {
-    e.preventDefault();
+  async function search(e?: React.FormEvent, selected?: string) {
+    e?.preventDefault();
     // 치던 글도 칩으로 넣고 찾는다
     const more = (cur: string[], raw: string) => [...cur, ...raw.split(",").map((w) => w.trim()).filter((w) => w && !cur.includes(w))];
-    const terms = more(s.terms, typing.terms), ex = more(s.ex, typing.ex);
+    const terms = selected ? [selected] : more(s.terms, typing.terms), ex = more(s.ex, typing.ex);
     if (!terms.length || run) return;
     setTyping({ terms: "", ex: "" });
     write(storeKey, { terms, ex, q: terms.join(mode === "any" ? " | " : " ") });
@@ -220,7 +226,10 @@ export function NewsSearch({ existing, onDone, storeKey }: { existing: Material[
         hits.push(...fresh);
         setFound(Math.min(hits.length, MAX_NEWS));
       }
-      write(storeKey, { items: markDuplicates(hits.slice(0, MAX_NEWS), existing), removed, picked: [], scroll: 0 });
+      const result = hits.slice(0, MAX_NEWS);
+      write(storeKey, { items: markDuplicates(result, existing), removed, picked: [], scroll: 0 });
+      const term = terms.join(mode === "any" ? " | " : " ");
+      saveHistory([{ term, terms, ex, mode, items: result, removed, time: Date.now() }, ...history.filter((h) => !(h.term.replace(/\s/g, "") === term.replace(/\s/g, "") && JSON.stringify(h.ex ?? []) === JSON.stringify(ex) && (h.mode ?? "all") === mode))].slice(0, 20));
       lastClick.current = null;
     } catch (err) {
       setError((err as Error).message);
@@ -266,7 +275,7 @@ export function NewsSearch({ existing, onDone, storeKey }: { existing: Material[
 
   return (
     <div className="relative space-y-4" data-testid="news-search">
-      <form onSubmit={search} className="flex flex-wrap gap-2">
+      <form onSubmit={(e) => search(e)} className="flex flex-wrap gap-2">
         <Chips label="검색 단어" words={s.terms} onChange={(terms) => write(storeKey, { terms })} pending={typing.terms} onPending={(v) => setTyping((t) => ({ ...t, terms: v }))} placeholder="(예시) 필터버블 — Enter·쉼표로 여러 개" disabled={!!run} autoFocus />
         {s.terms.length + (typing.terms.trim() ? 1 : 0) > 1 ? (
           <select value={mode} disabled={!!run} onChange={(e) => write(storeKey, { mode: e.target.value as State["mode"] })} aria-label="검색 단어 포함 방식" title="검색 단어가 여러 개일 때" className="select-pill h-10 shrink-0 cursor-pointer rounded-full bg-paper-2 pl-3 text-[13px] font-medium">
@@ -295,6 +304,8 @@ export function NewsSearch({ existing, onDone, storeKey }: { existing: Material[
           </Button>
         ) : null}
       </form>
+      <SearchSuggestions topic={topic} focus={focus} questions={questions} onSearch={(word) => search(undefined, word)} />
+      {history.length > 0 || undo ? <div data-testid="search-history" className="space-y-2 text-xs"><div className="flex items-center gap-3"><b>최근 검색</b>{undo ? <button type="button" className="cursor-pointer text-accent" onClick={() => { saveHistory(undo); setUndo(null); }}>되돌리기</button> : <button type="button" className="cursor-pointer text-ink-3" onClick={() => removeHistory([])}>전체 지우기</button>}</div><div className="flex flex-wrap gap-2">{history.map((h) => <span key={`${h.term}-${h.time}`} className="inline-flex items-center rounded-full border border-line"><button type="button" title={h.term} className="cursor-pointer px-2 py-1" onClick={() => { if (Date.now() - h.time > 86400000) { search(undefined, h.term); return; } write(storeKey, { q: h.term, terms: h.terms ?? [h.term], ex: h.ex ?? [], mode: h.mode ?? "all", items: markDuplicates(h.items, existing), removed: h.removed, picked: [], scroll: 0 }); setError(null); }}>{h.term}</button><button type="button" aria-label={`${h.term} 지우기`} className="cursor-pointer px-2" onClick={() => removeHistory(history.filter((x) => x !== h))}>✕</button></span>)}</div></div> : null}
       {!items ? (
         <Notice>
           엑셀 없이 바로 찾아요(최대 20건). 고른 기사만 언론사 원문 페이지에서 본문을 가져와 <b>모둠 안에서 분석용으로만</b> 써요. 언론사가 막아 둔 곳(robots.txt)은 요약과 원문 링크만 들어가요. 글에 옮길 땐 출처를 밝혀요.
