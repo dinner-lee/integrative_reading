@@ -242,8 +242,22 @@ export function scoreHit(hit: { title: string; summary: string }, words: string[
   const t = norm(hit.title), s = norm(hit.summary);
   const pts = (w: string) => { const k = norm(w); return k ? (t.includes(k) ? 2 : 0) + (s.includes(k) ? 1 : 0) : 0; };
   const per = words.map(pts);
+  const synPer = syns.map(pts);
   const orig = per.reduce((a, b) => a + b, 0);
-  return { score: orig + 0.5 * syns.reduce((a, w) => a + pts(w), 0), orig, all: per.length > 0 && per.every((p) => p > 0) };
+  return { score: orig + 0.5 * synPer.reduce((a, b) => a + b, 0), orig, all: per.length > 0 && per.every((p) => p > 0), per, synPer };
+}
+
+/** 기사 줄의 「3/4」 칩·말풍선용: scoreHit 의 낱말별 점수(2=제목, 1=요약, 3=둘 다)를 낱말 목록으로 나눈다. */
+export function hitMatch(sc: { per: number[]; synPer: number[] }, words: string[], syns: string[]) {
+  const pick = (ws: string[], ps: number[], f: (p: number) => boolean) => ws.filter((_, i) => f(ps[i]));
+  return {
+    n: sc.per.filter((p) => p > 0).length,
+    total: words.length,
+    title: pick(words, sc.per, (p) => p >= 2),
+    summary: pick(words, sc.per, (p) => p === 1),
+    syn: [...new Set(pick(syns, sc.synPer, (p) => p > 0))],
+    missing: pick(words, sc.per, (p) => p === 0),
+  };
 }
 
 /** 보여 줄 순서(원래 자리 번호): 관련도 순 = 모든 원래 낱말 든 것 → 점수 → 최신, 최신순 = 날짜. low = 「관련 낮음」(원래 낱말이 하나도 없음) */
@@ -252,7 +266,7 @@ export function orderHits(items: { title: string; summary: string; publishedAt: 
   const date = (i: number) => items[i].publishedAt ?? "";
   const byDate = (a: number, b: number) => date(b).localeCompare(date(a));
   const idx = items.map((_, i) => i).sort(sort === "new" ? byDate : (a, b) => Number(sc[b].all) - Number(sc[a].all) || sc[b].score - sc[a].score || byDate(a, b));
-  return { main: idx.filter((i) => sc[i].orig > 0), low: idx.filter((i) => sc[i].orig === 0) };
+  return { main: idx.filter((i) => sc[i].orig > 0), low: idx.filter((i) => sc[i].orig === 0), sc };
 }
 
 /** 제외 단어가 제목·요약에 든 기사를 걸러 낸다(검색 엔진이 - 연산자를 무시해도 빠지게). 대소문자·띄어쓰기는 무시. */
@@ -268,4 +282,19 @@ export function splitExcluded<T extends { title: string; summary: string }>(item
     else kept.push(it);
   }
   return { kept, removed };
+}
+
+/**
+ * 요약 형광펜: 글을 문장으로 나눠 검색 낱말(·비슷한 말)이 든 문장은 hl, 그 안의 낱말 자리는 word 로 표시한 조각들.
+ * 낱말은 띄어쓰기·대소문자를 무시하고 찾는다(scoreHit 과 같은 기준). 하나도 없으면 전부 칠하지 않은 한 조각.
+ */
+export function hlSegments(text: string, words: string[]): { text: string; hl: boolean; word: boolean }[] {
+  const ks = [...new Set(words.map((w) => w.replace(/["\s]/g, "")).filter(Boolean))].sort((a, b) => b.length - a.length);
+  if (!ks.length || !text) return [{ text, hl: false, word: false }];
+  const re = new RegExp(`(${ks.map((k) => [...k].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*")).join("|")})`, "gi");
+  return (text.match(/[^.!?。]+(?:[.!?。]+["”'’)]*)?\s*|[.!?。]+\s*/g) ?? [text]).flatMap((sent) => {
+    const parts = sent.split(re);
+    if (parts.length === 1) return [{ text: sent, hl: false, word: false }];
+    return parts.map((t, j) => ({ text: t, hl: true, word: j % 2 === 1 })).filter((x) => x.text);
+  });
 }

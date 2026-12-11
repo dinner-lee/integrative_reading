@@ -133,7 +133,7 @@ function MiniMap({ rows, focus, onPick, topics }: { rows: Row[]; focus: string |
  * 작업대가 overflow-hidden·스크롤 창 안이라 잘리지 않게 body 로 띄운다(position: fixed).
  * wrap: 안에 단추가 있으면 그 단추가 초점을 받으므로 따로 초점·밑줄을 두지 않는다.
  */
-function Hint({ tip, children, className, wrap }: { tip: ReactNode | (() => ReactNode); children: ReactNode; className?: string; wrap?: boolean }) {
+export function Hint({ tip, children, className, wrap }: { tip: ReactNode | (() => ReactNode); children: ReactNode; className?: string; wrap?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<DOMRect | null>(null);
