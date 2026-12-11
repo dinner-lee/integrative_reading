@@ -61,6 +61,8 @@ function changes(from: Settings, to: Settings) {
   return out;
 }
 const nowMs = () => Date.now();
+/** 글자(빈칸 빼고) n 개까지만, 넘으면 「…」. 「투약 오류 예방 시스템」 → 「투약 오류 예방…」 */
+const cutWord = (s: string, n: number) => { let k = 0; const c = [...s]; for (let i = 0; i < c.length; i++) if (!/\s/.test(c[i]) && ++k > n) return `${c.slice(0, i).join("").trimEnd()}…`; return s; };
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v) || lo));
 
 /** 이보다 좁으면(휴대폰) 한 번에 한 창씩 꽉 채운다. 1.0 작업대(860)보다 낮춘 까닭: 이 화면은 안내 창 사이 좁은 칸에 들어가서. */
@@ -459,13 +461,17 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
         className={clsx("cursor-pointer border-t border-line transition-colors duration-200", picked === r.text ? "bg-accent/12" : hover === r.text ? "bg-paper-2" : child ? "bg-paper-2/40" : "")}>
         <td className={clsx("px-2 py-1.5 text-right tabular-nums text-ink-3", dim && "opacity-45")}>{r.status === "map" || r.status === "rank" ? r.rank : "–"}</td>
         <td className="px-2 py-1.5">
-          <span className={clsx("flex items-center gap-1", child && "pl-4")}>
+          <span className={clsx("flex items-center gap-1 whitespace-nowrap", child && "pl-4")}>
             {kids ? (
               <button type="button" onClick={(e) => { e.stopPropagation(); setOpen((o) => { const n = new Set(o); if (!n.delete(r.text)) n.add(r.text); return n; }); }} aria-expanded={open.has(r.text)} aria-label={`${r.text}에 접힌 말 ${kids.length}개 ${open.has(r.text) ? "접기" : "펼치기"}`} title={`접힌 말 ${kids.length}개`} className="flex h-5 shrink-0 cursor-pointer items-center rounded-full bg-accent/12 pl-0.5 pr-1.5 text-[11px] font-semibold text-accent hover:bg-accent/20">
                 {open.has(r.text) ? <ChevronDown size={13} /> : <ChevronRight size={13} />}{kids.length}
               </button>
             ) : null}
-            <span className={clsx("break-keep font-medium", dim && "opacity-45", r.status === "excluded" && "line-through")}>{r.text}</span>
+            {(() => { // 낱말 칸은 줄바꿈 없이: 6글자 넘으면 6글자 + 「…」, 마우스를 올리면 위쪽 말풍선에 전체 낱말(사장님 12/11)
+              const short = cutWord(r.text, 6), cut = short !== r.text;
+              const word = <span data-testid="ms-word" data-cut={cut || undefined} className={clsx("whitespace-nowrap font-medium", dim && "opacity-45", r.status === "excluded" && "line-through")}>{short}</span>;
+              return cut ? <Hint wrap tip={<b className="text-[13px]">{r.text}</b>}>{word}</Hint> : word;
+            })()}
             {r.kind === "predicate" ? <span className="shrink-0 text-[10.5px] text-ink-3">서술어</span> : r.text.includes(" ") ? <span className="shrink-0 rounded bg-accent/12 px-1 text-[10.5px] font-semibold text-accent" title={`${r.words ?? 2}묶음짜리 말(구)`}>구{r.words ?? 2}</span> : null}
             {r.mark ? <span className={clsx("shrink-0 rounded-full px-1.5 text-[10.5px] font-semibold", r.mark === "new" ? "bg-ok/20 text-ok" : "bg-bad/15 text-bad")}>{r.mark === "new" ? "＋새로" : "－빠짐"}</span> : null}
           </span>
