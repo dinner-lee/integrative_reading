@@ -4,7 +4,7 @@ import { ApiError, handle, requireGroupedStudent } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { markDuplicates } from "@/lib/keyword-import";
 import { logEvent } from "@/lib/log";
-import { MAX_NEWS, NEWS_UA, decodeHtml, extractArticle, httpsImage, ogImage, parseBingRss, robotsAllows, splitExcluded, type NewsHit } from "@/lib/news-search";
+import { MAX_NEWS, MAX_PAGES, NEWS_UA, decodeHtml, extractArticle, httpsImage, ogImage, parseBingRss, robotsAllows, splitExcluded, type NewsHit } from "@/lib/news-search";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 
 // ponytail: 서버 프로세스 하나 기준 초당 1건. 여러 대로 늘리면 공용 대기열이 필요하다.
@@ -33,7 +33,7 @@ function guard() {
 }
 
 /**
- * GET /api/materials/news?q=필터버블&page=0 — Bing 뉴스 한 쪽(약 10건)씩. 화면이 쪽마다 불러 진행률을 보이고, 20건이 차면 멈춘다.
+ * GET /api/materials/news?q=필터버블&page=0 — Bing 뉴스 한 쪽(약 10건)씩. 화면이 쪽마다 불러 진행률을 보이고, 20건이 차면 멈추고, 「다음 20건」은 그다음 쪽부터(최대 MAX_PAGES 쪽).
  * 목록(제목·언론사·날짜·요약·RSS 그림)만 준다. 본문은 아직 안 가져온다.
  */
 export const GET = handle(async (req: Request) => {
@@ -41,7 +41,7 @@ export const GET = handle(async (req: Request) => {
   await requireGroupedStudent();
   const sp = new URL(req.url).searchParams;
   const q = (sp.get("q") ?? "").trim();
-  const page = Math.min(4, Math.max(0, Number(sp.get("page")) || 0));
+  const page = Math.min(MAX_PAGES - 1, Math.max(0, Number(sp.get("page")) || 0));
   if (!q || q.length > 300) throw new ApiError(400, "검색 단어를 줄여 주세요(제외할 단어까지 300자 안).");
   // 제외할 단어(줄바꿈으로 구분): 질의의 -단어 와 별도로, 받아 온 제목·요약에서 한 번 더 거른다
   const exclude = (sp.get("exclude") ?? "").split("\n").map((w) => w.trim()).filter(Boolean).slice(0, 30);

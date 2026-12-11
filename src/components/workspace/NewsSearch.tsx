@@ -4,7 +4,7 @@ import { Check, ChevronDown, RotateCcw, Search, Square, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client/api";
 import { markDuplicates } from "@/lib/keyword-import";
-import { MAX_NEWS, buildNewsQuery, type NewsHit } from "@/lib/news-search";
+import { MAX_NEWS, MAX_PAGES, buildNewsQuery, type NewsHit } from "@/lib/news-search";
 import { Badge, Button, Collapse, Notice, Spinner, clsx } from "../ui";
 import type { Material } from "./types";
 import { SearchSuggestions } from "./SearchSuggestions";
@@ -16,12 +16,12 @@ type Done = Result & { skipped?: boolean; error?: string };
 type Run = { ids: number[]; done: Record<number, Done>; started: number; stop: boolean };
 type Removed = { title: string; url: string; source: string | null; hit: string };
 /** terms = 검색 단어 칩, mode = 모두 포함/하나라도 포함, ex = 제외할 단어 칩, removed = 제외 단어로 뺀 기사. q 는 불러온 자료의 메모에 적는 글(검색 단어를 이은 것). */
-type State = { q: string; terms: string[]; mode: "all" | "any"; ex: string[]; removed: Removed[]; items: Row[] | null; picked: number[]; scroll: number; run: Run | null };
+type State = { q: string; terms: string[]; mode: "all" | "any"; ex: string[]; removed: Removed[]; items: Row[] | null; picked: number[]; scroll: number; run: Run | null; next?: number | null };
 type OnDone = (created: number, skipped: number, results: Result[]) => void;
 
 const EMPTY: State = { q: "", terms: [], mode: "all", ex: [], removed: [], items: null, picked: [], scroll: 0, run: null };
-/** 「새로 검색」·추가 끝: 검색어·결과만 비운다. 제외할 단어와 포함 방식은 모둠의 설정처럼 남긴다. */
-const RESET = { q: "", terms: [], removed: [], items: null, picked: [], scroll: 0, run: null } satisfies Partial<State>;
+/** 「새로 검색」·추가 끝: 검색어·결과만 비운다(next 는 undefined = 처음부터). 제외할 단어와 포함 방식은 모둠의 설정처럼 남긴다. */
+const RESET = { q: "", terms: [], removed: [], items: null, picked: [], scroll: 0, run: null, next: undefined } satisfies Partial<State>;
 
 /*
  * 창을 닫아도(컴포넌트가 사라져도) 검색 상태와 본문 가져오기가 이어지도록 모듈에 둔다.
@@ -72,6 +72,24 @@ function useNewsState(key: string) {
     () => read(key),
     () => EMPTY,
   );
+}
+
+/** 검색 쪽(약 10건)을 page 부터 차례로 받아 새 기사 MAX_NEWS 건을 모은다. seen 에 든 주소(이미 받은 기사)는 뺀다. next = 다음에 받을 쪽(null = 더 없음) */
+async function fetchPages(query: string, ex: string[], page: number, seen: Set<string>, onFound: (n: number) => void) {
+  const hits: NewsHit[] = [];
+  const removed: Removed[] = [];
+  let next: number | null = page;
+  while (next !== null && next < MAX_PAGES && hits.length < MAX_NEWS) {
+    const r = await api<{ items: NewsHit[]; removed: (NewsHit & { hit: string })[]; received: number }>(`/api/materials/news?${new URLSearchParams({ q: query, exclude: ex.join("\n"), page: String(next) })}`);
+    if (!r.received) { next = null; break; }
+    hits.push(...r.items.filter((h) => !seen.has(h.url) && seen.add(h.url)));
+    removed.push(...r.removed.filter((h) => !seen.has(h.url) && seen.add(h.url)).map((h) => ({ title: h.title, url: h.url, source: h.source, hit: h.hit })));
+    next = next + 1 < MAX_PAGES ? next + 1 : null;
+    onFound(Math.min(hits.length, MAX_NEWS));
+  }
+  // 20건을 넘게 받은 쪽의 나머지는 버리지 않고 다음 묶음에서 다시 받는다(같은 쪽은 서버 캐시라 빠르다)
+  if (hits.length > MAX_NEWS) { for (const h of hits.slice(MAX_NEWS)) seen.delete(h.url); if (next !== null) next -= 1; else next = MAX_PAGES - 1; }
+  return { hits: hits.slice(0, MAX_NEWS), removed, next };
 }
 
 /** 고른 기사를 한 건씩 서버에 보낸다(서버가 원문을 1초에 1건씩 읽는다). 창이 닫혀도 계속 돈다. */
@@ -215,22 +233,30 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
     setError(null);
     try {
       // 쪽(약 10건)마다 받아 진행률을 올린다. 20건이 차거나 더 없으면 멈춘다.
-      const hits: NewsHit[] = [];
-      const removed: Removed[] = [];
-      const seen = new Set<string>();
-      for (let page = 0; page < 5 && hits.length < MAX_NEWS; page++) {
-        const r = await api<{ items: NewsHit[]; removed: (NewsHit & { hit: string })[]; received: number }>(`/api/materials/news?${new URLSearchParams({ q: query, exclude: ex.join("\n"), page: String(page) })}`);
-        const fresh = r.items.filter((h) => !seen.has(h.url) && seen.add(h.url));
-        removed.push(...r.removed.filter((h) => !seen.has(h.url) && seen.add(h.url)).map((h) => ({ title: h.title, url: h.url, source: h.source, hit: h.hit })));
-        if (!r.received) break;
-        hits.push(...fresh);
-        setFound(Math.min(hits.length, MAX_NEWS));
-      }
-      const result = hits.slice(0, MAX_NEWS);
-      write(storeKey, { items: markDuplicates(result, existing), removed, picked: [], scroll: 0 });
+      const { hits: result, removed, next } = await fetchPages(query, ex, 0, new Set(), setFound);
+      write(storeKey, { items: markDuplicates(result, existing), removed, picked: [], scroll: 0, next });
       const term = terms.join(mode === "any" ? " | " : " ");
       saveHistory([{ term, terms, ex, mode, items: result, removed, time: Date.now() }, ...history.filter((h) => !(h.term.replace(/\s/g, "") === term.replace(/\s/g, "") && JSON.stringify(h.ex ?? []) === JSON.stringify(ex) && (h.mode ?? "all") === mode))].slice(0, 20));
       lastClick.current = null;
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+      setFound(null);
+    }
+  }
+
+  /** 「다음 20건」: 같은 검색어로 다음 쪽부터 새 기사 20건을 받아 목록 아래에 붙인다(이미 받은 기사는 빼고, 고른 것은 그대로) */
+  async function more() {
+    if (!items || s.next === null || run || busy) return;
+    const query = buildNewsQuery(s.terms, mode, []);
+    setBusy("다음 기사 찾는 중");
+    setFound(0);
+    setError(null);
+    try {
+      const seen = new Set([...items.map((it) => it.url), ...s.removed.map((r) => r.url)]);
+      const r = await fetchPages(query, s.ex, s.next ?? 0, seen, setFound);
+      write(storeKey, (cur) => ({ items: [...(cur.items ?? []), ...markDuplicates(r.hits, existing)], removed: [...cur.removed, ...r.removed], next: r.hits.length ? r.next : null }));
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -304,11 +330,11 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
           </Button>
         ) : null}
       </form>
-      <SearchSuggestions topic={topic} focus={focus} questions={questions} onSearch={(word) => search(undefined, word)} />
-      {history.length > 0 || undo ? <div data-testid="search-history" className="space-y-2 text-xs"><div className="flex items-center gap-3"><b>최근 검색</b>{undo ? <button type="button" className="cursor-pointer text-accent" onClick={() => { saveHistory(undo); setUndo(null); }}>되돌리기</button> : <button type="button" className="cursor-pointer text-ink-3" onClick={() => removeHistory([])}>전체 지우기</button>}</div><div className="flex flex-wrap gap-2">{history.map((h) => <span key={`${h.term}-${h.time}`} className="inline-flex items-center rounded-full border border-line"><button type="button" title={h.term} className="cursor-pointer px-2 py-1" onClick={() => { if (Date.now() - h.time > 86400000) { search(undefined, h.term); return; } write(storeKey, { q: h.term, terms: h.terms ?? [h.term], ex: h.ex ?? [], mode: h.mode ?? "all", items: markDuplicates(h.items, existing), removed: h.removed, picked: [], scroll: 0 }); setError(null); }}>{h.term}</button><button type="button" aria-label={`${h.term} 지우기`} className="cursor-pointer px-2" onClick={() => removeHistory(history.filter((x) => x !== h))}>✕</button></span>)}</div></div> : null}
+      <SearchSuggestions topic={topic} focus={focus} questions={questions} onPick={(word) => { if (!run && !s.terms.includes(word)) write(storeKey, { terms: [...s.terms, word].slice(0, 12) }); }} />
+      {history.length > 0 || undo ? <div data-testid="search-history" className="space-y-2 text-xs"><div className="flex items-center gap-3"><b>최근 검색</b>{undo ? <button type="button" className="cursor-pointer text-accent" onClick={() => { saveHistory(undo); setUndo(null); }}>되돌리기</button> : <button type="button" className="cursor-pointer text-ink-3" onClick={() => removeHistory([])}>전체 지우기</button>}</div><div className="flex flex-wrap gap-2">{history.map((h) => <span key={`${h.term}-${h.time}`} className="inline-flex items-center rounded-full border border-line"><button type="button" title={h.term} className="cursor-pointer px-2 py-1" onClick={() => { if (Date.now() - h.time > 86400000) { search(undefined, h.term); return; } write(storeKey, { q: h.term, terms: h.terms ?? [h.term], ex: h.ex ?? [], mode: h.mode ?? "all", items: markDuplicates(h.items, existing), removed: h.removed, picked: [], scroll: 0, next: 0 }); setError(null); }}>{h.term}</button><button type="button" aria-label={`${h.term} 지우기`} className="cursor-pointer px-2" onClick={() => removeHistory(history.filter((x) => x !== h))}>✕</button></span>)}</div></div> : null}
       {!items ? (
         <Notice>
-          엑셀 없이 바로 찾아요(최대 20건). 고른 기사만 언론사 원문 페이지에서 본문을 가져와 <b>모둠 안에서 분석용으로만</b> 써요. 언론사가 막아 둔 곳(robots.txt)은 요약과 원문 링크만 들어가요. 글에 옮길 땐 출처를 밝혀요.
+          엑셀 없이 바로 찾아요(한 번에 20건, 「다음 20건 더 보기」로 더 불러와요). 고른 기사만 언론사 원문 페이지에서 본문을 가져와 <b>수업 안에서 분석용으로만</b> 써요. 언론사가 막아 둔 곳(robots.txt)은 요약과 원문 링크만 들어가요. 글에 옮길 땐 출처를 밝혀요.
         </Notice>
       ) : null}
 
@@ -436,7 +462,14 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                 <p className="text-[12px] text-ink-3">1초에 1건씩 가져와요. 창을 닫아도 계속 가져오고, 멈추면 지금까지 가져온 것만 들어가요.</p>
               </div>
             ) : (
-              <div className="flex justify-end">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {s.next !== null ? (
+                  <Button className="mr-auto cursor-pointer" onClick={more} disabled={!!busy} title="같은 검색어로 다음 기사 20건을 목록 아래에 더 불러와요(고른 것은 그대로)" data-testid="news-more">
+                    다음 20건 더 보기 <ChevronDown size={14} />
+                  </Button>
+                ) : (
+                  <span className="mr-auto text-[12px] text-ink-3" data-testid="news-more-end">더 불러올 기사가 없어요</span>
+                )}
                 <Button variant="primary" onClick={start} disabled={!picked.size || !!busy}>
                   선택한 {picked.size}건 본문 가져와 추가
                 </Button>

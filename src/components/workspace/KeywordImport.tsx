@@ -149,7 +149,7 @@ export function KeywordImport({ existing, onDone, topic = "", focus = "", questi
         </div>
       </form>
 
-      <SearchSuggestions topic={topic} focus={focus} questions={questions} onSearch={(word) => { setQ(word); search(word); }} />
+      <SearchSuggestions topic={topic} focus={focus} questions={questions} onPick={(word) => setQ((cur) => (cur.split(/\s+/).includes(word) ? cur : `${cur.trim()} ${word}`.trim()))} />
 
       {history.length > 0 || undo ? <div className="space-y-2 text-xs"><div className="flex gap-3"><b>최근 검색</b>{undo ? <button type="button" className="cursor-pointer text-accent" onClick={() => { saveHistory(undo); setUndo(null); }}>되돌리기</button> : <button type="button" className="cursor-pointer" onClick={() => removeHistory([])}>전체 지우기</button>}</div><div className="flex flex-wrap gap-2">{history.map((h, i) => <span key={`${h.q}-${i}`} className="inline-flex rounded-full border border-line"><button type="button" title={`${PROVIDERS[h.provider].label} · ${h.from || "전체"} ~ ${h.to || "전체"}`} className="cursor-pointer px-2 py-1" onClick={() => { setQ(h.q); setProvider(h.provider); setFrom(h.from); setTo(h.to); setN(h.n); if (Date.now() - h.at < 86400000) { show(h.items); setError(null); } else setError("저장된 결과가 만료됐어요. 불러오기를 눌러 다시 검색해 주세요."); }}>{h.q}</button><button type="button" className="cursor-pointer px-2" aria-label={`${h.q} 지우기`} onClick={() => removeHistory(history.filter((_, index) => index !== i))}>✕</button></span>)}</div></div> : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}

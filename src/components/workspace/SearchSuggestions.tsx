@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { focusWords } from "@/lib/tips";
 
-export function SearchSuggestions({ topic, focus, questions, onSearch }: { topic: string; focus: string; questions: string; onSearch: (word: string) => void }) {
+export function SearchSuggestions({ topic, focus, questions, onPick }: { topic: string; focus: string; questions: string; onPick: (word: string) => void }) {
   const [result, setResult] = useState<{ key: string; suggestions: string[] | null } | null>(null);
   const key = JSON.stringify({ topic, focus, questions });
   useEffect(() => {
@@ -25,7 +25,7 @@ export function SearchSuggestions({ topic, focus, questions, onSearch }: { topic
   const loading = !current && [topic, focus, questions].some((value) => value.trim());
   const chip = "cursor-pointer rounded-full border border-line bg-paper px-2.5 py-1 text-xs hover:bg-accent/10";
   return <div className="space-y-2" data-testid="search-suggestions" data-source={ai ? "ai" : current ? "rule" : "loading"}>
-    {topic && <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-ink-3">우리 화제</span><button type="button" title={topic} className={chip} onClick={() => onSearch(topic)}>{topic}</button></div>}
-    {suggestions.length > 0 && <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-ink-3" title={ai ? "AI가 계획을 읽고 만든 검색어예요" : "계획 글에서 자주 나온 낱말이에요"}>{ai ? "추천 검색어 · AI" : "추천 낱말"}</span>{suggestions.map((w) => <button type="button" key={w} title={`${w} 검색`} className={chip} onClick={() => onSearch(w)}>{w}</button>)}{loading && <span className="text-xs text-ink-3">AI 추천 불러오는 중…</span>}{current && !ai && <span className="text-xs text-ink-3">AI 추천을 지금은 못 불러와요</span>}</div>}
+    {topic && <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-ink-3">우리 화제</span><button type="button" title={`${topic} — 검색 칸에 넣기`} className={chip} onClick={() => onPick(topic)}>{topic}</button></div>}
+    {suggestions.length > 0 && <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-ink-3" title={ai ? "AI가 계획을 읽고 만든 검색어예요" : "계획 글에서 자주 나온 낱말이에요"}>{ai ? "추천 검색어 · AI" : "추천 낱말"}</span>{suggestions.map((w) => <button type="button" key={w} title={`${w} — 검색 칸에 넣기`} className={chip} onClick={() => onPick(w)}>{w}</button>)}{loading && <span className="text-xs text-ink-3">AI 추천 불러오는 중…</span>}{current && !ai && <span className="text-xs text-ink-3">AI 추천을 지금은 못 불러와요</span>}</div>}
   </div>;
 }

@@ -9,6 +9,8 @@ export type NewsHit = { title: string; url: string; source: string | null; publi
 
 export const NEWS_UA = "integrative-writing-lab/0.1 (classroom research prototype)";
 export const MAX_NEWS = 20;
+/** 검색 한 번에 받을 수 있는 쪽 수(쪽마다 약 10건 → 최대 약 100건). 「다음 20건」도 이 안에서만 */
+export const MAX_PAGES = 10;
 
 const tag = (xml: string, name: string) => plain(xml.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`))?.[1]);
 
