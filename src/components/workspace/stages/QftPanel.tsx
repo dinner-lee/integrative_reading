@@ -182,6 +182,8 @@ export function QftPanel() {
     return () => clearInterval(timer);
   }, [ticking]);
   const [edit, setEdit] = useState<{ id: string; text: string } | null>(null);
+  /** 방금 복사한 질문(그 단추 위에 「✓ 복사됨」을 잠깐 띄운다) */
+  const [copied, setCopied] = useState<{ id: string; ok: boolean } | null>(null);
   /** 1-5 내 계획에서 방금 뺀 줄: 5초 동안 「↩ 되돌리기」 */
   const [cut, setCut] = useState<{ i: number; text: string; left: number } | null>(null);
   const cutting = !!cut;
@@ -367,7 +369,7 @@ export function QftPanel() {
       <ChosenScenario focus={focus} />
       <div><p className="font-semibold">지금 {questions.length}개 · 10개 이상을 권장해요. 10개 미만이어도 괜찮아요.</p><div className="mt-2 h-2 rounded bg-paper-3"><div className="h-2 rounded bg-primary" style={{ width: `${Math.min(questions.length * 10, 100)}%` }} /></div></div>
       <ul className="grid gap-2 sm:grid-cols-2"><li><StepNum n={1} className="mr-1.5" />최대한 많이 만들기</li><li><StepNum n={2} className="mr-1.5" />토론·판단·정답 말하기 금지</li><li><StepNum n={3} className="mr-1.5" />말한 그대로 적기</li><li><StepNum n={4} className="mr-1.5" />진술문은 질문으로 바꾸기</li></ul>
-      <div className="relative flex gap-2"><Input ref={draftRef} aria-label="새 질문" value={draft} disabled={!editable} onChange={(e) => setDraft(e.target.value)} />{/* 막막할 때: 질문을 대신 쓰지 않는 실마리. 머리 칩은 머리 글자만 넣는다 */}<TipButton tip={passageTip} onHead={editable ? (h) => { setDraft((d) => h + d.replace(/^\s+/, "")); draftRef.current?.focus(); track("qft.tip_head", { head: h.trim() }, { stage: "plan" }); } : undefined} /><button type="button" disabled={!editable || !draft.trim()} onClick={() => { mutate("add", draft); setDraft(""); }} className="shrink-0 whitespace-nowrap rounded-xl border border-line px-3">질문 추가</button></div>
+      <div className="relative flex gap-2"><Input ref={draftRef} aria-label="새 질문" value={draft} disabled={!editable} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.nativeEvent.isComposing || e.key !== "Enter" || e.shiftKey) return; e.preventDefault(); if (draft.trim()) { mutate("add", draft); setDraft(""); } }} />{/* 막막할 때: 질문을 대신 쓰지 않는 실마리. 머리 칩은 머리 글자만 넣는다 */}<TipButton tip={passageTip} onHead={editable ? (h) => { setDraft((d) => h + d.replace(/^\s+/, "")); draftRef.current?.focus(); track("qft.tip_head", { head: h.trim() }, { stage: "plan" }); } : undefined} /><button type="button" disabled={!editable || !draft.trim()} onClick={() => { mutate("add", draft); setDraft(""); }} className="shrink-0 whitespace-nowrap rounded-xl border border-line px-3">질문 추가</button></div>
       <div data-qboard className="rounded-xl border border-line bg-surface px-4 py-3">
         <p className="mb-1 flex flex-wrap items-baseline justify-between gap-2 font-semibold">질문 목록 <span className="text-xs font-normal text-ink-3">{questions.length ? "여기 쌓인 질문이 1-3 질문 모음으로 가요" : "아직 비어 있어요. 흐린 글 「(예시 문장)」은 보기일 뿐, 저장되지 않아요."}</span></p>
         <ol className="q-board">
@@ -384,13 +386,15 @@ export function QftPanel() {
               {edit?.id === q.id
                 ? <input autoFocus aria-label="질문 고치기" value={edit.text} maxLength={300} onChange={(e) => setEdit({ id: q.id, text: e.target.value })} onBlur={save} onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Enter") save(); else if (e.key === "Escape") setEdit(null); }} className="min-w-0 flex-1 rounded-lg border border-accent bg-surface px-2 py-0.5" />
                 : <span className="min-w-0 flex-1" title={can ? "두 번 누르면 고칠 수 있어요" : undefined} onDoubleClick={can ? () => setEdit({ id: q.id, text: q.text }) : undefined}>{q.text}</span>}
-              {can && edit?.id !== q.id ? <span className="flex shrink-0 gap-1 self-center opacity-0 transition-opacity duration-200 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-                <button type="button" aria-label="질문 고치기" title="질문 고치기" onClick={() => setEdit({ id: q.id, text: q.text })} className="cursor-pointer rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs">✏</button>
+              {edit?.id !== q.id ? <span className="flex shrink-0 gap-1.5 self-center opacity-0 transition-opacity duration-200 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+                <span className="relative"><button type="button" aria-label="질문 복사" title="질문 복사" onClick={() => { const show = (ok: boolean) => { setCopied({ id: q.id, ok }); setTimeout(() => setCopied((c) => (c?.id === q.id ? null : c)), ok ? 1200 : 2500); }; void navigator.clipboard.writeText(q.text).then(() => show(true), () => show(false)); }} className="cursor-pointer rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs">📋</button>
+                  {copied?.id === q.id ? <span role="status" data-copied className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md bg-ink px-2 py-0.5 text-[11px] text-paper shadow" style={{ animation: "enter-fade 0.5s ease-out" }}>{copied.ok ? "✓ 복사됨" : "복사 못 함 — 글을 골라 복사해요"}</span> : null}</span>
+                {can ? <><button type="button" aria-label="질문 고치기" title="질문 고치기" onClick={() => setEdit({ id: q.id, text: q.text })} className="cursor-pointer rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs">✏</button>
                 <button type="button" aria-label="질문 지우기" title="질문 지우기 (5초 안에 되돌릴 수 있어요)" onClick={() => {
                   const where = [selected.includes(q.id) ? "순위" : "", myQuestions.includes(q.text.trim()) ? "내 계획" : ""].filter(Boolean);
                   mutate("remove", q.id);
                   setGone((x) => [...x.filter((y) => y.id !== q.id), { id: q.id, left: 5, note: where.length ? `${where.join("·")}에서도 빠져요` : "" }]);
-                }} className="cursor-pointer rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs">🗑</button>
+                }} className="cursor-pointer rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs">🗑</button></> : null}
               </span> : null}
             </li>;
           })}
