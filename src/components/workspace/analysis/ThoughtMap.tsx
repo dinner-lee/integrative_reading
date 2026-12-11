@@ -289,7 +289,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     return () => element.removeEventListener("wheel", wheel);
   }, []);
 
-  // 낱말 지도: 지도 칸([data-graph-keys])에 초점이 있을 때 ←→ = 40px씩 좌우 평행 이동(⇧ = 120px), ↑ = 확대·↓ = 축소(+/− 단추 한 번과 같은 1.4배, ⇧ = 두 번 치). 입력칸에서는 먹지 않는다
+  // 낱말 지도: 지도 칸([data-graph-keys])에 초점이 있을 때 ←→ = 40px씩 좌우 평행 이동(⇧ = 120px), ↑ = 확대·↓ = 축소(마우스가 지도 위면 그 자리 중심, 밖이면 가운데. 1.4배, ⇧ = 두 번 치). 입력칸에서는 먹지 않는다
   useEffect(() => {
     const host = sphere ? svg.current?.closest<HTMLElement>("[data-graph-keys]") : null;
     if (!host) return;
