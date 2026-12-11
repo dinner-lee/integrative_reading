@@ -171,9 +171,11 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
   const [showList, setShowList] = useState(false);
   const [viewing, setViewing] = useState<Material | null>(null);
   const [viewHl, setViewHl] = useState<string>(); // 「본문으로 자세히」: 본문에서 표시할 문장
-  const openPlain = useCallback((m: Material) => { setViewHl(undefined); setViewing(m); }, []);
-  const openAt = useCallback((m: Material, sentence: string) => {
+  const [viewWords, setViewWords] = useState<string[]>(); // 그 문장에서 형광펜 친 낱말(본문 창에서 더 진하게, 스크롤 목표)
+  const openPlain = useCallback((m: Material) => { setViewHl(undefined); setViewWords(undefined); setViewing(m); }, []);
+  const openAt = useCallback((m: Material, sentence: string, words?: string[]) => {
     setViewHl(sentence.trim());
+    setViewWords(words);
     setViewing(m);
     track("analyze2.detail", { materialId: m.id }, { stage: "analyze" });
   }, []);
@@ -326,7 +328,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
         </Collapse>
       </section>
       {pick.menuEl}
-      <MaterialDetail material={viewing} onClose={() => setViewing(null)} stage="analyze" highlight={viewHl} />
+      <MaterialDetail material={viewing} onClose={() => setViewing(null)} stage="analyze" highlight={viewHl} words={viewWords} />
 
       {/* 낱말 지도는 오른쪽 아래 떠 있는 창(PIP)으로 — ③은 문장 카드만 */}
       {editable ? <FloatingWordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} onDetail={openAt} refresh={refresh} /> : null}
@@ -482,7 +484,7 @@ function SentenceCard({
   material?: Material;
   placedOf: (h: MatchHit) => BasketKey | undefined;
   onPut: (hit: MatchHit, b: BasketKey) => void;
-  onDetail: (m: Material, sentence: string) => void;
+  onDetail: (m: Material, sentence: string, words?: string[]) => void;
   drag: ReturnType<typeof useDragToDrop>;
   byId: Map<string, Material>;
   list: Material[];
@@ -534,7 +536,7 @@ function SentenceCard({
           앞뒤 문장 보기
         </button>
         {material ? (
-          <button type="button" onClick={() => onDetail(material, hit.sentence)} title="이 문장이 든 기사 본문 전체를 열고, 그 문장 자리로 가요" className="pressable cursor-pointer rounded-full px-2.5 py-1 text-[12.5px] text-ink-2 hover:bg-paper-2 hover:text-ink">
+          <button type="button" onClick={() => onDetail(material, hit.sentence, hit.sharedWords)} title="이 문장이 든 기사 본문 전체를 열고, 그 문장 자리로 가요" className="pressable cursor-pointer rounded-full px-2.5 py-1 text-[12.5px] text-ink-2 hover:bg-paper-2 hover:text-ink">
             본문으로 자세히
           </button>
         ) : null}

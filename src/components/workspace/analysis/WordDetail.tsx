@@ -29,7 +29,7 @@ export type DetailLive = {
   baskets: readonly { key: string; label: string }[];
   placedOf: (h: MatchHit) => string | undefined;
   onPut: (h: MatchHit, b: string) => void;
-  onDetail?: (m: Material, sentence: string) => void;
+  onDetail?: (m: Material, sentence: string, words?: string[]) => void;
   byId: Map<string, Material>;
   dataOf: (term: string) => DetailData | undefined;
   /** 붙이기: 낱말 지도 창 안 칸에서 이 낱말을 연다 */
@@ -133,7 +133,7 @@ export function DetailBody({ d, ctx, onGo }: { d: DetailData; ctx: DetailLive | 
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                   <BasketPicker dark small options={ctx.baskets} value={placed} onPick={(b) => ctx.onPut(hit, b)} />
                   {ctx.onDetail && material ? (
-                    <button type="button" onClick={() => ctx.onDetail!(material, h.sentence)} title="이 문장이 든 기사 본문 전체를 열고, 그 문장 자리로 가요" className="cursor-pointer rounded-full px-2 py-0.5 text-[11.5px] text-gray-200 underline decoration-dotted underline-offset-2 hover:bg-[#454552]">
+                    <button type="button" onClick={() => ctx.onDetail!(material, h.sentence, d.forms)} title="이 문장이 든 기사 본문 전체를 열고, 그 문장 자리로 가요" className="cursor-pointer rounded-full px-2 py-0.5 text-[11.5px] text-gray-200 underline decoration-dotted underline-offset-2 hover:bg-[#454552]">
                       본문으로 자세히
                     </button>
                   ) : null}

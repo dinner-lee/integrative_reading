@@ -43,7 +43,7 @@ function marked(text: string, hits: string[]) {
 }
 
 /** 원문 대조용 자료 보기 (여러 단계에서 공통으로 사용). highlight 가 있으면 그 문장을 칠하고 열자마자 그 자리로 스크롤 + 잠깐 깜빡 */
-export function MaterialDetail({ material, onClose, stage, highlight }: { material: Material | null; onClose: () => void; stage: string; highlight?: string | string[] }) {
+export function MaterialDetail({ material, onClose, stage, highlight, words }: { material: Material | null; onClose: () => void; stage: string; highlight?: string | string[]; /** 그 문장에서 형광펜 친 낱말: 칠한 문장 안에서 더 진하게, 스크롤은 이 낱말로. 문장을 못 찾으면 본문 첫 자리로 */ words?: string[] }) {
   useEffect(() => {
     if (material) track("material.view", { materialId: material.id }, { stage });
   }, [material, stage]);
@@ -62,13 +62,19 @@ export function MaterialDetail({ material, onClose, stage, highlight }: { materi
   const text = got?.text || material?.content || "";
   const hits = (Array.isArray(highlight) ? highlight : highlight ? [highlight] : []).filter((h) => h.trim());
   const ranges = marked(text, hits);
+  const ws = [...new Set((words ?? []).map((w) => w.trim()).filter((w) => w.length >= 1))].sort((a, b) => b.length - a.length);
+  const wordRe = ws.length ? new RegExp(`(${ws.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g") : null;
+  // 문장을 못 찾았으면 본문 전체에서 그 낱말이 처음 나온 자리를 칠할 자리로
+  const wordOnly = !ranges.length && wordRe ? (() => { wordRe.lastIndex = 0; const m = wordRe.exec(text); return m ? ([[m.index, m.index + m[0].length]] as [number, number][]) : []; })() : [];
+  const spots = ranges.length ? ranges : wordOnly;
   const first = useRef<HTMLElement | null>(null);
+  const firstWord = useRef<HTMLElement | null>(null);
   // 열리고(창 애니메이션 뒤) 칠한 문장으로 스크롤. 본문이 바뀌면(원본에서 받아 옴) 다시
   useEffect(() => {
-    if (!material || !ranges.length) return;
-    const t = window.setTimeout(() => first.current?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 280);
+    if (!material || !spots.length) return;
+    const t = window.setTimeout(() => (firstWord.current?.isConnected ? firstWord.current : first.current)?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 280);
     return () => window.clearTimeout(t);
-  }, [material, text, ranges.length]);
+  }, [material, text, spots.length]);
 
   const loading = !!want && !got;
   const partial = material ? isPartial(material) && !got?.text : false;
@@ -129,15 +135,27 @@ export function MaterialDetail({ material, onClose, stage, highlight }: { materi
               : partial ? <span data-testid="material-partial" className="rounded-full bg-warn/15 px-2.5 py-1 text-[12.5px] font-semibold text-warn">⚠ 본문 일부만 있어요{got?.reason ? ` · ${got.reason}` : ""} · 전체는 「원본 사이트로 이동」에서 봐요</span>
               : isVirtual(material) ? <span className="rounded-full bg-paper-2 px-2.5 py-1 text-[12.5px] text-ink-2">가상 예시 자료라 본문이 이만큼이 전부예요 · 원본 사이트가 없어요</span>
               : <span className="text-[12.5px] text-ink-3">전체 본문 · {text.length.toLocaleString()}자</span>}
-            {hits.length && !ranges.length && !loading ? <span className="text-[12.5px] text-ink-3">고른 문장을 이 본문에서 찾지 못했어요.</span> : null}
+            {hits.length && !ranges.length && !loading ? <span className="text-[12.5px] text-ink-3">고른 문장을 이 본문에서 찾지 못했어요{wordOnly.length ? " — 형광펜 낱말이 처음 나온 자리로 갔어요" : ""}.</span> : null}
           </div>
-          <style>{"@keyframes md-flash{0%,30%{background:#ff9f1c;box-shadow:0 0 0 4px #ff9f1c66}100%{background:#ffe066;box-shadow:0 0 0 0 transparent}}"}</style>
+          <style>{"@keyframes md-flash{0%,30%{background:#ff9f1c;box-shadow:0 0 0 4px #ff9f1c66}100%{background:#ffe066;box-shadow:0 0 0 0 transparent}}@keyframes md-flash-w{0%,30%{background:#ff7a00;box-shadow:0 0 0 5px #ff7a0077}100%{background:#ff9f1c;box-shadow:0 0 0 0 transparent}}"}</style>
           <div data-testid="material-full-content" className="max-h-[60vh] overflow-y-auto whitespace-pre-wrap rounded-xl bg-surface-2 p-4 text-[15px] leading-relaxed">
             {(() => {
               const parts: React.ReactNode[] = [];
               let cursor = 0;
-              ranges.forEach(([a, b], i) => {
-                parts.push(text.slice(cursor, a), <mark key={a} ref={i === 0 ? (el) => { first.current = el; } : undefined} data-testid={i === 0 ? "material-hl" : undefined} className="rounded bg-[#ffe066] px-0.5 text-[#1e1e24]" style={i === 0 ? { animation: "md-flash 1.6s ease-out 0.45s both" } : undefined}>{text.slice(a, b)}</mark>);
+              // 칠한 문장 안의 형광펜 낱말은 더 진하게. 스크롤·깜빡 목표 = 첫 문장의 첫 낱말(없으면 문장 전체)
+              let target = false;
+              const strong = (seg: string, key: number) => {
+                if (!wordRe) return seg;
+                return seg.split(wordRe).map((part, j) => {
+                  if (j % 2 === 0) return part;
+                  const isFirst = !target;
+                  target = true;
+                  return <b key={`${key}-${j}`} ref={isFirst ? (el) => { firstWord.current = el; } : undefined} data-testid={isFirst ? "material-hl-word" : undefined} className="rounded bg-[#ff9f1c] px-0.5 font-extrabold text-[#1e1e24]" style={isFirst ? { animation: "md-flash-w 1.6s ease-out 0.45s both" } : undefined}>{part}</b>;
+                });
+              };
+              spots.forEach(([a, b], i) => {
+                const seg = text.slice(a, b);
+                parts.push(text.slice(cursor, a), <mark key={a} ref={i === 0 ? (el) => { first.current = el; } : undefined} data-testid={i === 0 ? "material-hl" : undefined} className="rounded bg-[#ffe066] px-0.5 text-[#1e1e24]" style={i === 0 && !(wordRe && seg.search(wordRe) >= 0) ? { animation: "md-flash 1.6s ease-out 0.45s both" } : undefined}>{strong(seg, a)}</mark>);
                 cursor = b;
               });
               parts.push(text.slice(cursor));
