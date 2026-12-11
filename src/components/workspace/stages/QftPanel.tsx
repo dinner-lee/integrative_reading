@@ -136,7 +136,7 @@ function QuestionKindTip({ text, mark }: { text: string; mark: "" | "open" | "cl
     <button type="button" data-testid="card-tip" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="cursor-pointer rounded border border-line px-2 py-1 text-xs">💡 Tip</button>
     {open ? <TipBox className="mt-1.5" >
       <span style={{ animation: "enter-fade 0.2s ease-out" }}>
-        {k.kind === "either" ? "둘 다 될 수 있어요 — " : <>이 질문은 <Hint tip={KIND_HINT[k.kind]}><strong className="font-extrabold">{QUESTION_KINDS[k.kind].name}</strong></Hint>에 가까워요 — </>}{k.reason}
+        {k.kind === "either" ? "둘 다 될 수 있어요 — " : <>이 질문은 <Hint fit tip={KIND_HINT[k.kind]}><strong className="font-extrabold">{QUESTION_KINDS[k.kind].name}</strong></Hint>에 가까워요 — </>}{k.reason}
         {mark && k.kind !== "either" && mark !== k.kind ? <span className="block">지금은 {QUESTION_KINDS[mark].name} 칸에 있어요. 한 번 더 생각해 볼까요?</span> : null}
         <span className="mt-1 block text-xs font-normal">{k.swap}</span>
       </span>
@@ -302,14 +302,20 @@ export function QftPanel() {
     }}><strong>질문 카드 없음</strong><small>{hint}</small></button>
     {missing.bubble(slot, "bottom-full left-1/2 -translate-x-1/2 -mb-1")}
   </span>;
+  /** 포스트잇 카드: 맨 위에 칸 옮기기(지금 칸은 눌린 모양), 글 아래 💡 Tip, 맨 아래 가운데 1·2·3위 */
   const card = (q: (typeof questions)[number]) => <DraggableItem key={q.id} id={q.id} layoutId={`qft-${q.id}`} enabled={editable} handlers={drag.handlers(q.id)} className="my-2 rounded-xl border border-line bg-surface p-3">
+    {editable && <div data-card-moves className="mb-2 flex flex-wrap gap-1.5 text-xs">{([ ["", "↩ 질문 모음으로"], ["closed", "닫힌 질문"], ["open", "열린 질문"] ] as const).filter(([id]) => id !== "" || q.mark !== "").map(([id, label]) => {
+      const on = id !== "" && q.mark === id;
+      const b = <button type="button" key={id} aria-pressed={id ? on : undefined} className={`cursor-pointer whitespace-nowrap rounded border px-2 py-1 ${on ? "border-accent bg-accent-soft font-semibold text-accent" : "border-line"}`} onClick={() => move(q.id, id)}>{label}</button>;
+      return id ? <Hint fit key={id} wrap tip={KIND_HINT[id]}>{b}</Hint> : b;
+    })}</div>}
     <p>{q.text}</p><p className="text-xs text-ink-3">{q.authorName}{q.parentId ? ` · 원본에서 바꾼 질문: ${all.find((item) => item.id === q.parentId)?.text ?? ""}` : ""}</p>
     <QuestionKindTip text={q.text} mark={q.mark} />
-    {editable && <div className="mt-2 flex flex-wrap gap-2 text-xs">{([ ["", "질문 모음"], ["closed", "닫힌 칸"], ["open", "열린 칸"] ] as const).map(([id, label]) => { const b = <button type="button" key={id} className="cursor-pointer rounded border border-line px-2 py-1" onClick={() => move(q.id, id)}>{label}</button>; return id ? <Hint key={id} wrap tip={KIND_HINT[id]}>{b}</Hint> : b; })}{q.mark !== "" && [0, 1, 2].map((i) => <button type="button" key={i} className="rounded border border-line px-2 py-1" onClick={() => move(q.id, `rank${i}`)}>{i + 1}위</button>)}</div>}
+    {editable && q.mark !== "" && <div data-card-ranks className="mt-2 flex justify-center gap-1.5 text-xs">{[0, 1, 2].map((i) => <button type="button" key={i} className="cursor-pointer rounded border border-line px-2 py-1" onClick={() => move(q.id, `rank${i}`)}>{i + 1}위</button>)}</div>}
   </DraggableItem>;
   const dragged = questions.find((q) => q.id === drag.dragging);
   const zoneClass = (valid: boolean, target: string) => SCAFFOLD_CONFIG.dropPulse && dragged ? dropClass(drag.over === target, true, valid) : "";
-  const zone = (mark: "" | "closed" | "open", title: string) => <div data-drop={mark || "pool"} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(mark !== dragged?.mark, mark || "pool")}`}><h4 className="font-semibold">{mark ? <Hint tip={KIND_HINT[mark]}>{title}</Hint> : title}</h4>{mark ? <p data-kind-def={mark} className="mt-0.5 text-xs leading-relaxed text-ink-2">{QUESTION_KINDS[mark].def}<span className="mt-0.5 block italic text-ink-3">(예시 문장) {QUESTION_KINDS[mark].example}</span></p> : null}<ul>{questions.filter((q) => q.mark === mark && !selected.includes(q.id)).map(card)}</ul>{mark !== "" && !dragged && !questions.some((q) => q.mark === mark && !selected.includes(q.id)) ? emptySlot(mark, "plan.classify", ['[data-drop="pool"]'], `질문 모음의 카드를 여기로 끌거나 '${mark === "closed" ? "닫힌" : "열린"} 칸' 단추를 눌러요`) : null}</div>;
+  const zone = (mark: "" | "closed" | "open", title: string) => <div data-drop={mark || "pool"} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(mark !== dragged?.mark, mark || "pool")}`}><h4 className="font-semibold">{mark ? <Hint fit tip={KIND_HINT[mark]}>{title}</Hint> : title}</h4>{mark ? <p data-kind-def={mark} className="mt-0.5 text-xs leading-relaxed text-ink-2">{QUESTION_KINDS[mark].def}<span className="mt-0.5 block italic text-ink-3">(예시 문장) {QUESTION_KINDS[mark].example}</span></p> : null}<ul>{questions.filter((q) => q.mark === mark && !selected.includes(q.id)).map(card)}</ul>{mark !== "" && !dragged && !questions.some((q) => q.mark === mark && !selected.includes(q.id)) ? emptySlot(mark, "plan.classify", ['[data-drop="pool"]'], `질문 모음의 카드를 여기로 끌거나 '${mark === "closed" ? "닫힌" : "열린"} 칸' 단추를 눌러요`) : null}</div>;
   const focus = qft?.focus ?? "";
   const writing = editing;
   /** 말풍선 단계 배지와 같은 번호·모양으로 하위 단계마다 따로 카드 */
@@ -425,7 +431,7 @@ export function QftPanel() {
     </>, undefined, `들어온 질문 ${questions.length}개 · 분류 ${sorted}개 → 다음: 1-4`)}
     {flow("1-3에서 닫힌·열린 칸으로 나눈 질문이 1-4 순위 칸으로 와요")}
     {block("priority", <>
-      <p className="font-semibold"><Hint tip={KIND_HINT.closed}>닫힌</Hint>·<Hint tip={KIND_HINT.open}>열린</Hint> 질문의 우선순위 1~3위</p>
+      <p className="font-semibold"><Hint fit tip={KIND_HINT.closed}>닫힌</Hint>·<Hint fit tip={KIND_HINT.open}>열린</Hint> 질문의 우선순위 1~3위</p>
       <p data-priority-guide className="text-xs leading-relaxed text-ink-2">💡 ① 검색으로 바로 답이 안 나오고 ② 오늘 꼭 풀어야 다음으로 갈 수 있는 질문 3개를 골라요. 꼭 필요한 닫힌 질문도 OK!</p>
       <details data-why-split className="text-xs"><summary className="inline-flex cursor-pointer list-none items-center gap-1 text-ink-2 [&::-webkit-details-marker]:hidden">왜 나누나요? <span aria-hidden className="inline-block transition-transform duration-200 [details[open]_&]:rotate-180">▾</span></summary>
         <div className="mt-1 space-y-0.5 rounded-lg bg-paper-2 px-3 py-2 leading-relaxed" style={{ animation: "enter-fade 0.2s ease-out" }}>
