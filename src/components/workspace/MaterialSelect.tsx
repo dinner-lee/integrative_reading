@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckSquare, Eye, Pencil, Trash2 } from "lucide-react";
+import { CheckSquare, Copy, ExternalLink, Eye, LocateFixed, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api } from "@/lib/client/api";
@@ -15,7 +15,8 @@ export const MARQUEE_MIN_OVERLAP = 0.4;
 
 /**
  * 자료 목록 여러 개 고르기·지우기 (자료 모으기 카드 · 2.0 자료 목록이 함께 쓴다).
- * 체크 ⇧클릭 = 범위, ⌘클릭 = 하나 켜고 끄기. 오른쪽 클릭 = 열기·고치기·고르기·지우기.
+ * 체크 ⇧클릭 = 범위, ⌘클릭 = 하나 켜고 끄기. 오른쪽 클릭(터치는 길게 누르기) = 본문 열기·수정·복제·출처 링크·카드로 가기·선택·삭제.
+ * 메뉴가 열려 있으면 글자 단축키·↑↓·Enter·Esc. 고른 묶음 안의 자료에서 열면 복제·삭제는 묶음 전체에.
  * 이 단계 화면의 빈 곳(본문 좌우 여백 포함)에서 끌면 네모가 카드 넓이의 40% 이상 덮은 것만 선택(⌘ 누르고 끌면 기존 선택에 더하기·빼기), 가장자리에서 자동 스크롤.
  * 지우기는 서버의 되살릴 수 있는 지우기(deletedAt) + 몇 초 동안 「되돌리기」.
  */
@@ -25,6 +26,8 @@ export function useMaterialSelect({
   notify,
   onOpen,
   onEdit,
+  onJump,
+  canAdd = false,
   onError,
 }: {
   list: Material[];
@@ -32,6 +35,10 @@ export function useMaterialSelect({
   notify: () => void;
   onOpen?: (m: Material) => void;
   onEdit?: (m: Material) => void;
+  /** 「카드로 가기」(오른쪽 창 목록에서 연 메뉴용) */
+  onJump?: (m: Material) => void;
+  /** 복제(새 자료로 추가)를 해도 되는지 */
+  canAdd?: boolean;
   onError: (msg: string | null) => void;
 }) {
   const toast = useToast();
@@ -79,10 +86,53 @@ export function useMaterialSelect({
     });
   }
 
+  /** 복제: 같은 내용으로 새 자료를 만든다(제목 뒤 「(사본)」). 그림 주소는 등록 양식에 없는 값이라 빠진다 */
+  async function duplicate(targets: Material[]) {
+    if (!targets.length) return;
+    onError(null);
+    const res = await Promise.allSettled(targets.map((m) => api("/api/materials", { method: "POST", json: {
+      isOnline: m.isOnline, mediaType: m.mediaType, title: `${m.title} (사본)`.slice(0, 200), url: m.url, source: m.source, publishedAt: m.publishedAt,
+      content: m.content, note: m.note, inputMethod: m.inputMethod, fileName: m.fileName, extractedChars: m.extractedChars,
+    } })));
+    const ok = res.filter((r) => r.status === "fulfilled").length;
+    const failed = res.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
+    if (failed) onError(`${targets.length - ok}개는 복제하지 못했어요: ${(failed.reason as Error).message}`);
+    notify();
+    if (ok) toast({ message: ok === 1 ? `‘${targets[0].title}’ 자료를 복제했어요.` : `자료 ${ok}개를 복제했어요.` });
+  }
+
+  // 메뉴 항목(단축키 글자 포함). 고른 묶음 안의 자료에서 열면 복제·삭제는 묶음 전체에
+  type Item = { key: string; keys: string[]; icon: ReactNode; label: string; run: () => void; danger?: boolean };
+  const items: Item[] = [];
+  if (menu) {
+    const m = menu.m;
+    const group = sel.size > 1 && sel.has(m.id) ? list.filter((x) => sel.has(x.id)) : null;
+    if (onOpen) items.push({ key: "O", keys: ["o"], icon: <Eye size={14} />, label: "본문 열기", run: () => onOpen(m) });
+    if (onEdit && canDelete(m)) items.push({ key: "E", keys: ["e"], icon: <Pencil size={14} />, label: "수정", run: () => onEdit(m) });
+    if (canAdd) items.push({ key: "D", keys: ["d"], icon: <Copy size={14} />, label: group ? `선택한 ${group.length}개 복제` : "복제", run: () => duplicate(group ?? [m]) });
+    if (m.url) items.push({ key: "L", keys: ["l"], icon: <ExternalLink size={14} />, label: "출처 링크 열기", run: () => window.open(m.url!, "_blank", "noopener,noreferrer") });
+    if (onJump) items.push({ key: "G", keys: ["g"], icon: <LocateFixed size={14} />, label: "카드로 가기", run: () => onJump(m) });
+    if (canDelete(m)) items.push({ key: "S", keys: ["s"], icon: <CheckSquare size={14} />, label: sel.has(m.id) ? "선택 해제" : "선택", run: () => toggle(m.id, false) });
+    if (canDelete(m)) items.push({ key: "⌫", keys: ["backspace", "delete"], icon: <Trash2 size={14} />, label: group ? `선택한 ${group.length}개 삭제` : "삭제", run: () => remove(group ?? [m]), danger: true });
+  }
+  const [active, setActive] = useState(0);
+  const itemsRef = useRef(items);
+  useEffect(() => { itemsRef.current = items; });
+  const activeRef = useRef(active);
+  useEffect(() => { activeRef.current = active; });
+
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    const onKey = (e: KeyboardEvent) => {
+      const list = itemsRef.current;
+      const k = e.key.toLowerCase();
+      const go = (i: number) => { e.preventDefault(); close(); list[i]?.run(); };
+      if (k === "escape") { e.preventDefault(); close(); }
+      else if (k === "arrowdown" || k === "arrowup") { e.preventDefault(); setActive((a) => (a + (k === "arrowdown" ? 1 : -1) + list.length) % list.length); }
+      else if (k === "enter") go(activeRef.current);
+      else if (!e.metaKey && !e.ctrlKey && !e.altKey) { const i = list.findIndex((it) => it.keys.includes(k)); if (i >= 0) go(i); }
+    };
     window.addEventListener("pointerdown", close);
     window.addEventListener("scroll", close, true);
     window.addEventListener("keydown", onKey);
@@ -174,13 +224,38 @@ export function useMaterialSelect({
       )
     : null;
 
+  const openMenu = (x: number, y: number, m: Material) => {
+    setActive(0);
+    setMenu({ x: Math.max(4, Math.min(x, window.innerWidth - 232)), y: Math.max(4, Math.min(y, window.innerHeight - 290)), m });
+  };
+  const press = useRef<{ t: number; x: number; y: number } | null>(null);
+  /** 오른쪽 클릭 메뉴 + 터치 길게 누르기(0.5초). 카드 말고 다른 곳(오른쪽 창 목록 등)에도 붙인다 */
+  const menuProps = (m: Material) => ({
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openMenu(e.clientX, e.clientY, m);
+    },
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.pointerType !== "touch") return;
+      const { clientX: x, clientY: y } = e;
+      press.current = { x, y, t: window.setTimeout(() => {
+        press.current = null;
+        openMenu(x, y, m);
+        // 길게 누른 뒤 따라오는 클릭(열기 등)은 삼킨다
+        const kill = (ev: MouseEvent) => { ev.stopPropagation(); ev.preventDefault(); };
+        window.addEventListener("click", kill, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", kill, true), 400);
+      }, 500) };
+    },
+    onPointerMove: (e: React.PointerEvent) => { if (press.current && Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 8) { clearTimeout(press.current.t); press.current = null; } },
+    onPointerUp: () => { if (press.current) { clearTimeout(press.current.t); press.current = null; } },
+  });
+
   /** 카드·줄에 붙이는 것: 오른쪽 클릭 메뉴, ⌘/⇧ 클릭으로 고르기 */
   const itemProps = (m: Material) => ({
     "data-mat-id": m.id,
-    onContextMenu: (e: React.MouseEvent) => {
-      e.preventDefault();
-      setMenu({ x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 190), m });
-    },
+    ...menuProps(m),
     onClickCapture: (e: React.MouseEvent) => {
       if (!(e.metaKey || e.ctrlKey || e.shiftKey) || !canDelete(m) || (e.target as HTMLElement).closest("input[type=checkbox]")) return;
       e.preventDefault();
@@ -221,34 +296,28 @@ export function useMaterialSelect({
     </div>
   ) : null;
 
-  const item = (icon: ReactNode, label: string, run: () => void, danger?: boolean) => (
-    <button
-      type="button"
-      role="menuitem"
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={() => {
-        setMenu(null);
-        run();
-      }}
-      className={clsx("flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-paper-2", danger && "text-bad")}
-    >
-      {icon}
-      {label}
-    </button>
-  );
-
   const menuEl: ReactNode = menu ? (
-    <div role="menu" className="fixed z-[80] w-48 rounded-xl border border-line bg-surface p-1 shadow-lg" style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
-      {onOpen ? item(<Eye size={14} />, "열기", () => onOpen(menu.m)) : null}
-      {onEdit && canDelete(menu.m) ? item(<Pencil size={14} />, "고치기", () => onEdit(menu.m)) : null}
-      {canDelete(menu.m) ? item(<CheckSquare size={14} />, sel.has(menu.m.id) ? "선택 해제" : "선택", () => toggle(menu.m.id, false)) : null}
-      {canDelete(menu.m)
-        ? sel.size > 1 && sel.has(menu.m.id)
-          ? item(<Trash2 size={14} />, `선택한 ${sel.size}개 지우기`, () => remove(list.filter((m) => sel.has(m.id))), true)
-          : item(<Trash2 size={14} />, "지우기", () => remove([menu.m]), true)
-        : null}
+    <div role="menu" aria-label={`${menu.m.title} 메뉴`} data-testid="material-menu" className="fixed z-[80] w-56 rounded-xl border border-line bg-surface p-1 shadow-lg" style={{ left: menu.x, top: menu.y }} onPointerDown={(e) => e.stopPropagation()}>
+      {items.map((it, i) => (
+        <button
+          key={it.label}
+          type="button"
+          role="menuitem"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseEnter={() => setActive(i)}
+          onClick={() => {
+            setMenu(null);
+            it.run();
+          }}
+          className={clsx("flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm", i === active ? "bg-paper-2" : "hover:bg-paper-2", it.danger && "text-bad")}
+        >
+          {it.icon}
+          <span className="min-w-0 flex-1 truncate">{it.label}</span>
+          <kbd className="rounded border border-line px-1 font-mono text-[10.5px] text-ink-3">{it.key}</kbd>
+        </button>
+      ))}
     </div>
   ) : null;
 
-  return { sel, toggle, remove, itemProps, checkbox, toolbar, menuEl, areaProps, areaBox };
+  return { sel, toggle, remove, duplicate, menuProps, itemProps, checkbox, toolbar, menuEl, areaProps, areaBox };
 }

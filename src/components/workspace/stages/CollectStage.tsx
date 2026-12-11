@@ -64,12 +64,14 @@ export function CollectStage() {
     notify,
     onOpen: setViewing,
     onEdit: setEditing,
+    onJump: (m) => jump(m),
+    canAdd: canEdit,
     onError: setDeleteError,
   });
 
   return (
     <div ref={setColumn} className="mx-auto max-w-5xl transition-[padding] duration-200" style={{ paddingRight: push || undefined }}>
-      <CollectSidePanel plan={plan} scenario={scenario} focus={focus} questions={questions} materials={numbered} onJump={jump} column={column} onPush={setPush} />
+      <CollectSidePanel plan={plan} scenario={scenario} focus={focus} questions={questions} materials={numbered} onJump={jump} menuProps={pick.menuProps} column={column} onPush={setPush} />
       <SectionTitle title="자료 모으기" desc="화제와 관련된 자료를 찾아 등록해요." />
       {canEdit ? (
         <div className="mb-6 flex flex-col items-center gap-2.5" data-testid="collect-actions">

@@ -59,13 +59,15 @@ export function uniqueQuestions(text: string) {
 }
 export const pad3 = (n: number) => String(n).padStart(3, "0");
 
-export function CollectSidePanel({ plan, scenario, focus, questions, materials, onJump, column, onPush }: {
+export function CollectSidePanel({ plan, scenario, focus, questions, materials, onJump, menuProps, column, onPush }: {
   plan: { topic?: string; purpose?: string; audience?: string } | null | undefined;
   scenario: { id: string; tags: readonly string[] } | undefined;
   focus: string;
   questions: string;
   materials: (Material & { no: number })[];
   onJump: (m: Material) => void;
+  /** 오른쪽 클릭·길게 누르기 메뉴(카드와 같은 메뉴) */
+  menuProps?: (m: Material) => object;
   /** 본문 열 요소. 창이 오른쪽에서 이 열을 덮으면 그만큼 onPush(px) 로 알려 본문을 왼쪽으로 줄이게 한다 */
   column: HTMLElement | null;
   onPush: (px: number) => void;
@@ -205,7 +207,7 @@ export function CollectSidePanel({ plan, scenario, focus, questions, materials, 
                 <ul data-testid="collect-panel-list" className="min-h-0 flex-1 space-y-0.5 overflow-auto px-1.5 pb-2">
                   {materials.length ? materials.map((m) => (
                     <li key={m.id}>
-                      <button type="button" onClick={() => { onJump(m); if (window.innerWidth < 640) setWin({ ...win, mode: "closed" }); /* 휴대폰 폭: 창이 카드를 가리지 않게 접는다 */ }} title={`${m.title} — 눌러서 카드로 가기`} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-paper-2">
+                      <button type="button" {...menuProps?.(m)} onClick={() => { onJump(m); if (window.innerWidth < 640) setWin({ ...win, mode: "closed" }); /* 휴대폰 폭: 창이 카드를 가리지 않게 접는다 */ }} title={`${m.title} — 눌러서 카드로 가기 · 오른쪽 클릭: 메뉴`} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-paper-2">
                         <NewsThumb src={m.imageUrl} label={m.source || m.title} size={36} />
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline gap-1.5">
