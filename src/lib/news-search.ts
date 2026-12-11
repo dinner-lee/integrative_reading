@@ -233,6 +233,28 @@ export function relevantHit(hit: { title: string; summary: string }, words: stri
   return [...words, to].some((w) => norm(w) && text.includes(norm(w)));
 }
 
+/**
+ * 기사 관련도: 원래 낱말(조사 뗀)이 제목에 들면 2점, 요약에 들면 1점, 넓힌 말은 그 절반. all = 원래 낱말이 모두 들었는지, orig = 원래 낱말 점수만.
+ * orig 가 0 이면(넓힌 말로만 걸렸거나 아무것도 없으면) 「관련 낮음」으로 내린다. ponytail: 글자 포함만 봐서 「제약바이오」도 「제약」으로 센다.
+ */
+export function scoreHit(hit: { title: string; summary: string }, words: string[], syns: string[]) {
+  const norm = (x: string) => x.toLowerCase().replace(/["\s]/g, "");
+  const t = norm(hit.title), s = norm(hit.summary);
+  const pts = (w: string) => { const k = norm(w); return k ? (t.includes(k) ? 2 : 0) + (s.includes(k) ? 1 : 0) : 0; };
+  const per = words.map(pts);
+  const orig = per.reduce((a, b) => a + b, 0);
+  return { score: orig + 0.5 * syns.reduce((a, w) => a + pts(w), 0), orig, all: per.length > 0 && per.every((p) => p > 0) };
+}
+
+/** 보여 줄 순서(원래 자리 번호): 관련도 순 = 모든 원래 낱말 든 것 → 점수 → 최신, 최신순 = 날짜. low = 「관련 낮음」(원래 낱말이 하나도 없음) */
+export function orderHits(items: { title: string; summary: string; publishedAt: string | null }[], words: string[], syns: string[], sort: "rel" | "new") {
+  const sc = items.map((it) => scoreHit(it, words, syns));
+  const date = (i: number) => items[i].publishedAt ?? "";
+  const byDate = (a: number, b: number) => date(b).localeCompare(date(a));
+  const idx = items.map((_, i) => i).sort(sort === "new" ? byDate : (a, b) => Number(sc[b].all) - Number(sc[a].all) || sc[b].score - sc[a].score || byDate(a, b));
+  return { main: idx.filter((i) => sc[i].orig > 0), low: idx.filter((i) => sc[i].orig === 0) };
+}
+
 /** 제외 단어가 제목·요약에 든 기사를 걸러 낸다(검색 엔진이 - 연산자를 무시해도 빠지게). 대소문자·띄어쓰기는 무시. */
 export function splitExcluded<T extends { title: string; summary: string }>(items: T[], exclude: string[]): { kept: T[]; removed: (T & { hit: string })[] } {
   const norm = (s: string) => s.toLowerCase().replace(/\s+/g, "");

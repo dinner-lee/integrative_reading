@@ -4,7 +4,7 @@ import { Check, ChevronDown, RotateCcw, Search, Square, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client/api";
 import { markDuplicates } from "@/lib/keyword-import";
-import { MAX_NEWS, MAX_PAGES, buildNewsQuery, queryWords, relevantHit, variantQueries, type NewsHit } from "@/lib/news-search";
+import { MAX_NEWS, MAX_PAGES, buildNewsQuery, orderHits, queryWords, relevantHit, variantQueries, type NewsHit } from "@/lib/news-search";
 import { Badge, Button, Collapse, Notice, Spinner, clsx } from "../ui";
 import type { Material } from "./types";
 import { SearchSuggestions } from "./SearchSuggestions";
@@ -18,7 +18,7 @@ type Removed = { title: string; url: string; source: string | null; hit: string 
 /** terms = 검색 단어 칩, mode = 모두 포함/하나라도 포함, ex = 제외할 단어 칩, removed = 제외 단어로 뺀 기사. q 는 불러온 자료의 메모에 적는 글(검색 단어를 이은 것). */
 type State = { q: string; terms: string[]; mode: "all" | "any"; ex: string[]; removed: Removed[]; items: Row[] | null; picked: number[]; scroll: number; run: Run | null; next?: number | null;
   /** 비슷한 말도 찾기(기본 켬) · syn = 이번 검색에 쓴 비슷한 말 · synOff = ✕로 뺀 「낱말:비슷한말」 · queries = 실제로 돌린 질의(첫째가 원래 검색어) · synNote = 비슷한 말 없이 찾은 까닭 */
-  expand?: boolean; syn?: Record<string, string[]> | null; synOff?: string[]; queries?: string[]; synNote?: string | null };
+  expand?: boolean; sort?: "rel" | "new"; syn?: Record<string, string[]> | null; synOff?: string[]; queries?: string[]; synNote?: string | null };
 type OnDone = (created: number, skipped: number, results: Result[]) => void;
 
 const EMPTY: State = { q: "", terms: [], mode: "all", ex: [], removed: [], items: null, picked: [], scroll: 0, run: null };
@@ -197,6 +197,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   const [showRemoved, setShowRemoved] = useState(false);
   const searchId = useRef(0);
   const [synBusy, setSynBusy] = useState(false);
+  const [showLow, setShowLow] = useState(false);
   const [history, setHistory] = useState<{ term: string; terms?: string[]; ex?: string[]; mode?: "all" | "any"; items: NewsHit[]; removed: Removed[]; time: number }[]>([]);
   const [undo, setUndo] = useState<typeof history | null>(null);
   useEffect(() => { const t = window.setTimeout(() => { try { setHistory(JSON.parse(localStorage.getItem(`newsHistory:${storeKey}`) || "[]")); } catch { /* 저장소를 쓸 수 없으면 빈 목록 */ } }, 0); return () => window.clearTimeout(t); }, [storeKey]);
@@ -227,6 +228,10 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   const run = s.run;
   const selectable = items ? items.flatMap((it, i) => (it.dup ? [] : [i])) : [];
   const allOn = selectable.length > 0 && selectable.every((i) => picked.has(i));
+  // 보여 줄 순서: 원래 낱말(조사 뗀)이 많이 든 기사가 위, 하나도 없으면 「관련 낮음」(접힘). 목록 자체(고른 번호)는 그대로 두고 보이는 순서만 바꾼다
+  const synWords = s.expand !== false && s.syn ? Object.entries(s.syn).flatMap(([w, l]) => l.filter((x) => !(s.synOff ?? []).includes(`${w}:${x}`))) : [];
+  const view = items ? orderHits(items, queryWords(s.terms).map((w) => w.replace(/"/g, "")), synWords, s.sort ?? "rel") : { main: [], low: [] };
+  const order = [...view.main, ...view.low];
 
   /**
    * 비슷한 말로 더 찾기(뒤에서): 로컬 AI 가 낱말을 같은 뜻으로 바꿔 쓸 말을 주면(큰 모델 10초 → 작은 모델 3초),
@@ -328,9 +333,9 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   function toggle(i: number, shift: boolean) {
     const on = !picked.has(i);
     const next = new Set(picked);
-    const from = shift && lastClick.current !== null ? Math.min(lastClick.current, i) : i;
-    const to = shift && lastClick.current !== null ? Math.max(lastClick.current, i) : i;
-    for (let k = from; k <= to; k++) {
+    // ⇧ 범위는 화면에 보이는 순서대로
+    const a = order.indexOf(i), b = shift && lastClick.current !== null ? order.indexOf(lastClick.current) : -1;
+    for (const k of b >= 0 ? order.slice(Math.min(a, b), Math.max(a, b) + 1) : [i]) {
       if (items![k].dup) continue;
       if (on) next.add(k);
       else next.delete(k);
@@ -444,6 +449,14 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
               />
               전체 선택/해제
             </label>
+            <span className="flex items-center gap-1 text-[12px]" role="group" aria-label="정렬" data-testid="news-sort">
+              {(["rel", "new"] as const).map((k, n) => (
+                <span key={k} className="flex items-center gap-1">
+                  {n ? <span className="text-ink-3">·</span> : null}
+                  <button type="button" onClick={() => write(storeKey, { sort: k })} aria-pressed={(s.sort ?? "rel") === k} className={clsx("cursor-pointer", (s.sort ?? "rel") === k ? "font-semibold text-ink" : "text-ink-3 hover:text-ink")}>{k === "rel" ? "관련도 순" : "최신순"}</button>
+                </span>
+              ))}
+            </span>
             <span data-testid="news-picked">
               {items.length}건 중 <b className="text-ink">{picked.size}건</b> 골랐어요
               {items.length - selectable.length ? ` · 이미 있음 ${items.length - selectable.length}건` : ""}
@@ -455,7 +468,8 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
             onScroll={(e) => write(storeKey, { scroll: e.currentTarget.scrollTop })}
             className="max-h-[max(9rem,calc(90dvh-21rem))] divide-y divide-line overflow-auto rounded-lg border border-line text-[13px]"
           >
-            {items.map((it, i) => {
+            {(() => { const row = (i: number) => {
+              const it = items[i];
               const d = run?.done[i];
               const inRun = run?.ids.includes(i);
               return (
@@ -502,7 +516,20 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                   </div>
                 </li>
               );
-            })}
+            };
+            return (
+              <>
+                {view.main.map(row)}
+                {view.low.length ? (
+                  <li className="bg-paper-2/60">
+                    <button type="button" data-testid="news-low" onClick={() => setShowLow((v) => !v)} aria-expanded={showLow} title="검색 낱말이 제목·요약에 하나도 없는 기사(비슷한 말로만 걸린 것 포함)" className="flex w-full cursor-pointer items-center gap-1.5 px-2.5 py-2 text-left text-[12.5px] text-ink-3 hover:text-ink">
+                      관련 낮음 {view.low.length}건 <ChevronDown size={14} className={clsx("transition-transform duration-200", showLow && "rotate-180")} />
+                    </button>
+                    <Collapse open={showLow}><ul className="divide-y divide-line border-t border-line opacity-80">{view.low.map(row)}</ul></Collapse>
+                  </li>
+                ) : null}
+              </>
+            ); })()}
           </ul>
           {/* 낮은 화면에서도 단추가 창 안에 보이게 아래에 붙인다(목록만 스크롤) */}
           <div className="sticky bottom-0 z-10 mt-3 pt-1">

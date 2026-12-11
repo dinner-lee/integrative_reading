@@ -1,6 +1,6 @@
 // 「🔎 뉴스 검색」 순수 함수 시험 (네트워크 없이)
 import assert from "node:assert/strict";
-import { decodeHtml, extractArticle, ogImage, parseBingRss, robotsAllows, trimTail, buildNewsQuery, splitExcluded, queryWords, cleanSynonyms, variantQueries, relevantHit } from "../src/lib/news-search";
+import { decodeHtml, extractArticle, ogImage, parseBingRss, robotsAllows, trimTail, buildNewsQuery, splitExcluded, queryWords, cleanSynonyms, variantQueries, relevantHit, orderHits } from "../src/lib/news-search";
 
 const rss = `<rss><channel><item><title>필터버블 &apos;네&apos;</title><link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fwww.ajunews.com%2fview%2f1&amp;c=1</link><description>요약 &amp; 설명</description><pubDate>Wed, 26 Jan 2022 07:48:00 GMT</pubDate><News:Source>아주경제</News:Source><News:Image>http://www.bing.com/th?id=ONUT.abc&amp;pid=News</News:Image></item><item><title>x</title><link>javascript:1</link></item></channel></rss>`;
 const hits = parseBingRss(rss);
@@ -61,6 +61,20 @@ assert.equal(parseBingRss(`<item><title>&amp;lsquo;필터&amp;rsquo; &amp;middot
   // 바꾼 검색어로 찾은 기사: 원래 낱말이나 바꾼 말이 실제로 든 것만
   assert.equal(relevantHit({ title: "의약품 업계 윤리", summary: "" }, ["제약", "회사", "책임"], "의약품"), true);
   assert.equal(relevantHit({ title: "주식 병합 승부수", summary: "경영 정상화" }, ["제약", "회사", "책임"], "의약품"), false);
+  // 관련도 순서: 원래 낱말이 다 든 것 맨 위, 넓힌 말로만 걸린 것은 「관련 낮음」
+  {
+    const w = ["제약", "회사", "책임"];
+    const list = [
+      { title: "영진약품 주식 병합", summary: "경영 정상화", publishedAt: "2026-12-04" },
+      { title: "제약 회사의 책임 논란", summary: "", publishedAt: "2026-11-01" },
+      { title: "AI 의무기록 공급", summary: "병원", publishedAt: "2026-12-10" },
+      { title: "제약바이오 책임경영", summary: "자사주", publishedAt: "2026-12-05" },
+    ];
+    const v = orderHits(list, w, ["의무"], "rel");
+    assert.deepEqual(v.main, [1, 3]);
+    assert.deepEqual(v.low, [2, 0]);
+    assert.deepEqual(orderHits(list, w, ["의무"], "new").main, [3, 1]);
+  }
   assert.equal(buildNewsQuery(["필터버블", " 유튜브 ", "필터버블"], "any", []), "필터버블 OR 유튜브");
   const hits = [{ title: "필터버블과 부동산 시장", summary: "x" }, { title: "필터 버블이란", summary: "해외  주식 이야기" }, { title: "유튜브 추천", summary: "알고리즘" }];
   const { kept, removed } = splitExcluded(hits, ["부동산", "해외 주식"]);
