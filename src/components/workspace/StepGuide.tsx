@@ -18,6 +18,9 @@ function StepBadge({ step, stage }: { step: string; stage: string }) {
   return <span className="flex shrink-0 items-center gap-1 whitespace-nowrap font-bold text-ink"><StepNum n={step} stage={stage} />단계</span>;
 }
 
+/** 다시 찍은 안내 그림(12/11: 3단계 낱말 지도·문장 만들기, 4단계 짝 판). 없는 단계는 `${key}.gif` */
+const GUIDE_GIF: Record<string, string> = { analyze: "analyze-20261211", organize: "organize-20261211" };
+
 export function StepGuide() {
   const [closedBy, setClosedBy] = useState<Record<string, boolean>>({});
   const [key, setKey] = useState("focus");
@@ -145,7 +148,7 @@ export function StepGuide() {
     bounced.current.add(content.stage);
     pillRef.current?.animate([{ transform: "translateY(0)" }, { transform: "translateY(-10px)" }, { transform: "translateY(0)" }, { transform: "translateY(-5px)" }, { transform: "translateY(0)" }], { duration: 700, delay: 300, easing: "ease-out" });
   }, [autoClosed, content.stage]);
-  const src = `/guide/${key}.gif`;
+  const src = `/guide/${GUIDE_GIF[key] ?? key}.gif`;
   const hasImage = failedImage !== key;
   // 「예시 보기」 단추(왼쪽 아래 bottom-4) 위로 띄워 겹치지 않게 한다. 휴대폰 폭에서는 아래쪽 띠 안, 「예시 보기」 오른쪽에 둔다.
   const pill = `fixed bottom-[4.5rem] left-4 max-sm:bottom-3 max-sm:left-[6.5rem] z-30 touch-none whitespace-nowrap rounded-full border border-line bg-surface px-3 py-2 text-xs font-semibold shadow-lg ${pillF.dragging ? "cursor-grabbing" : "cursor-pointer"}`;
