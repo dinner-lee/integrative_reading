@@ -16,6 +16,7 @@ import { KeywordImport } from "../KeywordImport";
 import { NewsSearch, NewsThumb } from "../NewsSearch";
 import { Elapsed } from "../Elapsed";
 import { MaterialDetail } from "../MaterialDetail";
+import { SourceLink } from "../SourceLink";
 import { useMaterialSelect } from "../MaterialSelect";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { useMatchSettings, type MatchHit } from "../MatchDisplay";
@@ -537,6 +538,7 @@ function SentenceCard({
             본문으로 자세히
           </button>
         ) : null}
+        <SourceLink url={material?.url} materialId={material?.id} stage="analyze" />
         {!nested ? (
           <button
             type="button"

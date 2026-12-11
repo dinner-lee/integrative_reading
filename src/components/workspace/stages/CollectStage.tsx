@@ -18,6 +18,7 @@ import { useMaterialSelect } from "../MaterialSelect";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { useScopedMaterials } from "../Space";
 import { CollectSidePanel, pad3 } from "../CollectSidePanel";
+import { SourceLink } from "../SourceLink";
 import type { Material } from "../types";
 
 export function CollectStage() {
@@ -170,11 +171,7 @@ export function CollectStage() {
                   </p>
                 </div>
               </div>
-              {m.mediaType === "paper" && m.url ? (
-                <a href={m.url} target="_blank" rel="noreferrer noopener" onMouseDown={(e) => e.stopPropagation()} className="mt-1 inline-flex max-w-full cursor-pointer items-center gap-1 text-[13px] text-accent hover:underline">
-                  <span className="truncate">출처 보기 ↗ {m.url}</span>
-                </a>
-              ) : null}
+              <span onMouseDown={(e) => e.stopPropagation()}><SourceLink url={m.url} materialId={m.id} stage="collect" className="mt-1 -ml-2.5" /></span>
               <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-ink-2">{m.content}</p>
               <div className="mt-auto flex items-center justify-between pt-3 text-[13px] text-ink-3">
                 <span>

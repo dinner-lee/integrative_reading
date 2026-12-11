@@ -102,7 +102,7 @@ export function useMaterialSelect({
   }
 
   // 메뉴 항목(단축키 글자 포함). 고른 묶음 안의 자료에서 열면 복제·삭제는 묶음 전체에
-  type Item = { key: string; keys: string[]; icon: ReactNode; label: string; run: () => void; danger?: boolean };
+  type Item = { key: string; keys: string[]; icon: ReactNode; label: string; run: () => void; danger?: boolean; off?: string };
   const items: Item[] = [];
   if (menu) {
     const m = menu.m;
@@ -110,7 +110,7 @@ export function useMaterialSelect({
     if (onOpen) items.push({ key: "O", keys: ["o"], icon: <Eye size={14} />, label: "본문 열기", run: () => onOpen(m) });
     if (onEdit && canDelete(m)) items.push({ key: "E", keys: ["e"], icon: <Pencil size={14} />, label: "수정", run: () => onEdit(m) });
     if (canAdd) items.push({ key: "D", keys: ["d"], icon: <Copy size={14} />, label: group ? `선택한 ${group.length}개 복제` : "복제", run: () => duplicate(group ?? [m]) });
-    if (m.url) items.push({ key: "L", keys: ["l"], icon: <ExternalLink size={14} />, label: "출처 링크 열기", run: () => window.open(m.url!, "_blank", "noopener,noreferrer") });
+    items.push({ key: "L", keys: ["l"], icon: <ExternalLink size={14} />, label: "원본 사이트로 이동", run: () => { if (m.url) window.open(m.url, "_blank", "noopener,noreferrer"); }, off: m.url ? undefined : "원본 주소가 없어요" });
     if (onJump) items.push({ key: "G", keys: ["g"], icon: <LocateFixed size={14} />, label: "카드로 가기", run: () => onJump(m) });
     if (canDelete(m)) items.push({ key: "S", keys: ["s"], icon: <CheckSquare size={14} />, label: sel.has(m.id) ? "선택 해제" : "선택", run: () => toggle(m.id, false) });
     if (canDelete(m)) items.push({ key: "⌫", keys: ["backspace", "delete"], icon: <Trash2 size={14} />, label: group ? `선택한 ${group.length}개 삭제` : "삭제", run: () => remove(group ?? [m]), danger: true });
@@ -305,11 +305,13 @@ export function useMaterialSelect({
           role="menuitem"
           onPointerDown={(e) => e.stopPropagation()}
           onMouseEnter={() => setActive(i)}
+          title={it.off}
+          aria-disabled={!!it.off}
           onClick={() => {
             setMenu(null);
             it.run();
           }}
-          className={clsx("flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm", i === active ? "bg-paper-2" : "hover:bg-paper-2", it.danger && "text-bad")}
+          className={clsx("flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm", i === active ? "bg-paper-2" : "hover:bg-paper-2", it.danger && "text-bad", it.off && "cursor-not-allowed opacity-45")}
         >
           {it.icon}
           <span className="min-w-0 flex-1 truncate">{it.label}</span>

@@ -7,6 +7,7 @@ import { Pin, SquareArrowDownLeft, X } from "lucide-react";
 import { track } from "@/lib/client/logger";
 import { clsx } from "../../ui";
 import type { MatchHit } from "../MatchDisplay";
+import { SourceLink } from "../SourceLink";
 import type { Material } from "../types";
 import { BasketPicker } from "../stages/BasketPicker";
 import { FLOAT_RESET } from "../useFloatDrag";
@@ -136,6 +137,7 @@ export function DetailBody({ d, ctx, onGo }: { d: DetailData; ctx: DetailLive | 
                       본문으로 자세히
                     </button>
                   ) : null}
+                  <SourceLink dark url={material?.url} materialId={material?.id} stage="analyze" className="px-2 py-0.5 text-[12px]" />
                 </div>
               ) : null}
             </li>

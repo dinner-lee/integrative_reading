@@ -12,6 +12,7 @@ import { useToast } from "../../toast";
 import { Button, clsx } from "../../ui";
 import { PlanSummary } from "../PlanSummary";
 import { mergeDecisions, mergeOutline, useSource } from "../Space";
+import { SourceLink } from "../SourceLink";
 import type { Material } from "../types";
 
 type Tab = "outline" | "materials" | "plan" | "guide";
@@ -257,11 +258,7 @@ function MaterialItem({
               </Button>
             </div>
           ) : null}
-          {m.url ? (
-            <a href={m.url} target="_blank" rel="noreferrer noopener" className="block truncate text-xs text-accent hover:underline">
-              {m.url}
-            </a>
-          ) : null}
+          <SourceLink url={m.url} materialId={m.id} className="-ml-2.5 text-xs" />
         </div>
       ) : null}
     </div>
