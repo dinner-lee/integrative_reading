@@ -29,7 +29,7 @@ type PNode = { id: string; kind: "phrase" | "predicate"; text: string; count: nu
 type PLink = { source: string; target: string; count: number; pmi: number; w: number; words: string[]; /** 딥러닝 방식: 뜻이 가까워서 이은 선 */ semantic?: boolean };
 type PhraseMap = { nodes: PNode[]; links: PLink[]; sentences: number; methodUsed?: string; /** 고른 방식을 못 써서 다른 방식으로 뽑았을 때의 한 줄 */ notice?: string | null; topics?: { id: number; name: string }[] };
 type BasketOpt = { key: string; label: string };
-type ViewPrefs = { ball: number; legendOpen: boolean; bridge: boolean; dots: boolean; via: Record<string, { t: string; w: number }[]> };
+type ViewPrefs = { dimension: 2 | 3; groups: number; colorBy: "topic" | "group"; ball: number; legendOpen: boolean; bridge: boolean; dots: boolean; via: Record<string, { t: string; w: number }[]> };
 type MiningSaved = { settings: { exclude: string[] } & Record<string, unknown> };
 
 // 색약도 구분되는 색(Okabe–Ito + Paul Tol). 낱말 순서대로 하나씩, 12개가 넘으면 처음부터 다시
@@ -39,6 +39,33 @@ const openSettings = () => window.dispatchEvent(new Event("analyze2:open-setting
 const SPHERE_COLORS = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#44AA99", "#DDCC77", "#AA4499", "#88CCEE", "#EE8866"];
 const clampBall = (v: number) => (Number.isFinite(v) ? Math.round(Math.max(50, Math.min(200, v))) : 100); // 구 크기 50~200%
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+/** 연결선 가중치와 모듈성을 기준으로 가장 좋은 두 묶음을 합쳐 원하는 개수까지 줄인다. */
+export function graphGroups(nodes: Node[], links: Link[], k: number): Map<string, number> {
+  if (!k || !nodes.length) return new Map();
+  const groups = nodes.map((n) => [n.id]);
+  const weights = new Map<string, number>();
+  const degree = new Map(nodes.map((n) => [n.id, 0]));
+  let total = 0;
+  for (const l of links) {
+    if (!degree.has(l.source) || !degree.has(l.target) || l.source === l.target) continue;
+    const w = Math.max(0, l.w); total += w;
+    degree.set(l.source, degree.get(l.source)! + w); degree.set(l.target, degree.get(l.target)! + w);
+    weights.set([l.source, l.target].sort().join("\0"), w);
+  }
+  while (groups.length > Math.min(k, nodes.length)) {
+    let best = -Infinity, ai = 0, bi = 1;
+    for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++) {
+      let edge = 0;
+      for (const a of groups[i]) for (const b of groups[j]) edge += weights.get([a, b].sort().join("\0")) ?? 0;
+      const di = groups[i].reduce((sum, id) => sum + degree.get(id)!, 0), dj = groups[j].reduce((sum, id) => sum + degree.get(id)!, 0);
+      const gain = total ? edge / total - di * dj / (2 * total * total) : 0;
+      if (gain > best) { best = gain; ai = i; bi = j; }
+    }
+    groups[ai].push(...groups[bi]); groups.splice(bi, 1);
+  }
+  return new Map(groups.flatMap((group, i) => group.map((id) => [id, i] as const)));
+}
 
 /**
  * 낱말마다 개성(0~1)·영향력(0~1, 가장 큰 낱말 = 1). 이 화면의 크기·진하기는 모두 여기서 나온다.
@@ -115,10 +142,10 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   // 「붙이기」(지도 창 안 칸) 일 때만 쓴다. 「떼기」(따로 떠 있는 창, 기본)일 때 고른 낱말 = 핀 안 켠 상세 창의 낱말
   const [trail, setTrail] = useState<string[]>([]);
   // 보기 설정(구 크기 %, 범례 펼침): 학생별로 이 브라우저에 기억
-  const viewKey = `wordmapView:${ctx.viewer.id}`;
+  const viewKey = `wordmapView:${ctx.viewer.id}:${ctx.groupId}`;
   // bridge = 숨긴 낱말을 거친 연결 보이기, dots = 이어 주는 선 대신 숨긴 낱말 자리에 작은 점, via = 숨길 때 기억해 둔 그 낱말의 이웃(선 굵은 순 4개)
   const [prefs, setPrefsState] = useState<ViewPrefs>(() => {
-    try { const v = JSON.parse((typeof window !== "undefined" && localStorage.getItem(viewKey)) || "{}") as Partial<ViewPrefs>; return { ball: clampBall(v.ball ?? 100), legendOpen: v.legendOpen === true, bridge: v.bridge !== false, dots: v.dots === true, via: v.via && typeof v.via === "object" ? v.via : {} }; } catch { return { ball: 100, legendOpen: false, bridge: true, dots: false, via: {} }; }
+    try { const v = JSON.parse((typeof window !== "undefined" && (localStorage.getItem(viewKey) ?? localStorage.getItem(`wordmapView:${ctx.viewer.id}`))) || "{}") as Partial<ViewPrefs>; return { dimension: v.dimension === 2 ? 2 : 3, groups: Number.isInteger(v.groups) && (v.groups === 0 || (v.groups! >= 2 && v.groups! <= 8)) ? v.groups! : 0, colorBy: v.colorBy === "topic" ? "topic" : "group", ball: clampBall(v.ball ?? 100), legendOpen: v.legendOpen === true, bridge: v.bridge !== false, dots: v.dots === true, via: v.via && typeof v.via === "object" ? v.via : {} }; } catch { return { dimension: 3, groups: 0, colorBy: "group", ball: 100, legendOpen: false, bridge: true, dots: false, via: {} }; }
   });
   const setPrefs = (next: Partial<ViewPrefs>) => setPrefsState((cur) => { const v = { ...cur, ...next, ball: clampBall(next.ball ?? cur.ball) }; try { localStorage.setItem(viewKey, JSON.stringify(v)); } catch {} return v; });
   const [ballText, setBallText] = useState<string | null>(null); // 숫자칸에 치는 중인 글자(Enter 로 적용)
@@ -189,6 +216,14 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
     }
     return { nodes, links };
   }, [baseGraph, hidden, prefs.bridge, prefs.dots, prefs.via]);
+  const groupedGraph = useMemo(() => {
+    if (!graph || !prefs.groups) return graph;
+    const groups = graphGroups(graph.nodes.filter((n) => !n.ghost), graph.links.filter((l) => !l.faint), prefs.groups);
+    return { ...graph, nodes: graph.nodes.map((n) => {
+      const group = groups.get(n.id);
+      return group === undefined ? n : { ...n, group, color: topics.length && prefs.colorBy === "topic" ? n.color : TOPIC_COLORS[group % TOPIC_COLORS.length] };
+    }) };
+  }, [graph, prefs.groups, prefs.colorBy, topics.length]);
   const hasBridge = !!graph?.links.some((l) => l.dotted);
   const byId = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials]);
   const hide = (id: string, text: string) => {
@@ -309,6 +344,9 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
           ) : null}
           {/* 구 크기: 모든 구를 같은 배율로(상대 크기는 그대로). 확대·축소(+/−)와 별개 */}
           <div data-testid="wordmap-ball" className="absolute bottom-3 right-16 z-10 flex max-w-[calc(100%-5rem)] flex-wrap items-center gap-1.5 rounded-full bg-[#292933]/90 px-3 py-1 text-[11.5px] text-white" title="구 크기 ( [ 줄이기 · ] 키우기 )">
+            <label title="2D는 평면 이동, 3D는 회전해요. 4차원에 해당하는 데이터가 없어 제공하지 않아요." className="flex items-center gap-1">차원 2D<input type="range" min={2} max={3} step={1} value={prefs.dimension} onChange={(e) => setPrefs({ dimension: Number(e.target.value) as 2 | 3 })} aria-label="차원" className="w-12 cursor-pointer accent-[#D97757]" />3D</label>
+            <label title="연결된 낱말을 묶어요. 끄기 또는 2~8개" className="flex items-center gap-1">묶음 수 <input type="range" min={0} max={7} value={prefs.groups ? prefs.groups - 1 : 0} onChange={(e) => setPrefs({ groups: Number(e.target.value) ? Number(e.target.value) + 1 : 0 })} aria-label="묶음 수" aria-valuetext={prefs.groups ? `${prefs.groups}개` : "끄기"} className="w-16 cursor-pointer accent-[#D97757]" />{prefs.groups || "끄기"}</label>
+            {topics.length && prefs.groups ? <label title="구의 색이 나타내는 기준">색 기준 <select aria-label="색 기준" value={prefs.colorBy} onChange={(e) => setPrefs({ colorBy: e.target.value as "topic" | "group" })} className="cursor-pointer bg-[#292933]"><option value="topic">주제</option><option value="group">묶음</option></select></label> : null}
             <label className="flex items-center gap-1.5">
               구 크기
               <input type="range" min={50} max={200} step={10} value={prefs.ball} onChange={(e) => setPrefs({ ball: Number(e.target.value) })} aria-label="구 크기" className="w-20 cursor-pointer accent-[#D97757]" />
@@ -324,7 +362,8 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             <button type="button" disabled={prefs.ball === 100} onClick={() => setPrefs({ ball: 100 })} title="구 크기를 처음으로" className="cursor-pointer rounded-full px-1.5 py-0.5 hover:bg-[#454552] disabled:cursor-default disabled:opacity-40">100%</button>
           </div>
           <Graph
-            data={graph}
+            data={groupedGraph ?? graph}
+            dimension={prefs.dimension}
             label="낱말 지도"
             sphere
             ballScale={prefs.ball / 100}
@@ -370,7 +409,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
                 {question ? <span><span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#ffd166] align-middle" /> 내 질문에 있는 말</span> : null}
                 {hasBridge ? <span data-testid="wordmap-legend-bridge" title="숨긴 낱말에 함께 붙어 있던 낱말끼리 이은 선이에요"><span className="mr-1 inline-block w-5 border-t-2 border-dotted border-gray-400 align-middle" />가는 점 선 = 숨긴 낱말을 거친 연결</span> : null}
                 {hasSemantic ? <span data-testid="wordmap-legend-semantic" title="같은 문장에 같이 나오지 않아도 뜻이 가까운 말끼리 이은 선이에요"><span className="mr-1 inline-block w-5 border-t-2 border-dashed border-gray-300 align-middle" />점선 = 뜻이 가까운 말</span> : null}
-                {topics.length ? (
+                {topics.length && (!prefs.groups || prefs.colorBy === "topic") ? (
                   <span data-testid="wordmap-legend-topics" className="flex basis-full flex-wrap items-center gap-1">
                     <span className="text-gray-300">색 = 주제</span>
                     {topics.map((t, i) => (
