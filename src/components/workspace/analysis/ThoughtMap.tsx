@@ -71,7 +71,7 @@ function convexHull<T extends { x: number; y: number }>(points: T[]): T[] {
   return [...half(ps), ...half([...ps].reverse())];
 }
 
-export function Graph({ data, selected, select, label = "생각 지도", sphere, dimension = 3, onBackground, ballScale = 1, onContext, faded, picked, fitInset, pins, onPin, onReset, resetKey = 0 }: { /** 끌어 놓아 고정한 점(세계 좌표). 주면 놓은 자리에 고정되고(onPin, from = 끌기 전 자리), 안 주면 놓으면 다시 풀린다(생각 지도). loose = 그 자리에 두기만 하고 고정은 안 함(⌘Z 로 원래 자리에 돌려놓을 때) */ pins?: ReadonlyMap<string, { x: number; y: number; loose?: boolean }>; onPin?: (id: string, at: { x: number; y: number }, from: { x: number; y: number }) => void; /** 「⟲ 처음으로」 단추를 보이고 누르면 부른다. resetKey 가 바뀌면 처음 배치·확대·회전으로 다시 그린다 */ onReset?: () => void; resetKey?: number; /** 맞출 때 비워 둘 아래·오른쪽 화면 픽셀(지도 위에 떠 있는 설정 띠·확대 단추 자리) */ fitInset?: { bottom: number; right: number }; data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; dimension?: 2 | 3; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number; /** 구를 오른쪽 마우스로 누르거나(터치: 길게) 했을 때 */ onContext?: (node: Node, x: number, y: number) => void; /** 흐리게 둘 점(낱말 지도: 고른 주제가 아닌 낱말) */ faded?: Set<string>; /** 주황 고리로 표시할 점(낱말 지도 「문장 만들기」에서 고른 낱말) */ picked?: ReadonlySet<string> }) {
+export function Graph({ data, selected, select, label = "생각 지도", sphere, dimension = 3, onBackground, ballScale = 1, onContext, faded, picked, fitInset, pins, onPin, onReset, resetKey = 0 }: { /** 끌어 놓아 고정한 점(세계 좌표). 주면 놓은 자리에 고정되고(onPin, from = 끌기 전 자리), 안 주면 놓으면 다시 풀린다(생각 지도). loose = 그 자리에 두기만 하고 고정은 안 함(⌘Z 로 원래 자리에 돌려놓을 때) */ pins?: ReadonlyMap<string, { x: number; y: number; loose?: boolean }>; onPin?: (id: string, at: { x: number; y: number }, from: { x: number; y: number }) => void; /** 「⟲ 처음으로」 단추를 보이고 누르면 부른다. resetKey 가 바뀌면 처음 배치·확대·회전으로 다시 그린다 */ onReset?: () => void; resetKey?: number; /** 맞출 때 비워 둘 아래·오른쪽 화면 픽셀(지도 위에 떠 있는 설정 띠·확대 단추 자리) */ fitInset?: { bottom: number; right: number; top?: number }; data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; dimension?: 2 | 3; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number; /** 구를 오른쪽 마우스로 누르거나(터치: 길게) 했을 때 */ onContext?: (node: Node, x: number, y: number) => void; /** 흐리게 둘 점(낱말 지도: 고른 주제가 아닌 낱말) */ faded?: Set<string>; /** 주황 고리로 표시할 점(낱말 지도 「문장 만들기」에서 고른 낱말) */ picked?: ReadonlySet<string> }) {
   const dimensionRef = useRef(dimension);
   useEffect(() => { dimensionRef.current = dimension; }, [dimension]);
   const projection = useRef(dimension === 3 ? 1 : 0);
@@ -89,8 +89,12 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   const sizeRef = useRef({ width: 600, height: 440 });
   const insetRef = useRef(fitInset);
   const pinsRef = useRef(pins);
+  const ballRef = useRef(ballScale);
+  useEffect(() => { ballRef.current = ballScale; }, [ballScale]);
   const resetSeen = useRef(resetKey);
   useEffect(() => { insetRef.current = fitInset; }, [fitInset]);
+  // 2D↔3D 를 바꾸면 원근이 달라져 화면 겹침이 바뀐다 → 살짝 다시 움직여 맞춘다
+  useEffect(() => { sim.current?.alpha(Math.max(sim.current.alpha(), 0.3)); }, [dimension]);
   // 고정이 바뀌면(놓기·고정 풀기·⌘Z) 지금 점들에 그대로 옮기고 살짝 다시 움직여 둘레가 맞춰지게 한다
   useEffect(() => {
     pinsRef.current = pins;
@@ -141,14 +145,42 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     }
     const links: SimLink[] = data.links.filter((l) => byId.has(l.source) && byId.has(l.target)).map((l) => ({ source: l.source, target: l.target }));
     model.current = { points, byId, opacity: new Map(points.map((p) => [p.id, 1])), links: data.links.map(() => 1), label: new Map() };
-    // 묶음이 있으면(낱말 지도 묶기) 묶음마다 둘레의 제자리(원 위에 고르게)로 당기고, 다른 묶음끼리 잇는 선은 약하게 → 같은 묶음 낱말이 한곳에 모인다
-    const groupIds = [...new Set(points.flatMap((p) => (p.group === undefined ? [] : [p.group])))].sort((a, b) => a - b);
-    const anchorR = groupIds.length > 1 ? (sphere ? 150 : 110) * Math.sqrt(points.length) : 0;
-    const anchor = (p: Point, axis: "x" | "y") => { const g = p.group === undefined ? -1 : groupIds.indexOf(p.group); if (g < 0 || !anchorR) return 0; const a = (2 * Math.PI * g) / groupIds.length - Math.PI / 2; return anchorR * (axis === "x" ? Math.cos(a) : Math.sin(a)); };
+    // 묶음이 있으면(낱말 지도 묶기) 묶음마다 제자리로 당기고, 다른 묶음끼리 잇는 선은 약하게 → 같은 묶음 낱말이 한곳에 모인다.
+    // 제자리: 가장 큰 묶음은 가운데, 나머지는 그 둘레 원 위에. 원 반지름 = 큰 묶음 반지름 + 둘레 묶음 중 가장 큰 반지름(묶음 반지름 ≈ 낱말 간격 × √낱말 수) — 큰 묶음이 다른 묶음을 감싸지 않게
+    const groupSize = new Map<number, number>();
+    for (const p of points) if (p.group !== undefined) groupSize.set(p.group, (groupSize.get(p.group) ?? 0) + 1);
+    const groupIds = [...groupSize.keys()].sort((a, b) => groupSize.get(b)! - groupSize.get(a)! || a - b); // 큰 묶음부터
+    const unit = sphere ? 240 : 120, radOf = (g: number) => unit * Math.sqrt(groupSize.get(g) ?? 1);
+    const ring = groupIds.slice(1);
+    const anchorR = groupIds.length > 1 ? Math.max(1.15 * (radOf(groupIds[0]) + Math.max(...ring.map(radOf))), (1.2 * ring.reduce((sum, g) => sum + 2 * radOf(g), 0)) / (2 * Math.PI)) : 0;
+    // ringK: 자리 잡은 뒤 묶음끼리 영역이 겹치면 둘레 원을 35%씩 넓힌다(아래 tick, 최대 4배)
+    let ringK = 1;
+    const anchor = (p: Point, axis: "x" | "y") => { const g = p.group === undefined ? -1 : ring.indexOf(p.group); if (g < 0 || !anchorR) return 0; const a = (2 * Math.PI * g) / ring.length - Math.PI / 2; return anchorR * ringK * (axis === "x" ? Math.cos(a) : Math.sin(a)); };
     // d3 는 선을 준비할 때 이름을 점으로 바꿔 넘긴다(그래서 idOf)
     const linkStrength = (l: SimLink) => { const idOf = (x: unknown) => (typeof x === "string" ? x : (x as Point).id); const a = byId.get(idOf(l.source)), b = byId.get(idOf(l.target)); const base = 1 / Math.max(1, Math.min(degrees.get(idOf(l.source))?.size ?? 1, degrees.get(idOf(l.target))?.size ?? 1)); return a?.group !== undefined && b?.group !== undefined && a.group !== b.group ? base * 0.15 : base; };
+    // 묶음 당김은 큰 묶음일수록 약하게(묶음 크기 4개 기준 0.3, 20개면 약 0.13) → 큰 묶음이 한 점에 짓눌려 구가 겹치지 않게 넓게 퍼진다
+    const pull = (p: Point) => (anchorR && p.group !== undefined ? clamp(0.3 / Math.sqrt((groupSize.get(p.group) ?? 1) / 4), 0.05, 0.3) : 0.1);
+    // 겹침 막기: 큰 구일수록 넓게(반지름 30px 구 = 150), 세게(강도 1) 여러 번(3회)
+    const collideR = (p: Point) => (sphere ? 150 * Math.max(1, (p.r ?? 30) / 30) : 80);
     const regroup = !!previous && points.some((p) => previous.get(p.id)?.group !== p.group);
-    const simulation = forceSimulation<Point>(points).force("x", forceX<Point>((p) => anchor(p, "x")).strength(anchorR ? 0.3 : 0.1)).force("y", forceY<Point>((p) => anchor(p, "y")).strength(anchorR ? 0.3 : 0.1)).force("link", forceLink<Point, SimLink>(links).id((p) => p.id).distance(sphere ? 420 : 340).strength(linkStrength)).force("charge", forceManyBody<Point>().strength(sphere ? -3200 : -1800).distanceMin(30)).force("collide", forceCollide<Point>(sphere ? 150 : 80).strength(sphere ? 0.9 : 0.5)).alpha(regroup ? 0.9 : previous ? 0.3 : 1).alphaMin(0.001).alphaDecay(1 - Math.pow(0.001, 1 / 300)).alphaTarget(0).velocityDecay(0.4).stop();
+    const simulation = forceSimulation<Point>(points).force("x", forceX<Point>((p) => anchor(p, "x")).strength(pull)).force("y", forceY<Point>((p) => anchor(p, "y")).strength(pull)).force("link", forceLink<Point, SimLink>(links).id((p) => p.id).distance(sphere ? 420 : 340).strength(linkStrength)).force("charge", forceManyBody<Point>().strength(sphere ? -3200 : -1800).distanceMin(30)).force("collide", forceCollide<Point>(collideR).strength(sphere ? 1 : 0.5).iterations(sphere ? 3 : 1)).alpha(regroup ? 0.9 : previous ? 0.3 : 1).alphaMin(0.001).alphaDecay(1 - Math.pow(0.001, 1 / 300)).alphaTarget(0).velocityDecay(0.4).stop();
+    // 화면 기준 겹침 막기(낱말 지도): 구 크기는 화면 픽셀로 고정이라 세계 좌표 충돌만으로는 확대 배율·3D 원근에 따라 겹친다.
+    // 지금 맞춤 배율로 화면에서 두 구가 반지름 합 + 4px 보다 가까우면 세계 좌표에서 밀어낸다(3D 는 처음 보는 방향의 원근 f 까지 넣어서)
+    if (sphere) simulation.force("screen", (alpha: number) => {
+      const s = view.current.target, m = model.current;
+      if (!s || !m || !autoFit.current) return;
+      const proj = projection.current, ext = view.current.ext || 1, cam = ext * CAMERA;
+      const pk = clamp(Math.min(sizeRef.current.width, sizeRef.current.height) / 420, 0.5, 1) * ballRef.current * zoomBoost(s);
+      const list = points.filter((p) => !p.ghost).map((p) => { const f = cam / (cam - zOf(p) * ext * DEPTH * proj); return { p, f, r: radiusPx(p) * clamp(f, 0.7, 1.4) * pk }; });
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j];
+        const dx = (b.p.x * b.f - a.p.x * a.f) * s, dy = (b.p.y * b.f - a.p.y * a.f) * s, d = Math.hypot(dx, dy) || 0.01, need = a.r + b.r + 4;
+        if (d >= need) continue;
+        const push = ((need - d) / 2 / s) * (alpha > 0.2 ? 0 : 0.4), ux = dx / d, uy = dy / d;
+        if (a.p.fx == null) { a.p.x -= (ux * push) / a.f; a.p.y -= (uy * push) / a.f; }
+        if (b.p.fx == null) { b.p.x += (ux * push) / b.f; b.p.y += (uy * push) / b.f; }
+      }
+    });
     sim.current = simulation;
     if (reduced.current) simulation.tick(300);
     let raf = 0;
@@ -180,9 +212,16 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
         for (const p of turned) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
         const { width, height } = sizeRef.current;
         const inset = insetRef.current ?? { bottom: 0, right: 0 };
-        const padX = LABEL_W + 40 + inset.right, padTop = 50, padBottom = Math.max(40 + LABEL_PX * 1.2 * 2, inset.bottom + 64); // 64 = 큰 구 반지름 몫(점 중심만 재므로)
+        const padX = LABEL_W + 40 + inset.right, padTop = 50 + (inset.top ?? 0), padBottom = Math.max(40 + LABEL_PX * 1.2 * 2, inset.bottom + 64); // 64 = 큰 구 반지름 몫(점 중심만 재므로)
         const fit = clamp(Math.min(Math.max(width - padX, width * 0.35) / Math.max(x1 - x0, 1), Math.max(height - padTop - padBottom, height * 0.35) / Math.max(y1 - y0, 1)), 1 / 128, 2);
         v.scale = v.target = fit; v.x = -((x0 + x1) / 2) * fit - inset.right / 2; v.y = -((y0 + y1) / 2) * fit - (padBottom - padTop) / 2;
+      }
+      // 묶음 영역끼리 겹치면(중심 거리 < 두 묶음 반지름 합) 둘레 원을 넓혀 다시 민다 — 큰 묶음이 작은 묶음을 감싸지 않게
+      if (anchorR && autoFit.current && simulation.alpha() < 0.08 && ringK < 4) {
+        const geo = groupIds.map((g) => { const ms = m.points.filter((p) => p.group === g && !p.ghost && !(p.fx != null)); const cx = ms.reduce((t, p) => t + p.x, 0) / (ms.length || 1), cy = ms.reduce((t, p) => t + p.y, 0) / (ms.length || 1); return { cx, cy, r: Math.max(0, ...ms.map((p) => Math.hypot(p.x - cx, p.y - cy))) + 150 }; });
+        let clash = false;
+        for (let i = 0; i < geo.length && !clash; i++) for (let j = i + 1; j < geo.length; j++) if (Math.hypot(geo[i].cx - geo[j].cx, geo[i].cy - geo[j].cy) < geo[i].r + geo[j].r) { clash = true; break; }
+        if (clash) { ringK *= 1.35; simulation.force("x", forceX<Point>((p) => anchor(p, "x")).strength(pull)).force("y", forceY<Point>((p) => anchor(p, "y")).strength(pull)); simulation.alpha(0.3); }
       }
       const next = reduced.current ? v.target : v.scale * 0.85 + v.target * 0.15;
       const ratio = next / v.scale;

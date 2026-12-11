@@ -134,7 +134,9 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const [undoTerm, setUndoTerm] = useState<string | null>(null); // 숨긴 직후 3초 「숨기기 취소」
   const [menu, setMenu] = useState<{ id: string; text: string; x: number; y: number; ghost?: boolean } | null>(null);
   const [hiddenOpen, setHiddenOpen] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false); // ? 단추: 조작 안내 상자
+  // ? 단추: 조작 안내 상자. 처음엔 닫힘, 열고 닫은 상태는 이 브라우저에 기억(한 번 닫으면 다시 안 뜬다)
+  const [helpOpen, setHelpOpenState] = useState(() => { try { return typeof window !== "undefined" && localStorage.getItem("wordmapHelp") === "1"; } catch { return false; } });
+  const setHelpOpen = (f: boolean | ((v: boolean) => boolean)) => setHelpOpenState((cur) => { const next = typeof f === "function" ? f(cur) : f; try { localStorage.setItem("wordmapHelp", next ? "1" : "0"); } catch {} return next; });
   // 맞춤: 아래 「보기 설정」 띠(실제 높이를 잰다)와 오른쪽 +/− 단추 줄(폭 52px)에 구가 깔리지 않게 그 자리를 비우고 맞춘다
   const [fitInset, setFitInset] = useState({ bottom: 44, right: 52 });
   const barObserver = useRef<ResizeObserver | null>(null);
@@ -378,12 +380,12 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
           </div>
           <AnimatePresence>
             {helpOpen ? (
-              <motion.div data-testid="wordmap-help" data-wordmap-help role="dialog" aria-label="낱말 지도 조작 안내" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2 }} className="absolute left-2 top-11 z-20 max-h-[calc(100%-3.5rem)] w-[min(320px,calc(100%-1rem))] overflow-auto rounded-[14px] bg-[#292933]/95 p-3.5 pr-9 text-[12px] leading-relaxed text-white shadow-2xl">
+              <motion.div data-testid="wordmap-help" data-wordmap-help role="dialog" aria-label="낱말 지도 조작 안내" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2 }} className="absolute right-2 top-11 z-20 max-h-[min(60%,22rem)] w-[min(250px,calc(100%-1rem))] overflow-auto rounded-[12px] bg-[#292933]/90 p-2.5 pr-8 text-[11px] leading-snug text-white shadow-xl">
                 <button type="button" onClick={() => setHelpOpen(false)} aria-label="조작 안내 닫기" title="닫기 (Esc)" className="absolute right-2 top-2 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-gray-300 hover:bg-[#454552] hover:text-white"><X size={13} /></button>
-                <p className="mb-1.5 text-[13px] font-semibold">⌨ 조작 안내</p>
-                <ul className="space-y-1">
+                <p className="mb-1 text-[12px] font-semibold">⌨ 조작 안내</p>
+                <ul className="space-y-0.5">
                   {HELP.filter(([, , only]) => !only || only === `${prefs.dimension}d` || (only === "edit" && canHide)).map(([keys, what]) => (
-                    <li key={keys} className="flex gap-2"><span className="w-[7.5rem] shrink-0 font-semibold text-[#ffd6c7]">{keys}</span><span className="text-gray-200">{what}</span></li>
+                    <li key={keys} className="flex gap-2"><span className="w-[6rem] shrink-0 font-semibold text-[#ffd6c7]">{keys}</span><span className="text-gray-200">{what}</span></li>
                   ))}
                 </ul>
                 <p className="mt-2 text-[11px] text-gray-400">키보드는 지도를 한 번 누른 뒤에 먹어요.</p>
@@ -486,7 +488,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             onPin={(id, at, from) => { const was = pins.get(id); pin(id, at, was && !was.loose ? was : { ...from, loose: true }); track("analyze2.wordmap_pin", { term: id }, { stage: "analyze" }); }}
             onReset={resetLayout}
             resetKey={resetKey}
-            fitInset={fitInset}
+            fitInset={compose ? { ...fitInset, top: 56 } : fitInset} // 「문장 만들기」 고른 낱말 줄 밑에도 구가 깔리지 않게
             faded={faded}
             picked={compose ? pickedSet : undefined}
             onContext={canHide ? (n, x, y) => setMenu({ id: n.id, text: n.text, x, y, ghost: n.ghost }) : undefined}
