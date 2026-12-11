@@ -1,8 +1,9 @@
 "use client";
 
-import { Ban, ChevronDown, ChevronRight, CircleHelp, Maximize2, Minimize2, Network, RotateCcw, Table2, X } from "lucide-react";
+import { Ban, Brain, ChevronDown, ChevronRight, CircleHelp, Layers, Maximize2, Minimize2, Network, RotateCcw, Sigma, Table2, X } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { useToast } from "../../toast";
@@ -126,6 +127,62 @@ function MiniMap({ rows, focus, onPick, topics }: { rows: Row[]; focus: string |
     </div>
   );
 }
+
+/**
+ * 마우스를 올리거나(초점을 두면) 그 위쪽에 뜨는 설명 말풍선. 위에 자리가 모자라면 아래.
+ * 작업대가 overflow-hidden·스크롤 창 안이라 잘리지 않게 body 로 띄운다(position: fixed).
+ * wrap: 안에 단추가 있으면 그 단추가 초점을 받으므로 따로 초점·밑줄을 두지 않는다.
+ */
+function Hint({ tip, children, className, wrap }: { tip: ReactNode | (() => ReactNode); children: ReactNode; className?: string; wrap?: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<DOMRect | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!at || !box.current) return;
+    const { offsetWidth: w, offsetHeight: h } = box.current;
+    setPos({ left: Math.min(window.innerWidth - w - 8, Math.max(8, at.left + at.width / 2 - w / 2)), top: at.top - h - 8 >= 8 ? at.top - h - 8 : at.bottom + 8 });
+  }, [at]);
+  const show = () => { if (ref.current) setAt(ref.current.getBoundingClientRect()); };
+  const hide = () => { setAt(null); setPos(null); };
+  return (
+    <span ref={ref} tabIndex={wrap ? undefined : 0} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}
+      className={clsx(!wrap && "cursor-help underline decoration-ink-3/60 decoration-dotted underline-offset-[3px]", className)}>
+      {children}
+      {at ? createPortal(
+        <div ref={box} role="tooltip" data-testid="ms-hint" style={{ position: "fixed", left: pos?.left ?? 0, top: pos?.top ?? 0, visibility: pos ? "visible" : "hidden", animation: "enter-fade 0.18s ease-out" }}
+          className="pointer-events-none z-[1000] w-[min(340px,calc(100vw-1rem))] whitespace-normal rounded-xl border border-[#D97757]/45 bg-surface px-3.5 py-3 text-left text-[12.5px] font-normal leading-relaxed text-ink shadow-xl">
+          {typeof tip === "function" ? tip() : tip}
+        </div>,
+        document.body,
+      ) : null}
+    </span>
+  );
+}
+/** 말풍선 글: 굵은 제목 · 쉬운 설명 줄들 · 예시 한 칸 */
+function TipBody({ title, lines, ex }: { title: ReactNode; lines: ReactNode[]; ex?: ReactNode }) {
+  return (
+    <>
+      <b className="block text-[13.5px] text-[#C8643F]">{title}</b>
+      {lines.map((l, i) => <span key={i} className="mt-1 block">{l}</span>)}
+      {ex ? <span className="mt-2 block rounded-lg bg-[#D97757]/10 px-2.5 py-1.5 text-ink-2"><b className="text-[#C8643F]">예)</b> {ex}</span> : null}
+    </>
+  );
+}
+/** 공식 한 줄(고정폭 느낌으로 눈에 띄게) */
+const F = ({ children }: { children: ReactNode }) => <span className="mt-1 block rounded-md bg-paper-2 px-2 py-1 font-semibold tabular-nums text-ink">{children}</span>;
+const f2 = (v: number) => v.toFixed(2);
+const lg = (v: number) => Math.log1p(v);
+
+/** 낱말 뽑는 방식 3가지(카드로 크게). 말풍선 = 원리 + 예시 */
+const METHODS = [
+  { key: "tfidf", name: "TF-IDF", line: "자주 나오고, 다른 글엔 드문 말", icon: Sigma,
+    tip: <TipBody title="TF-IDF — 많이 + 이 자료에만" lines={["TF = 이 자료에 얼마나 자주 나오나, IDF = 다른 글에는 얼마나 드무나.", "둘을 섞어 「이 주제를 대표하는 말」을 위로 올려요. 이 화면에선 횟수와 낱말 개성을 a·b 비율로 섞은 값이 영향력이에요."]} ex="「AI」는 많이 나오지만 다른 기사에도 흔해요 → 횟수 점수는 높고 개성은 낮아요. 「후보 물질」은 몇 번 안 나와도 이 주제에만 나와 개성이 높아요." /> },
+  { key: "lda", name: "LDA", line: "숨은 주제별로 고루 (시험판)", icon: Layers,
+    tip: <TipBody title="LDA — 숨은 주제 찾기" lines={["문장 3개씩을 한 묶음 글로 보고, 같은 묶음에 자주 함께 나오는 낱말끼리 「주제」로 나눠요.", "주제마다 대표 낱말을 돌아가며 뽑아서 한쪽 이야기만 지도에 몰리지 않아요.", "시험판: 돌릴 때마다 주제가 조금 달라질 수 있고, 문장이 90개는 넘어야 골라져요."]} ex="「건축사 · 서명 · 책임」이 한 주제, 「학습 · 지진 · 지반」이 다른 주제로 묶여 지도에 색이 갈려요." /> },
+  { key: "deep", name: "딥러닝", line: "뜻이 가까운 말", icon: Brain,
+    tip: <TipBody title="딥러닝 — 뜻으로 고르기" lines={["한국어 문장 모델(KR-SBERT)이 낱말과 자료 전체(또는 내 질문)를 숫자 벡터로 바꿔, 뜻이 가까운 말일수록 점수를 높게 줘요(KeyBERT 방식).", "비슷한 말이 줄줄이 오르지 않게 이미 고른 말과 닮은 말은 덜어 내요(MMR).", "같은 문장에 안 나와도 뜻이 가까운 말끼리 지도에서 선으로 이어져요."]} ex="질문이 「책임은 누가 지나?」면 「법적 책임」 「서명한 건축사」처럼 뜻이 가까운 말이 위로 올라와요." /> },
+] as const;
 
 /** 설정을 불러온 뒤에 작업대를 그린다(작업대는 처음 그려질 때 작업 공간 크기를 재야 해서). */
 export function MiningSettings(props: { onClose: () => void; onSaved?: () => void }) {
@@ -294,12 +351,88 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
     return () => { window.removeEventListener("keydown", onKey, true); document.removeEventListener("click", onClick, true); window.removeEventListener("beforeunload", onUnload); };
   }, []);
   const focus = hover ?? picked;
+  // ── 낱말 개성·영향력이 어떻게 나왔나(말풍선). 공식은 분석 서버 analysis/phrases.py 그대로 옮겨 적었다 ──
+  const used = preview?.after.methodUsed ?? "tfidf";
+  const raw = preview?.after.table ?? [];
+  // 가장 많은 횟수: 서버의 most(= 기준·잡음을 통과한 후보 가운데 가장 큰 횟수)는 표에 따로 안 오므로 지도·순위 밖·접힌 말 줄에서 찾는다
+  const mostRow = raw.filter((r) => r.status === "map" || r.status === "rank" || r.status === "folded").reduce<Row | null>((m, r) => (!m || r.count > m.count ? r : m), null);
+  const most = Math.max(1, mostRow?.count ?? 1);
+  const nWords = (r: Row) => (r.kind !== "predicate" && r.text.includes(" ") ? r.words ?? 2 : 1);
+  const boostOf = (r: Row) => { const n = nWords(r); return n < 2 ? 1 : n === 2 ? draft.phraseBoost : 1 + ((draft.phraseBoost - 1) * 5) / 3 + draft.longPhrase * 0.5 * (n - 2); };
+  const bgDocs = preview?.after.backgroundDocs ?? 0;
+  const basis = <span className="mt-2 block text-[11.5px] text-ink-3">바탕: 지금 자료 {ids.length}개 · 문장 {preview?.after.sentences ?? 0}개{used !== "lda" ? ` · 주제가 다른 배경 글 ${bgDocs}편` : ""} (분석 서버 analysis/phrases.py 계산 그대로)</span>;
+  const distinctTip = (r?: Row) => {
+    const k = preview?.after.topics?.length ?? 0;
+    if (used === "lda" && (!r || typeof r.topic === "number")) {
+      const p = r ? r.distinctiveness * (1 - 1 / Math.max(k, 2)) + 1 / Math.max(k, 2) : 0;
+      return <TipBody title={`낱말 개성 (LDA)${r ? ` · ${r.text}` : ""}`} lines={["= 이 낱말이 한 주제에 얼마나 쏠렸나", <F key="f">(가장 큰 주제 몫 − 1/k) ÷ (1 − 1/k), k = 주제 수 {k}</F>, "1이면 한 주제에만, 0이면 모든 주제에 고루 나와요.", ...(r ? [<span key="v">이 낱말 <b>{f2(r.distinctiveness)}</b> → 주제 {(r.topic ?? 0) + 1}에 약 <b>{Math.round(p * 100)}%</b> 쏠려 있어요.</span>, basis] : [basis])]} />;
+    }
+    return (
+      <TipBody title={`낱말 개성${used === "lda" ? " (TF-IDF 계열 — 흔한 말이라 주제 모형에서 뺌)" : ""}${r ? ` · ${r.text}` : ""}`} lines={[
+        "= 이 자료에만 유난히 많이 나오는 정도(0~1). 지금 자료와 주제가 다른 배경 글을 견줘서 구해요.",
+        <F key="f">1 − (배경 글에서 나온 비율 ÷ 지금 자료에서 나온 비율)</F>,
+        <span key="b">· 배경 글 = 주제가 다른 글 {bgDocs}편 + 흔한 뉴스 말 목록(공식·사업·발표…). 지금 자료 = {ids.length}개.<br />· 지금 자료에서 드문 말(10편 중 3편 아래)은 30%와 견줘요. 0보다 작으면 0.<br />· 구(여러 낱말)는 그 안에서 개성이 가장 큰 낱말을 따라요.</span>,
+        ...(r ? [<span key="v">이 낱말 <b>{f2(r.distinctiveness)}</b> → {r.distinctiveness <= 0 ? "배경 글에도 지금 자료만큼(또는 더) 흔하게 나와요." : <>배경 글에서 나오는 비율이 지금 자료의 약 <b>{Math.round((1 - r.distinctiveness) * 100)}%</b>뿐이라는 뜻이에요.</>}<br /><span className="text-ink-3">(낱말마다 배경 글 몇 편에 나왔는지는 서버만 알아서 여기엔 결과만 보여요.)</span></span>] : []),
+        basis,
+      ]} />
+    );
+  };
+  const influenceTip = (r?: Row) => {
+    if (used === "lda" && (!r || typeof r.topic === "number")) {
+      return <TipBody title={`영향력 (LDA)${r ? ` · ${r.text}` : ""}`} lines={["= 주제 안에서 이 낱말이 차지하는 힘", <F key="f">√( 이 낱말의 (주제 안 비중 × 주제 크기) ÷ 그 값이 가장 큰 낱말의 값 )</F>, ...(r ? [<span key="v">이 낱말 <b>{f2(r.influence)}</b> → 가장 센 낱말의 약 <b>{Math.round(r.influence ** 2 * 100)}%</b> 세기예요({f2(r.influence)}² = {f2(r.influence ** 2)}).</span>] : []), basis]} />;
+    }
+    if (used === "deep") {
+      const norm = r ? lg(r.count) / lg(most) : 0;
+      return <TipBody title={`영향력 (딥러닝)${r ? ` · ${r.text}` : ""}`} lines={[
+        <F key="f">뜻 가까움 × (0.5 + 0.5 × 횟수 점수)</F>,
+        <span key="b">· 뜻 가까움 = 이 말과 {draft.byQuestion && questions.length ? "내 질문" : "자료 전체"}의 뜻 벡터가 닮은 정도를 0~1로 맞춘 값<br />· 횟수 점수 = log(1+횟수) ÷ log(1+가장 많은 횟수)</span>,
+        ...(r ? [<span key="v">이 낱말: 횟수 {r.count}, 가장 많은 횟수 {most}{mostRow ? `(「${mostRow.text}」)` : ""} → 횟수 점수 {f2(norm)}<br />영향력 <b>{f2(r.influence)}</b> ÷ (0.5 + 0.5 × {f2(norm)}) → 뜻 가까움 약 <b>{f2(r.influence / (0.5 + 0.5 * norm))}</b>(거꾸로 푼 값)</span>] : []),
+        basis,
+      ]} />;
+    }
+    const { a, b } = draft;
+    const calc = (x: Row) => { const c = Math.min(x.count * boostOf(x), most); const n = lg(c) / lg(most); return { c, n, v: Math.round(((a * n + b * x.distinctiveness) / (a + b || 1)) * 1000) / 1000 }; };
+    const k = r ? calc(r) : null;
+    const ok = !!(r && k && Math.abs(k.v - r.influence) <= 0.002); // 지금 화면 값(a·b·구 가산)과 서버 계산이 맞을 때만 숫자를 넣어 보인다
+    return <TipBody title={`영향력${used === "lda" ? " (TF-IDF 계열)" : ""}${r ? ` · ${r.text}` : ""}`} lines={[
+      "= 많이 나오고(횟수) 이 자료에만 유난한(낱말 개성) 말일수록 커요. 지도에서 점 크기.",
+      <F key="f">(a × 횟수 점수 + b × 낱말 개성) ÷ (a + b)</F>,
+      <span key="b">· 횟수 점수 = log(1 + 횟수 × 구 가산) ÷ log(1 + 가장 많은 횟수) — 많이 나올수록 크지만 log 로 눌러 천천히 커져요.<br />· 구 가산: 한 낱말 ×1, 2낱말 ×{draft.phraseBoost.toFixed(1)}, 3낱말 ×{(1 + ((draft.phraseBoost - 1) * 5) / 3 + draft.longPhrase * 0.5).toFixed(2)}</span>,
+      ...(r && k && ok ? [<span key="v">이 낱말: 횟수 {r.count}{boostOf(r) !== 1 ? ` × 구 가산 ${boostOf(r).toFixed(2)} = ${f2(k.c)}` : ""}, 가장 많은 횟수 {most}{mostRow ? `(「${mostRow.text}」)` : ""}<br />횟수 점수 = log(1+{f2(k.c)}) ÷ log(1+{most}) = <b>{f2(k.n)}</b><F>({f2(a)} × {f2(k.n)} + {f2(b)} × {f2(r.distinctiveness)}) ÷ {f2(a + b)} = {r.influence.toFixed(3)}</F></span>]
+        : r ? [<span key="v" className="text-ink-3">바꾼 값으로 다시 세는 중이라 숫자 대입은 잠시 뒤에 보여요.</span>] : []),
+      basis,
+    ]} />;
+  };
+  // 설정 이름표 말풍선(학생 눈높이 + 예시 하나). 지금 값으로 예시 숫자를 채운다.
+  const slots = Math.round(draft.top * draft.phraseShare);
+  const T = {
+    topics: <TipBody title="주제 수" lines={["LDA가 자료를 몇 개의 주제로 나눌지 정해요.", "「자동」이면 자료 양에 맞춰 3~6개."]} ex="3개 → 「책임」 「안전 검증」 「설계 효율」처럼 세 묶음으로 나뉘어 지도 색이 셋이 돼요." />,
+    byQuestion: <TipBody title="내 질문과 가까운 말 우선" lines={["켜면 내가 고른 질문과 뜻이 가까운 말을 앞세워요.", "끄면 자료 전체와 뜻이 가까운 말을 앞세워요.", ...(questions.length ? [] : ["(아직 고른 질문이 없어 자료 전체 기준이에요.)"])]} ex="질문이 「책임은 누가 지나?」면 「책임」 「건축사」가 위로 올라와요." />,
+    merge: <TipBody title="겹치는 말 접기" lines={["뜻이 같은 말은 하나로 합치고, 같은 낱말을 품은 구는 2개까지만 지도에 올려요.", "나머지는 표에서 그 줄 아래 「접힌 말」로 들어가요(▸ 눌러 펼치기)."]} ex="「인공지능 AI」 → 「AI」 하나로. 「후보 물질」 「새 후보 물질」 「후보 물질 발굴」 → 2개만 지도에." />,
+    noise: <TipBody title="잡음 빼기" lines={["기사 틀에서 늘 나오는 말과 뜻이 너무 넓은 서술어를 빼요.", "표에서 「잡음」 상태로 보여요."]} ex="「본문」 「기자」 「제공」, 「맞다」 「지나다」 같은 말이 지도에서 빠져요." />,
+    top: <TipBody title="지도에 올릴 개수" lines={["영향력이 큰 말부터 이만큼만 낱말 지도에 점으로 올려요.", "많으면 자세하지만 복잡하고, 적으면 핵심만 보여요."]} ex={`지금 ${draft.top} → 영향력 1~${draft.top}위만 지도에. 나머지는 표에서 「${draft.top}위 밖」.`} />,
+    phraseShare: <TipBody title="구 우선" lines={["구 = 두 낱말 넘게 붙어 다니는 말(「생성 모델」 「후보 물질」).", "구는 한 낱말보다 덜 나와서 순위에서 밀리기 쉬워요. 지도 자리 가운데 이 비율만큼은 구가 먼저 차지해요.", "0%면 영향력 순서 그대로예요."]} ex={`지금 지도 ${draft.top}자리 × ${Math.round(draft.phraseShare * 100)}% = ${slots}자리는 구가 먼저. 남은 ${draft.top - slots}자리는 영향력 순.`} />,
+    longPhrase: <TipBody title="긴 구 보이기" lines={["세 낱말 넘는 긴 구(「AI 설계 책임」)를 얼마나 드러낼지 정해요. 올리면:", "· 4낱말짜리 구까지 세어요(0%면 3낱말까지).", "· 조사가 달라도 같은 구로 합쳐요(「생성 모델을 개선」 = 「생성 모델의 개선」).", "· 긴 구가 자주 나오면 짧은 구 대신 대표로 올리고, 영향력과 지도 자리 몫을 키워요."]} ex={`지금 ${Math.round(draft.longPhrase * 100)}% → 구 자리 ${slots}개 중 ${Math.round(slots * draft.longPhrase)}자리는 3낱말 넘는 구가 먼저.`} />,
+    need: <TipBody title="기준 횟수" lines={["한 낱말이 이 횟수(문장 수)보다 적게 나오면 지도에서 빠져요(표에선 「기준 미달」).", "기준 = 자료 수 ÷ 「글 몇 개당 1」(올림). 그래도 「최소」보다 작아지지는 않아요.", "구는 문장 2개 이상이면 돼요."]} ex={`자료 ${ids.length}개 ÷ ${per} = ${(ids.length / per).toFixed(1)} → 올림 ${Math.ceil(ids.length / per - 1e-9)}, 최소 ${draft.min} → 기준 ${need}회`} />,
+    per: <TipBody title="글 몇 개당 1회" lines={["자료가 많아질수록 기준 횟수도 함께 올라가게 하는 비율이에요."]} ex={`${per}이면 자료 ${per * 2}개일 때 기준 2회, ${per * 3}개일 때 3회.`} />,
+    min: <TipBody title="최소" lines={["자료가 적어도 기준 횟수가 이 값 아래로는 내려가지 않아요."]} ex={`최소 ${draft.min} → 자료가 몇 개든 ${draft.min}번은 나와야 지도에.`} />,
+    a: <TipBody title="횟수 계수 a" lines={["영향력에서 「많이 나온 정도(횟수 점수)」에 주는 무게예요."]} ex="a를 올리면 「AI」처럼 자주 나온 말이 위로 올라와요." />,
+    b: <TipBody title="개성 계수 b" lines={["영향력에서 「이 자료에만 유난한 정도(낱말 개성)」에 주는 무게예요."]} ex="b를 올리면 몇 번 안 나와도 이 주제에만 나오는 말이 위로 올라와요." />,
+    phraseBoost: <TipBody title="구 가산" lines={["구는 한 낱말보다 덜 나오게 마련이라 횟수에 곱해 줘요.", `2낱말 ×${draft.phraseBoost.toFixed(1)}, 3낱말은 더 크게(×${(1 + ((draft.phraseBoost - 1) * 5) / 3 + draft.longPhrase * 0.5).toFixed(2)}).`]} ex={`3번 나온 2낱말 구는 영향력을 셀 때 ${(3 * draft.phraseBoost).toFixed(1)}번처럼 쳐요.`} />,
+    filter: <TipBody title="보기" lines={["표에서 구만 골라 볼 수 있어요. 설정 값은 바뀌지 않아요."]} ex="「긴 구만」 → 「AI 설계 책임」처럼 3낱말 넘는 구만 표에 남아요." />,
+    rank: <TipBody title="순위" lines={["영향력이 큰 순서예요. 1위부터 「지도에 올릴 개수」까지가 지도에 올라요."]} ex="순위 3 = 영향력 세 번째." />,
+    text: <TipBody title="낱말" lines={["자료에서 뽑은 낱말·구·서술어예요. 「구2」 「구3」 = 몇 낱말짜리 구."]} ex="「후보 물질 구2」 = 두 낱말이 붙어 다니는 말." />,
+    status: <TipBody title="상태" lines={["지도에 보임 · 순위 밖(개수 넘침) · 기준 미달(횟수 모자람) · 접힌 말(다른 말 아래로) · 잡음 · 뺀 낱말"]} ex="「기준 미달」 = 기준 횟수보다 적게 나와 빠졌어요." />,
+    count: <TipBody title="횟수" lines={["이 말이 나온 문장 수예요(한 문장에 두 번 나와도 1).", "한 낱말은 더 긴 구 안에 든 자리는 빼고 세요."]} ex="「생성 모델」 속 「생성」은 「생성」의 횟수에 안 들어가요." />,
+  };
   const num = "h-6 w-9 rounded-md border border-line bg-surface px-1 text-right text-[12px] tabular-nums disabled:opacity-50";
-  const head = (col: Col, label: string, hint: string) => (
-    <button type="button" onClick={() => setSort((s) => ({ col, asc: s.col === col ? !s.asc : col === "text" || col === "rank" || col === "status" }))} title={`${hint} — 눌러서 정렬`} className={clsx("flex cursor-pointer items-center gap-0.5 whitespace-nowrap font-semibold hover:text-ink", sort.col === col ? "text-ink" : "text-ink-2")}>
-      {label}
-      <span className="text-[10px]" aria-hidden>{sort.col === col ? (sort.asc ? "▲" : "▼") : "↕"}</span>
-    </button>
+  const head = (col: Col, label: string, tip: ReactNode | (() => ReactNode)) => (
+    <Hint wrap tip={tip}>
+      <button type="button" onClick={() => setSort((s) => ({ col, asc: s.col === col ? !s.asc : col === "text" || col === "rank" || col === "status" }))} aria-label={`${label} — 눌러서 정렬`} className={clsx("flex cursor-pointer items-center gap-0.5 whitespace-nowrap font-semibold hover:text-ink", sort.col === col ? "text-ink" : "text-ink-2")}>
+        <span className="underline decoration-ink-3/60 decoration-dotted underline-offset-[3px]">{label}</span>
+        <span className="text-[10px]" aria-hidden>{sort.col === col ? (sort.asc ? "▲" : "▼") : "↕"}</span>
+      </button>
+    </Hint>
   );
   const line = (r: (typeof table.tops)[number], child = false) => {
     const kids = table.kids.get(r.text);
@@ -327,8 +460,8 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
         </td>
         <td className="whitespace-nowrap px-1 py-1.5"><span className={clsx("rounded-full px-1.5 py-0.5 text-[11.5px] font-semibold", STATUS[r.status].tone)}>{r.status === "rank" ? `${draft.top}위 밖` : STATUS[r.status].label}</span></td>
         <td className={clsx("relative px-2 py-1.5 text-right tabular-nums", dim && "opacity-45")} title={r.total !== r.count ? `긴 말에 든 자리를 빼기 전 ${r.total}회` : undefined}><Bar value={r.count / table.most} mark={need / table.most} /><span className="relative">{r.count}</span></td>
-        <td className={clsx("relative px-2 py-1.5 text-right tabular-nums", dim && "opacity-45")}><Bar value={r.distinctiveness} tone="bg-[#59a14f]/25" /><span className="relative">{r.distinctiveness.toFixed(2)}</span></td>
-        <td className={clsx("relative px-2 py-1.5 text-right tabular-nums", dim && "opacity-45")}><Bar value={r.influence} tone="bg-[#f59e0b]/25" /><span className="relative">{r.influence.toFixed(2)}</span></td>
+        <td className={clsx("relative px-2 py-1.5 text-right tabular-nums", dim && "opacity-45")}><Bar value={r.distinctiveness} tone="bg-[#59a14f]/25" /><Hint className="relative" tip={() => distinctTip(r)}>{r.distinctiveness.toFixed(2)}</Hint></td>
+        <td className={clsx("relative px-2 py-1.5 text-right tabular-nums", dim && "opacity-45")}><Bar value={r.influence} tone="bg-[#f59e0b]/25" /><Hint className="relative" tip={() => influenceTip(r)}>{r.influence.toFixed(2)}</Hint></td>
       </tr>
     );
   };
@@ -340,7 +473,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
     table: (
       <div className={clsx("transition-opacity duration-200", loading && "opacity-60")} data-testid="ms-table">
         <p className="border-b border-line bg-paper-2 px-3 py-1.5 text-[12px] text-ink-2"><b className="text-warn">기준 횟수</b> — 이보다 적게 나온 낱말은 지도에서 뺍니다. 열 머리를 누르면 정렬, 줄의 「빼기」로 낱말을 뺄 수 있어요.
-          <label className="ml-2 inline-flex cursor-pointer items-center gap-1 whitespace-nowrap font-semibold text-ink">보기
+          <label className="ml-2 inline-flex cursor-pointer items-center gap-1 whitespace-nowrap font-semibold text-ink"><Hint tip={T.filter}>보기</Hint>
             <select value={onlyPhrases} onChange={(e) => setOnlyPhrases(Number(e.target.value) as 0 | 2 | 3)} aria-label="묶음 수로 거르기" className="h-6 cursor-pointer rounded-md border border-line bg-surface px-1 text-[12px]">
               <option value={0}>전체</option><option value={2}>구만(2묶음 이상)</option><option value={3}>긴 구만(3묶음 이상)</option>
             </select>
@@ -349,30 +482,31 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
         <table className="w-full min-w-[756px] table-fixed border-separate border-spacing-0 text-[13px]">
           {/* 빼기·상태는 낱말 바로 옆(좁은 폭에서 가로로 밀지 않아도 뺄 수 있게), 숫자 열 3개는 같은 폭 */}
           <colgroup><col style={{ width: 40 }} /><col /><col style={{ width: 66 }} /><col style={{ width: 88 }} /><col style={{ width: 150 }} /><col style={{ width: 150 }} /><col style={{ width: 150 }} /></colgroup>
-          <thead className="sticky top-0 z-10 bg-surface-2 text-left align-top text-[12px] text-ink-3">
+          <thead className="sticky top-0 z-10 bg-surface-2 text-left align-bottom text-[12px] text-ink-3">
             <tr>
-              <th className="w-10 px-2 py-2 text-right">{head("rank", "순위", "영향력 순위")}</th>
-              <th className="px-2 py-2">{head("text", "낱말", "낱말·묶음")}</th>
+              <th className="w-10 px-2 py-2 text-right">{head("rank", "순위", T.rank)}</th>
+              <th className="px-2 py-2">{head("text", "낱말", T.text)}</th>
               <th className="px-1 py-2" />
-              <th className="px-1 py-2">{head("status", "상태", "지도에 보이는지와 그 이유")}</th>
+              <th className="px-1 py-2">{head("status", "상태", T.status)}</th>
               <th className="px-2 py-2">
-                <span className="flex justify-end">{head("count", "횟수", "이 말이 나온 문장 수")}</span>
-                <span className="mt-1 flex items-center gap-1.5 text-[11px] font-normal" title="기준 횟수 — 이보다 적게 나온 낱말은 지도에서 뺍니다">
-                  <span className="shrink-0">기준 <b className="text-warn">{need}회</b></span>
+                {/* 손잡이를 먼저, 그 아래 열 이름(사장님 12/11 「슬라이더 먼저, 숫자는 그 밑」) */}
+                <span className="flex items-center gap-1.5 text-[11px] font-normal">
+                  <Hint tip={T.need} className="shrink-0">기준 <b className="text-warn">{need}회</b></Hint>
                   <input type="range" min={1} max={Math.max(12, need)} step={1} value={need} disabled={!editable} onChange={(e) => setNeed(Number(e.target.value))} aria-label="기준 횟수 손잡이" data-testid="ms-need" className="block min-w-0 flex-1 cursor-pointer accent-[var(--warn)] disabled:cursor-not-allowed" />
                 </span>
-                <span className="mt-1 flex flex-wrap items-center justify-end gap-x-1 gap-y-1 text-[11px] font-normal">글 <input type="number" min={1} max={1000} value={per} disabled={!editable} onChange={(e) => set({ ratio: 1 / clamp(Number(e.target.value), 1, 1000) })} className={num} aria-label="글 몇 개마다 1회" />개당 1 · 최소 <input type="number" min={1} max={50} value={draft.min} disabled={!editable} onChange={(e) => set({ min: clamp(Number(e.target.value), 1, 50) })} className={num} aria-label="기준 횟수 최솟값" /></span>
+                <span className="mt-1 flex flex-wrap items-center justify-end gap-x-1 gap-y-1 text-[11px] font-normal"><Hint tip={T.per}>글</Hint> <input type="number" min={1} max={1000} value={per} disabled={!editable} onChange={(e) => set({ ratio: 1 / clamp(Number(e.target.value), 1, 1000) })} className={num} aria-label="글 몇 개마다 1회" />개당 1 · <Hint tip={T.min}>최소</Hint> <input type="number" min={1} max={50} value={draft.min} disabled={!editable} onChange={(e) => set({ min: clamp(Number(e.target.value), 1, 50) })} className={num} aria-label="기준 횟수 최솟값" /></span>
+                <span className="mt-1.5 flex justify-end">{head("count", "횟수", T.count)}</span>
               </th>
-              <th className="px-2 py-2"><span className="flex justify-end">{head("distinctiveness", "낱말 개성", "이 자료에만 유난히 많은 정도(0~1)")}</span></th>
+              <th className="px-2 py-2"><span className="flex justify-end">{head("distinctiveness", "낱말 개성", () => distinctTip())}</span></th>
               <th className="px-2 py-2">
-                <span className="flex justify-end">{head("influence", "영향력", "a×횟수 + b×낱말 개성")}</span>
                 {(["a", "b", "phraseBoost"] as const).map((k) => (
-                  <label key={k} className="mt-1 flex items-center gap-1 text-[11px] font-normal" title={k === "phraseBoost" ? "구는 횟수가 적게 마련이라 횟수에 곱해 주는 값(두 묶음 기준, 세 묶음은 더 크게)" : undefined}>
-                    <span className="w-[38px] shrink-0">{k === "a" ? "횟수 a" : k === "b" ? "개성 b" : "구 가산"}</span>
+                  <label key={k} className="mb-1 flex items-center gap-1 text-[11px] font-normal">
+                    <Hint tip={T[k]} className="w-[38px] shrink-0">{k === "a" ? "횟수 a" : k === "b" ? "개성 b" : "구 가산"}</Hint>
                     <input type="range" min={k === "phraseBoost" ? 1 : 0} max={k === "phraseBoost" ? 2 : 1} step={0.05} value={draft[k]} disabled={!editable} onChange={(e) => set({ [k]: Number(e.target.value) })} className="min-w-0 flex-1 cursor-pointer accent-[var(--accent)] disabled:cursor-not-allowed" aria-label={k === "a" ? "횟수 계수 a" : k === "b" ? "낱말 개성 계수 b" : "구 길이 가산"} />
                     <span className="w-7 shrink-0 text-right tabular-nums">{k === "phraseBoost" ? "×" : ""}{draft[k].toFixed(k === "phraseBoost" ? 1 : 2)}</span>
                   </label>
                 ))}
+                <span className="mt-1.5 flex justify-end">{head("influence", "영향력", () => influenceTip())}</span>
               </th>
             </tr>
           </thead>
@@ -411,40 +545,50 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
       {/* 위 도구 띠 */}
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel py-2.5 pl-4 pr-2">
         <h2 className="text-[15px] font-bold">텍스트 마이닝 설정</h2>
-        <label className={check} title={ldaBlocked ? `${ldaBlocked}. 자료를 더 모으면 고를 수 있어요.` : "낱말을 뽑는 방식. LDA 는 시험판이에요(돌릴 때마다 주제가 조금씩 달라질 수 있어요)."}>
-          방식
-          <select value={draft.method} disabled={!editable} onChange={(e) => set({ method: e.target.value as Settings["method"] })} aria-label="낱말 뽑는 방식" className="select-pill h-8 cursor-pointer rounded-full bg-paper-2 pl-3 text-[12.5px] font-medium">
-            <option value="tfidf">TF-IDF 계열 — 자주 나오고 다른 글엔 드문 말</option>
-            <option value="lda" disabled={!!ldaBlocked}>LDA — 숨은 주제별로 고루 (시험판){ldaBlocked ? ` · 문장 ${preview?.after.sentences ?? 0}개라 아직 못 골라요` : ""}</option>
-            <option value="deep">딥러닝 — 뜻이 가까운 말</option>
-          </select>
-        </label>
-        {ldaBlocked ? <span data-testid="ms-lda-blocked" role="note" title={`${ldaBlocked}. 자료를 더 모으면 고를 수 있어요.`} className="cursor-not-allowed rounded-full bg-paper-3 px-2.5 py-1 text-[12px] text-ink-3">🔒 {ldaBlocked}</span> : null}
+        {/* 방식: 연구팀이 넣고 싶어 한 세 방식을 드롭다운 대신 카드로 크게(사장님 12/11). 고른 카드는 오렌지 테두리·채움 */}
+        <div role="radiogroup" aria-label="낱말 뽑는 방식" className="flex flex-wrap items-center gap-1.5" data-testid="ms-methods">
+          <span className="text-[12.5px] font-semibold">방식</span>
+          {METHODS.map((m) => {
+            const on = draft.method === m.key, locked = m.key === "lda" && !!ldaBlocked;
+            return (
+              <Hint key={m.key} wrap tip={locked ? <>{m.tip}<span className="mt-2 block font-semibold text-warn">🔒 {ldaBlocked}. 자료를 더 모으면 고를 수 있어요.</span></> : m.tip}>
+                <button type="button" role="radio" aria-checked={on} aria-disabled={!editable || locked} data-testid={`ms-method-${m.key}`} onClick={() => { if (editable && !locked) set({ method: m.key }); }}
+                  className={clsx("flex w-[205px] items-center gap-2 rounded-xl border-2 px-2.5 py-1.5 text-left transition-colors duration-200", on ? "border-[#D97757] bg-[#D97757]/12 shadow-sm" : "border-line bg-surface hover:border-[#D97757]/55 hover:bg-[#D97757]/5", editable && !locked ? "cursor-pointer" : "cursor-not-allowed", locked && "opacity-60")}>
+                  <span className={clsx("flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-200", on ? "bg-[#D97757] text-white" : "bg-[#D97757]/12 text-[#C8643F]")}><m.icon size={17} aria-hidden /></span>
+                  <span className="min-w-0">
+                    <b className={clsx("block text-[13.5px] leading-tight", on ? "text-[#C8643F]" : "text-ink")}>{m.name}{on ? " ✓" : ""}</b>
+                    {locked ? <span data-testid="ms-lda-blocked" role="note" className="block truncate text-[11px] leading-snug text-ink-3">🔒 문장 {preview?.after.sentences ?? 0}개라 아직 못 골라요</span> : <span className="block truncate text-[11.5px] leading-snug text-ink-2">{m.line}</span>}
+                  </span>
+                </button>
+              </Hint>
+            );
+          })}
+        </div>
         {draft.method === "lda" ? (
-          <label className={check} title="주제를 몇 개로 나눌지. 자동이면 자료 양에 맞춰 3~6개.">
-            주제 수
+          <label className={check}>
+            <Hint tip={T.topics}>주제 수</Hint>
             <select value={draft.topics} disabled={!editable} onChange={(e) => set({ topics: Number(e.target.value) })} aria-label="주제 수" className="select-pill h-8 cursor-pointer rounded-full bg-paper-2 pl-3 text-[12.5px] font-medium">
               {[0, 2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n ? `${n}개` : "자동"}</option>)}
             </select>
           </label>
         ) : null}
         {draft.method === "deep" ? (
-          <label className={check} title={questions.length ? "켜면 내 질문과 뜻이 가까운 말을, 끄면 자료 전체와 뜻이 가까운 말을 앞세워요." : "아직 고른 질문이 없어 자료 전체 기준으로 뽑아요."}><input type="checkbox" checked={draft.byQuestion} disabled={!editable} onChange={(e) => set({ byQuestion: e.target.checked })} className="h-4 w-4 cursor-pointer accent-[var(--accent)]" aria-label="내 질문과 뜻이 가까운 말 우선" />내 질문과 가까운 말 우선</label>
+          <label className={check}><input type="checkbox" checked={draft.byQuestion} disabled={!editable} onChange={(e) => set({ byQuestion: e.target.checked })} className="h-4 w-4 cursor-pointer accent-[var(--accent)]" aria-label="내 질문과 뜻이 가까운 말 우선" /><Hint tip={T.byQuestion}>내 질문과 가까운 말 우선</Hint></label>
         ) : null}
-        <label className={check} title="「인공지능 AI」는 「AI」로 합치고, 같은 낱말을 품은 묶음은 2개만 올려요. 나머지는 그 줄 아래 접힌 말로 들어가요."><input type="checkbox" checked={draft.merge} disabled={!editable} onChange={(e) => set({ merge: e.target.checked })} className="h-4 w-4 cursor-pointer accent-[var(--accent)]" aria-label="겹치는 말 접기" />겹치는 말 접기</label>
-        <label className={check} title="기사 틀 말(본문·기자·제공…)과 뜻이 넓은 서술어(맞다·지나다…)를 빼요."><input type="checkbox" checked={draft.noise} disabled={!editable} onChange={(e) => set({ noise: e.target.checked })} className="h-4 w-4 cursor-pointer accent-[var(--accent)]" aria-label="잡음 빼기" />잡음 빼기</label>
-        <label className={check} title="영향력이 큰 말부터 이만큼 지도에 올려요.">
-          지도에 올릴 개수
+        <label className={check}><input type="checkbox" checked={draft.merge} disabled={!editable} onChange={(e) => set({ merge: e.target.checked })} className="h-4 w-4 cursor-pointer accent-[var(--accent)]" aria-label="겹치는 말 접기" /><Hint tip={T.merge}>겹치는 말 접기</Hint></label>
+        <label className={check}><input type="checkbox" checked={draft.noise} disabled={!editable} onChange={(e) => set({ noise: e.target.checked })} className="h-4 w-4 cursor-pointer accent-[var(--accent)]" aria-label="잡음 빼기" /><Hint tip={T.noise}>잡음 빼기</Hint></label>
+        <label className={check}>
+          <Hint tip={T.top}>지도에 올릴 개수</Hint>
           <input type="range" min={10} max={60} step={1} value={draft.top} disabled={!editable} onChange={(e) => set({ top: Number(e.target.value) })} className="w-24 cursor-pointer accent-[var(--accent)]" aria-label="지도에 올릴 개수" />
           <b className="w-5 tabular-nums">{draft.top}</b>
         </label>
-        <label className={check} title="지도 자리 중 이만큼은 구(「생성 모델」처럼 두 묶음 넘는 말)가 먼저 차지해요. 0%면 영향력 순 그대로.">
-          구 우선
+        <label className={check}>
+          <Hint tip={T.phraseShare}>구 우선</Hint>
           <input type="range" min={0} max={1} step={0.05} value={draft.phraseShare} disabled={!editable} onChange={(e) => set({ phraseShare: Number(e.target.value) })} className="w-24 cursor-pointer accent-[var(--accent)]" aria-label="구 우선 정도" />
           <b className="w-9 tabular-nums">{Math.round(draft.phraseShare * 100)}%</b>
         </label>
-        <label className={check} title="세 묶음 넘는 긴 구를 얼마나 드러낼지. 올리면 4묶음까지 세고, 조사가 달라도 같은 구로 합치고(「생성 모델을 개선」=「생성 모델의 개선」), 긴 구가 자주 나오면 짧은 구 대신 대표로 올리고, 긴 구의 영향력과 지도 자리 몫을 키워요. 0%면 3묶음까지만 세요.">
-          긴 구 보이기
+        <label className={check}>
+          <Hint tip={T.longPhrase}>긴 구 보이기</Hint>
           <input type="range" min={0} max={1} step={0.1} value={draft.longPhrase} disabled={!editable} onChange={(e) => set({ longPhrase: Number(e.target.value) })} className="w-24 cursor-pointer accent-[var(--accent)]" aria-label="긴 구 보이기" />
           <b className="w-9 tabular-nums">{Math.round(draft.longPhrase * 100)}%</b>
         </label>

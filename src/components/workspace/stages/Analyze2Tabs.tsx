@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import { track } from "@/lib/client/logger";
 import { clsx } from "../../ui";
 import { MiningSettings } from "../analysis/MiningSettings";
-import { useRoomCtx } from "../context";
 import { Analyze2Stage } from "./Analyze2Stage";
 
 /**
@@ -21,20 +20,13 @@ const TABS = [
 export function Analyze2Tabs() {
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("find");
   const [applied, setApplied] = useState(0);
-  // 「텍스트 마이닝 설정」 탭이 눈에 잘 안 띈다(사장님 12/11) → 한 번 열어 볼 때까지 은은한 고리(pulse). 모둠·학생별로 기억한다.
-  const { groupId, viewer } = useRoomCtx();
-  const seenKey = `analyze2:settings-seen:${groupId}:${viewer.id}`;
-  const [seen, setSeen] = useState(true); // 처음 그릴 땐 켜지 않는다(서버 그림과 어긋나지 않게)
+  // 「텍스트 마이닝 설정」 탭이 눈에 잘 안 띈다(사장님 12/11) → 이 화면에 들어올 때마다 은은한 고리(pulse), 이번에 한 번 열면 멈춘다.
+  // 처음엔 localStorage 로 「한 번 열면 영원히 멈춤」이었는데, 한 번 열어 본 브라우저에선 다시는 안 떠서 「펄스 안 뜬다」가 됐다(12/11) → 저장하지 않는다.
+  const [seen, setSeen] = useState(false);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    try { setSeen(localStorage.getItem(seenKey) === "1"); } catch { /* 저장소가 막히면 고리 없이 */ }
-  }, [seenKey]);
-  useEffect(() => {
-    if (tab !== "settings" || seen) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSeen(true);
-    try { localStorage.setItem(seenKey, "1"); } catch { /* 이번 화면에서만 멈춤 */ }
-  }, [tab, seen, seenKey]);
+    if (tab === "settings") setSeen(true);
+  }, [tab]);
   // 낱말 지도 창 등 다른 곳에서 「설정 열기」를 부를 수 있게: window.dispatchEvent(new Event("analyze2:open-settings"))
   useEffect(() => {
     const open = () => setTab("settings");
