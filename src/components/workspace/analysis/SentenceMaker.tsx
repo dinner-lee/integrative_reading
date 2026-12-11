@@ -100,8 +100,9 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
   const topic = useStorage((root) => (root.plan as unknown as { topic?: string } | undefined)?.topic ?? "");
   const data = sharedHits(words).slice(0, 3);
   const [ai, setAi] = useState<Ai>({ state: "loading" });
-  const [pick, setPick] = useState<string>("");
+  const [picks, setPicks] = useState<string[]>([]);
   const [own, setOwn] = useState("");
+  const togglePick = (id: string) => setPicks((ps) => (ps.includes(id) ? ps.filter((x) => x !== id) : [...ps, id]));
   const req = JSON.stringify({ words: words.map((w) => ({ text: w.text, forms: w.forms.slice(0, 12), kind: w.kind })), topic: topic.slice(0, 200), question: question.slice(0, 300), evidence: data.slice(0, 2).map((h) => h.sentence.slice(0, 400)) });
   const [regen, setRegen] = useState<{ busy: boolean; message?: string }>({ busy: false });
   const regenAbort = useRef<AbortController | null>(null);
@@ -157,8 +158,9 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
     ...(ai.state === "ok" ? Object.fromEntries(shown.map((s, i) => [`a:${ai.at}:${i}`, { kind: "ai", text: s } as Choice])) : {}),
     own: { kind: "own" },
   };
-  const chosen = choices[pick];
-  const text = !chosen ? "" : chosen.kind === "data" ? chosen.hit.sentence : chosen.kind === "ai" ? chosen.text : own.trim();
+  const choiceText = (c: Choice) => (c.kind === "data" ? c.hit.sentence : c.kind === "ai" ? c.text : own.trim());
+  const picked = picks.map((id) => choices[id]).filter((c): c is Choice => !!c && !!choiceText(c));
+  const text = picked.map(choiceText).join(" ").trim();
 
   const addRow = useMutation(({ storage }, row: PairRow) => {
     let list = storage.get("pairs");
@@ -166,11 +168,13 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
     list.push(new LiveObject<PairRow>(row));
   }, []);
   const start = () => {
-    if (!chosen || !text) return;
+    if (!picked.length || !text) return;
     const id = nanoid(8);
-    const ev: PairEvidence[] = chosen.kind === "data" ? [{ materialId: chosen.hit.materialId, sentenceNo: chosen.hit.sentenceNumber, basket: "use", sentence: chosen.hit.sentence }] : [];
-    addRow({ id, claim: text.slice(0, 300), link: "", evidence: ev, words: words.map((w) => w.text), from: chosen.kind });
-    track("wordsentence.pick", { words: words.map((w) => w.text), kind: chosen.kind, shownData: data.length, shownAi: shown.length, batches: ai.state === "ok" ? ai.batches.length : 0, model: ai.state === "ok" ? ai.model : null, rowId: id }, { stage: "analyze" });
+    const ev: PairEvidence[] = picked.flatMap((c) => c.kind === "data" ? [{ materialId: c.hit.materialId, sentenceNo: c.hit.sentenceNumber, basket: "use" as const, sentence: c.hit.sentence }] : []);
+    const kinds = picked.map((c) => c.kind);
+    const from: PairRow["from"] = kinds.length === 1 ? kinds[0] : kinds.includes("own") ? "own" : kinds.includes("ai") ? "ai" : "data";
+    addRow({ id, claim: text.slice(0, 300), link: "", evidence: ev, words: words.map((w) => w.text), from });
+    track("wordsentence.pick", { words: words.map((w) => w.text), kind: from, count: picked.length, shownData: data.length, shownAi: shown.length, batches: ai.state === "ok" ? ai.batches.length : 0, model: ai.state === "ok" ? ai.model : null, rowId: id }, { stage: "analyze" });
     onClose();
     // 조직하기 → 짝 판 탭으로. 새 줄 ① 주장 칸에 커서(고쳐 쓰게, 글 끝으로)
     window.dispatchEvent(new CustomEvent(GO_STAGE, { detail: "organize" }));
@@ -191,7 +195,9 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
     window.setTimeout(tick, 50);
   };
 
-  const RADIO = "flex cursor-pointer items-start gap-2.5 rounded-[12px] border border-line px-3.5 py-2.5 transition-colors duration-200 hover:bg-paper-2 has-[:checked]:border-primary has-[:checked]:bg-accent-soft";
+  const PICK = "flex cursor-pointer items-start gap-2.5 rounded-[12px] border px-3.5 py-2.5 transition-colors duration-200 hover:bg-paper-2";
+  const pickedCls = "border-[#D97757] bg-accent-soft shadow-[0_0_0_1px_#D97757]";
+  const idleCls = "border-line";
   return (
     <Modal open={open} onClose={onClose} title="낱말로 문장 만들기" wide>
       <div data-testid="sentence-chooser" className="space-y-4 text-[14px]">
@@ -202,12 +208,16 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
           <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">① 자료에서 찾은 문장 <span className="font-normal text-ink-3">· 지도의 선이 바로 이 문장에서 나왔어요 (AI 아님)</span></legend>
           {data.length ? (
             <div className="space-y-1.5">
-              {data.map((h) => (
-                <label key={key(h)} className={RADIO} data-choice="data">
-                  <input type="radio" name="sentence" value={`d:${key(h)}`} checked={pick === `d:${key(h)}`} onChange={() => setPick(`d:${key(h)}`)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
-                  <span className="min-w-0"><span className="block">{h.sentence}</span><span className="text-[12px] text-ink-3">📄 {byId.get(h.materialId)?.title ?? "자료"} · {h.sentenceNumber}번째 문장 · 고르면 근거 카드로도 붙어요</span></span>
-                </label>
-              ))}
+              {data.map((h) => {
+                const id = `d:${key(h)}`;
+                const on = picks.includes(id);
+                return (
+                  <label key={key(h)} className={clsx(PICK, on ? pickedCls : idleCls)} data-choice="data" data-selected={on || undefined}>
+                    <input type="checkbox" checked={on} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
+                    <span className="min-w-0"><span className="block">{h.sentence}</span><span className="text-[12px] text-ink-3">📄 {byId.get(h.materialId)?.title ?? "자료"} · {h.sentenceNumber}번째 문장 · 고르면 근거 카드로도 붙어요</span></span>
+                  </label>
+                );
+              })}
             </div>
           ) : <p className="rounded-[12px] bg-paper-2 px-3.5 py-2.5 text-[13px] text-ink-3">이 낱말이 한 문장에 모두 나온 자료 문장은 없어요.</p>}
         </fieldset>
@@ -222,21 +232,31 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
               <motion.p key="f" data-testid="sentence-ai-fail" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="rounded-[12px] bg-warn-soft px-3.5 py-2.5 text-[13px] text-ink">{ai.message}</motion.p>
             ) : (
               <motion.div key={`ok${ai.at}`} data-testid="sentence-ai-list" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="space-y-1.5">
-                {shown.map((s, i) => (
-                  <label key={i} className={RADIO} data-choice="ai">
-                    <input type="radio" name="sentence" value={`a:${ai.at}:${i}`} checked={pick === `a:${ai.at}:${i}`} onChange={() => setPick(`a:${ai.at}:${i}`)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
-                    <span className="min-w-0 flex-1">{s} <span className="ml-1 inline-block whitespace-nowrap rounded-full border border-line px-2 py-0.5 align-middle text-[11px] text-ink-3" title={`AI(${ai.model})가 만든 예시예요`}>예시 · AI가 만든 문장</span></span>
-                  </label>
-                ))}
-                <div className="flex flex-wrap items-center gap-2 pt-1.5">
-                  {ai.at > 0 ? <Button variant="ghost" data-testid="sentence-prev" onClick={() => goBatch(ai.at - 1)} title="앞에 보던 문장 묶음으로">← 이전 표현</Button> : null}
-                  {ai.at < ai.batches.length - 1 ? <Button variant="ghost" onClick={() => goBatch(ai.at + 1)} title="뒤에 만든 문장 묶음으로">다음 표현 →</Button> : null}
-                  <Button variant="ghost" data-testid="sentence-regen" disabled={regen.busy} onClick={regenerate} title="같은 낱말로, 앞에 나온 문장과 겹치지 않는 새 문장을 만들어요">
-                    {regen.busy ? <><Spinner /> 새 표현 만드는 중…</> : "🔄 다른 표현 다시 생성"}
-                  </Button>
-                  {regen.busy ? (
-                    <span data-testid="sentence-regen-wait" role="status" className="text-[12px] tabular-nums text-ink-3">보통 {wait.est.avg}초 · 최대 {wait.est.max}초 걸려요 · <b className="font-semibold text-ink-2">{wait.sec}초 지남…</b></span>
-                  ) : <span className="text-[12px] text-ink-3" title="이 컴퓨터에서 최근에 걸린 시간">{(() => { const e = regenStats(); return `보통 ${e.avg}초 · 최대 ${e.max}초`; })()}</span>}
+                {shown.map((s, i) => {
+                  const id = `a:${ai.at}:${i}`;
+                  const on = picks.includes(id);
+                  return (
+                    <label key={i} className={clsx(PICK, on ? pickedCls : idleCls)} data-choice="ai" data-selected={on || undefined}>
+                      <input type="checkbox" checked={on} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
+                      <span className="min-w-0 flex-1">{s} <span className="ml-1 inline-block whitespace-nowrap rounded-full border border-line px-2 py-0.5 align-middle text-[11px] text-ink-3" title={`AI(${ai.model})가 만든 예시예요`}>예시 · AI가 만든 문장</span></span>
+                    </label>
+                  );
+                })}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {ai.at > 0 ? <Button variant="ghost" data-testid="sentence-prev" onClick={() => goBatch(ai.at - 1)} title="앞에 보던 문장 묶음으로">← 이전 표현</Button> : null}
+                    {ai.at < ai.batches.length - 1 ? <Button variant="ghost" onClick={() => goBatch(ai.at + 1)} title="뒤에 만든 문장 묶음으로">다음 표현 →</Button> : null}
+                    {ai.batches.length > 1 ? <span className="text-[12px] tabular-nums text-ink-3">{ai.at + 1} / {ai.batches.length} 묶음</span> : null}
+                  </div>
+                  <span className="flex-1" />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button variant="ghost" data-testid="sentence-regen" disabled={regen.busy} onClick={regenerate} title="같은 낱말로, 앞에 나온 문장과 겹치지 않는 새 문장을 만들어요">
+                      {regen.busy ? <><Spinner /> 새 표현 만드는 중…</> : "🔄 다른 표현 다시 생성"}
+                    </Button>
+                    {regen.busy ? (
+                      <span data-testid="sentence-regen-wait" role="status" className="text-[12px] tabular-nums text-ink-3">보통 {wait.est.avg}초 · 최대 {wait.est.max}초 걸려요 · <b className="font-semibold text-ink-2">{wait.sec}초 지남…</b></span>
+                    ) : <span className="text-[12px] text-ink-3" title="이 컴퓨터에서 최근에 걸린 시간">{(() => { const e = regenStats(); return `보통 ${e.avg}초 · 최대 ${e.max}초`; })()}</span>}
+                  </div>
                   {regen.busy && wait.sec >= LONG_WAIT && !wait.keep ? (
                     <span data-testid="sentence-regen-long" role="alert" className="flex items-center gap-1.5 rounded-full bg-warn-soft py-0.5 pl-2.5 pr-1 text-[12px] text-ink">
                       오래 걸려요
@@ -244,7 +264,6 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
                       <button type="button" data-testid="sentence-regen-stop" onClick={() => regenAbort.current?.abort()} className="cursor-pointer rounded-full bg-[#292933] px-2 py-0.5 text-white hover:bg-[#454552]">그만</button>
                     </span>
                   ) : null}
-                  {ai.batches.length > 1 ? <span className="text-[12px] tabular-nums text-ink-3">{ai.at + 1} / {ai.batches.length} 묶음</span> : null}
                   {regen.message ? <span role="status" data-testid="sentence-regen-fail" className="rounded-full bg-warn-soft px-2.5 py-0.5 text-[12px] text-ink">{regen.message}</span> : null}
                 </div>
               </motion.div>
@@ -253,9 +272,9 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
         </fieldset>
         <fieldset>
           <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">③ 기타 — 직접 쓰기</legend>
-          <label className={RADIO} data-choice="own">
-            <input type="radio" name="sentence" value="own" checked={pick === "own"} onChange={() => setPick("own")} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
-            <Textarea rows={2} value={own} maxLength={300} onFocus={() => setPick("own")} onChange={(e) => { setOwn(e.target.value); setPick("own"); if (polish.state !== "loading") setPolish({ state: "idle" }); }} placeholder="고른 낱말을 넣어 내 문장을 직접 써요" className="block min-h-[3.25rem] flex-1 [field-sizing:content]" />
+          <label className={clsx(PICK, picks.includes("own") ? pickedCls : idleCls)} data-choice="own" data-selected={picks.includes("own") || undefined}>
+            <input type="checkbox" checked={picks.includes("own")} onChange={() => togglePick("own")} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
+            <Textarea rows={2} value={own} maxLength={300} onFocus={() => setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"]))} onChange={(e) => { setOwn(e.target.value); setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"])); if (polish.state !== "loading") setPolish({ state: "idle" }); }} placeholder="고른 낱말을 넣어 내 문장을 직접 써요" className="block min-h-[3.25rem] flex-1 [field-sizing:content]" />
           </label>
           <div className="mt-1.5 flex flex-wrap items-center gap-2 pl-[2.375rem]">
             <Button variant="ghost" data-testid="polish-run" disabled={own.trim().length < 2 || polish.state === "loading"} onClick={runPolish} title={own.trim().length < 2 ? "먼저 문장을 써요" : "뜻·낱말·말투는 그대로 두고 맞춤법·띄어쓰기·어색한 조사만 조금 고쳐요"}>
@@ -278,7 +297,7 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
                 </p>
                 <div className="mt-2 flex flex-wrap justify-end gap-2">
                   <Button variant="ghost" data-testid="polish-keep" onClick={() => setPolish({ state: "idle" })}>그대로 두기</Button>
-                  <Button variant="primary" data-testid="polish-apply" onClick={() => { setOwn(polish.fixed); setPick("own"); setPolish({ state: "idle" }); track("wordsentence.polish.apply", {}, { stage: "analyze" }); }}>적용</Button>
+                  <Button variant="primary" data-testid="polish-apply" onClick={() => { setOwn(polish.fixed); setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"])); setPolish({ state: "idle" }); track("wordsentence.polish.apply", {}, { stage: "analyze" }); }}>적용</Button>
                 </div>
               </motion.div>
             ) : null}
@@ -287,7 +306,7 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
         {/* 목록이 길어 스크롤해도 늘 보이게: 창 오른쪽 아래에 붙여 둔다 */}
         <div data-testid="sentence-footer" className="sticky -bottom-5 z-10 -mx-5 -mb-5 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface/95 px-5 pb-5 pt-3 backdrop-blur">
           <Button variant="ghost" onClick={onClose}>닫기</Button>
-          <Button variant="primary" data-testid="sentence-start" disabled={!text} onClick={start} title={!text ? "문장을 하나 골라요" : "짝 판에 새 줄을 만들고 이 문장을 ① 내 주장에 넣어요"}>이 문장으로 문단 시작</Button>
+          <Button variant="primary" data-testid="sentence-start" disabled={!text} onClick={start} title={!text ? "문장을 하나 이상 골라요" : picked.length > 1 ? `고른 ${picked.length}개 문장을 이어 붙여 짝 판 ① 내 주장에 넣어요` : "짝 판에 새 줄을 만들고 이 문장을 ① 내 주장에 넣어요"}>글에 넣기{picked.length > 1 ? ` (${picked.length})` : ""}</Button>
         </div>
       </div>
     </Modal>
