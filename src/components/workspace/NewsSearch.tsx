@@ -285,7 +285,9 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
     // 대신 검색 단어만으로 받아 와 서버가 제목·요약에서 거르고, 20건이 찰 때까지 다음 쪽을 더 받는다.
     const query = buildNewsQuery(terms, mode, []);
     // 결과는 원래 검색어로 바로 보여 주고, 비슷한 말(로컬 AI)은 뒤에서 만들어 오면 그 말로 찾은 기사를 목록 아래에 덧붙인다(expandMore)
-    const queries = [query];
+    // 하나라도 포함: Bing 뉴스 RSS 는 OR·| 묶음을 제대로 못 받아(9낱말 → 0~1건, 12/11 실측) 낱말이 모두 든 질의를 먼저, 그다음 낱말 하나씩 따로 찾아 합친다. 순서는 orderHits 가 「든 낱말 수」로 다시 매긴다
+    const ws = queryWords(terms);
+    const queries = mode === "any" && ws.length > 1 ? [ws.join(" "), ...ws] : [query];
     const id = ++searchId.current;
     write(storeKey, { syn: null, synNote: null, queries });
     setBusy("기사 찾는 중");

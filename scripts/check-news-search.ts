@@ -53,8 +53,8 @@ assert.equal(parseBingRss(`<item><title>&amp;lsquo;필터&amp;rsquo; &amp;middot
   assert.equal(buildNewsQuery(["필터버블", "추천 알고리즘"], "all", ["부동산", "해외 주식"]), '필터버블 추천 알고리즘 -부동산 -"해외 주식"');
   assert.equal(buildNewsQuery(["제약 회사의 책임"], "all", []), "제약 회사 책임");
   assert.equal(buildNewsQuery(['"제약 회사의 책임"', "윤리"], "all", []), '"제약 회사의 책임" 윤리');
-  assert.equal(buildNewsQuery(["제약 회사의 책임", "윤리"], "any", []), "제약 OR 회사 OR 책임 OR 윤리");   // 12/11 하나라도 = 낱말마다 OR
-  assert.equal(buildNewsQuery(["제약 회사의 책임"], "any", []), "제약 OR 회사 OR 책임");
+  assert.equal(buildNewsQuery(["제약 회사의 책임", "윤리"], "any", []), "(제약 | 회사 | 책임 | 윤리)");   // 12/11 하나라도 = 낱말마다 OR
+  assert.equal(buildNewsQuery(["제약 회사의 책임"], "any", []), "(제약 | 회사 | 책임)");
   assert.deepEqual(queryWords(["제약 회사의 책임", "회사가"]), ["제약", "회사", "책임"]);
   // 비슷한 말 거르기·바꾼 검색어
   assert.deepEqual(cleanSynonyms("책임", ["불명료", "무책임", "책임", "의무", "약", "법적 책임", "긴 문장으로 된 설명입니다", "제약사"]), ["의무", "제약사"]);
@@ -86,7 +86,7 @@ assert.equal(parseBingRss(`<item><title>&amp;lsquo;필터&amp;rsquo; &amp;middot
     assert.deepEqual(seg.filter((x) => !x.hl).map((x) => x.text), ["날씨가 맑다. "]);
     assert.deepEqual(hlSegments("낱말 없음", ["제약"]), [{ text: "낱말 없음", hl: false, word: false }]);
   }
-  assert.equal(buildNewsQuery(["필터버블", " 유튜브 ", "필터버블"], "any", []), "필터버블 OR 유튜브");
+  assert.equal(buildNewsQuery(["필터버블", " 유튜브 ", "필터버블"], "any", []), "(필터버블 | 유튜브)");
   const hits = [{ title: "필터버블과 부동산 시장", summary: "x" }, { title: "필터 버블이란", summary: "해외  주식 이야기" }, { title: "유튜브 추천", summary: "알고리즘" }];
   const { kept, removed } = splitExcluded(hits, ["부동산", "해외 주식"]);
   assert.deepEqual(kept.map((h) => h.title), ["유튜브 추천"]);

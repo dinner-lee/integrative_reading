@@ -185,7 +185,9 @@ export function queryWords(terms: string[]): string[] {
  */
 export function buildNewsQuery(terms: string[], mode: "all" | "any", exclude: string[]): string {
   const quote = (w: string) => (/\s/.test(w) ? `"${w}"` : w);
-  const inc = mode === "any" ? queryWords(terms).join(" OR ") : queryWords(terms).join(" ");   // 12/11: 하나라도 포함 = 낱말마다 OR(칩 하나에 띄어 쓴 말도)
+  const ws = queryWords(terms);
+  // 하나라도 포함 = 낱말마다 OR. Bing 뉴스 RSS 는 「OR」 글자를 안 받아 결과가 0건이 된다(12/11 실측) → 「(가 | 나 | 다)」 꼴로 보낸다
+  const inc = mode === "any" && ws.length > 1 ? `(${ws.join(" | ")})` : ws.join(" ");
   const exc = [...new Set(exclude.map((w) => w.trim().replace(/"/g, "")).filter(Boolean))].map((w) => `-${quote(w)}`).join(" ");
   return [inc, exc].filter(Boolean).join(" ");
 }
