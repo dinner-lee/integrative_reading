@@ -68,6 +68,8 @@ declare global {
       outline: LiveList<LiveObject<SectionData>>;
       /** 조직하기 「주장–근거 짝 맞추기」의 줄(시험용 반만 씀, 예전 방에는 없음). src/lib/pairs.ts */
       pairs?: LiveList<LiveObject<import("./src/lib/pairs").PairRow>>;
+      /** 낱말 지도 「📝 내가 만든 문장」(시험용 반만 씀, 예전 방에는 없음). src/components/workspace/analysis/SentenceMaker.tsx */
+      mySentences?: LiveList<LiveObject<import("./src/lib/pairs").MySentence>>;
       /** 편집기 field별 글 제목 (예전 방에는 없을 수 있음) */
       titles?: LiveMap<string, string>;
       /** 분석 조건 (예전 방에는 없을 수 있음) */

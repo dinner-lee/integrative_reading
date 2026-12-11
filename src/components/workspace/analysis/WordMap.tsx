@@ -15,7 +15,7 @@ import { FLOAT_RESET, useFloatDrag } from "../useFloatDrag";
 import type { MatchHit } from "../MatchDisplay";
 import type { Material } from "../types";
 import { Graph, type Link, type Node } from "./ThoughtMap";
-import { PickBar, SentenceChooser, connected } from "./SentenceMaker";
+import { MySentences, PickBar, SentenceChooser, connected, customWord, sharedHits } from "./SentenceMaker";
 import { DetailBody, closeUnpinned, openDetail, setDetailLive, setDocked, useDetailState, type DetailData, type DetailLive } from "./WordDetail";
 
 /*
@@ -349,7 +349,16 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   if (state.error || !data || !graph) return <Notice tone="bad" className="m-3">{state.error}</Notice>;
   if (!data.nodes.length) return <Notice className="m-3">자료에 두 번 넘게 나온 말이 아직 없어요. 자료를 더 넣어 주세요.</Notice>;
   const node = docked && selected ? dataOf(selected) : undefined;
-  const pickedWords = picked.map((id) => data.nodes.find((n) => n.id === id)).filter((n) => !!n);
+  // 「c:글」 = 입력칸에 직접 친 지도에 없는 말
+  const hitPool = data.nodes.flatMap((n) => n.hits);
+  const pickedWords = picked.map((id) => (id.startsWith("c:") ? customWord(id.slice(2), hitPool) : data.nodes.find((n) => n.id === id))).filter((n) => !!n);
+  const linked = picked.some((id) => id.startsWith("c:")) ? sharedHits(pickedWords).length > 0 : connected(picked, data.links);
+  const addPick = (id: string) => {
+    if (picked.includes(id)) return;
+    if (picked.length >= 4) return toast({ message: "낱말은 4개까지 고를 수 있어요" });
+    setPicked((cur) => [...cur, id]);
+    track("wordsentence.word", { term: id, on: true, typed: true }, { stage: "analyze" });
+  };
   return (
     <div
       className="@container h-full min-h-0 text-sm outline-none transition-shadow duration-200 focus-within:shadow-[inset_0_0_0_2px_rgba(217,119,87,.5)]"
@@ -394,8 +403,9 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
           </AnimatePresence>
           {/* 숨긴 낱말(오른쪽 위): 설정의 「뺀 낱말」과 같은 목록. 누르면 펼쳐서 낱말마다 되살리기 */}
           {canHide ? (
-            <div data-testid="wordmap-hidden" className="absolute right-2 top-2 z-10 flex max-w-[60%] flex-col items-end gap-1 text-[11.5px] text-white">
-              <div className="flex items-center gap-1">
+            <div data-testid="wordmap-hidden" className="absolute right-2 top-2 z-20 flex max-w-[60%] flex-col items-end gap-1 text-[11.5px] text-white">
+              <div className="relative flex items-center gap-1.5">
+                {canCompose ? <MySentences /> : null}
                 {undoTerm ? (
                   <button type="button" onClick={() => restore([undoTerm])} title={`「${undoTerm}」 숨기기 취소`} className="flex cursor-pointer items-center gap-1 rounded-full bg-[#D97757] px-2.5 py-1 font-semibold hover:bg-[#C8643F]">
                     <Undo2 size={12} /> 숨기기 취소
@@ -515,7 +525,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             }}
           />
           <AnimatePresence>
-            {compose ? <PickBar words={pickedWords} linked={connected(picked, data.links)} onRemove={(id) => setPicked((cur) => cur.filter((x) => x !== id))} onClear={() => setPicked([])} onOpen={() => { setChooser(true); track("wordsentence.open", { words: pickedWords.map((w) => w.text), linked: connected(picked, data.links) }, { stage: "analyze" }); }} /> : null}
+            {compose ? <PickBar words={pickedWords} linked={linked} all={data.nodes} onAdd={addPick} onAddText={(t) => addPick(`c:${t}`)} onRemove={(id) => setPicked((cur) => cur.filter((x) => x !== id))} onClear={() => setPicked([])} onOpen={() => { setChooser(true); track("wordsentence.open", { words: pickedWords.map((w) => w.text), linked }, { stage: "analyze" }); }} /> : null}
           </AnimatePresence>
           {chooser ? <SentenceChooser open={chooser} onClose={() => setChooser(false)} words={pickedWords} byId={byId} question={question ?? ""} /> : null}
         </div>

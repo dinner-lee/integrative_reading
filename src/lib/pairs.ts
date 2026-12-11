@@ -10,6 +10,9 @@ export type PairBasket = "use" | "other" | "more";
 export type PairEvidence = EvidenceRef & { basket: PairBasket; sentence: string };
 export type PairRow = { id: string; claim: string; link: string; evidence: PairEvidence[]; /** 마지막으로 개요에 보낸 근거(다음에 보낼 때 뺀 근거를 개요에서도 빼려고) */ sent?: EvidenceRef[]; /** 낱말 지도 「문장 만들기」로 시작한 줄: 고른 낱말과 고른 문장 종류 */ words?: string[]; from?: "data" | "ai" | "own" };
 
+/** 낱말 지도 「문장 만들기」로 「글에 넣기」 한 문장 모음(「📝 내가 만든 문장」). 지워도 짝 판에 들어간 줄은 그대로 */
+export type MySentence = { id: string; text: string; words: string[]; at: number };
+
 export type PairSection = { id: string; role: "intro" | "body" | "conclusion"; title: string; point: string; materialIds: readonly string[]; evidence?: readonly EvidenceRef[]; pairId?: string; link?: string; counter?: boolean };
 
 const ref = (e: EvidenceRef): EvidenceRef => ({ materialId: e.materialId, sentenceNo: e.sentenceNo });
