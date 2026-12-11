@@ -81,10 +81,10 @@ export function MaterialDetail({ material, onClose, stage, highlight }: { materi
               {material.note}
             </div>
           ) : null}
+          {material.url ? <a href={material.url} target="_blank" rel="noopener noreferrer" onClick={() => track("material.open_link", { materialId: material.id }, { stage })} className="inline-flex cursor-pointer rounded-lg border border-line px-4 py-2 text-sm font-semibold text-accent hover:bg-accent/10">기사 원문 열기 ↗</a> : <span title="이 자료에는 원문 링크가 없어요" className="inline-block text-sm text-ink-3">원문 링크 없음</span>}
           <div data-testid="material-full-content" className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap rounded-xl bg-surface-2 p-4 text-[15px] leading-relaxed">
             {(() => { const hits = (Array.isArray(highlight) ? highlight : highlight ? [highlight] : []).filter(Boolean); const parts: React.ReactNode[] = []; let cursor = 0; while (cursor < material.content.length) { const next = hits.map((h) => ({ h, i: material.content.indexOf(h, cursor) })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i)[0]; if (!next) break; parts.push(material.content.slice(cursor, next.i), <mark key={next.i} className="rounded bg-[#ffe066] px-0.5 text-[#1e1e24]">{next.h}</mark>); cursor = next.i + next.h.length; } parts.push(material.content.slice(cursor)); return parts; })()}
           </div>
-          {material.url ? <a href={material.url} target="_blank" rel="noopener noreferrer" onClick={() => track("material.open_link", { materialId: material.id }, { stage })} className="inline-flex cursor-pointer rounded-lg border border-line px-4 py-2 text-sm font-semibold text-accent hover:bg-accent/10">기사 원문 열기 ↗</a> : <span title="이 자료에는 원문 링크가 없어요" className="inline-block text-sm text-ink-3">원문 링크 없음</span>}
           <p className="text-[13px] text-ink-3">출처 표기: {citation(material)}</p>
         </div>
       ) : null}
