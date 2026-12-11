@@ -429,7 +429,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
           <span className="font-semibold">더 깊이 보기</span>
           <span className="text-[13px] text-ink-3">자료를 묶어 보고, 말과 말의 연결·생각 지도를 살펴봐요</span>
         </button>
-        <Collapse open={deep}>{deep ? <div className="border-t border-line p-3"><AnalyzeStage /></div> : null}</Collapse>
+        <Collapse open={deep}>{deep ? <div className="border-t border-line p-3"><AnalyzeStage showWordMap={false} /></div> : null}</Collapse>
       </section>
 
       <Modal open={importing} onClose={() => setImporting(false)} title="🔎 자료 불러오기" wide>
