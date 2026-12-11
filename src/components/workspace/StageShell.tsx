@@ -22,6 +22,7 @@ import { AnalyzeStage } from "./stages/AnalyzeStage";
 import { Analyze2Tabs } from "./stages/Analyze2Tabs";
 import { WordDetailWindows } from "./analysis/WordDetail";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
+import { EXAMPLE_ME } from "@/lib/example-data";
 import { CollectStage } from "./stages/CollectStage";
 import { OrganizeStage } from "./stages/OrganizeStage";
 import { PlanStage } from "./stages/PlanStage";
@@ -222,15 +223,18 @@ export function StageTabs({ stages, openStages, stage, onGo, groupKey }: { stage
 
 /*
  * 자료 분석하기 1.0/2.0: 학생이 고른 판을 이 브라우저에 학생별로 기억한다. 고른 적 없으면 scaffold-config의 analyzeV2가 기본값.
+ * 고를 때마다 「마지막으로 고른 판」(LAST_VERSION)도 남긴다. 예시 보기(가상 viewer)는 자기 키 대신 이것을 따라간다 —
+ * 예전에 예시 쪽에 남은 1.0 때문에 설정 탭 없는 1.0 화면이 뜨던 것(12/11)을 막는다. 아무도 고른 적 없으면 기본값(2.0).
  */
 type Version = "1.0" | "2.0";
+const LAST_VERSION = "analyzeVersion:last";
 const versionSubs = new Set<() => void>();
 export function useAnalyzeVersion(): [Version, (v: Version) => void] {
   const { viewer } = useRoomCtx();
-  const key = `analyzeVersion:${viewer.id}`;
+  const key = viewer.id === EXAMPLE_ME.id ? LAST_VERSION : `analyzeVersion:${viewer.id}`;
   const saved = useSyncExternalStore((f) => (versionSubs.add(f), () => versionSubs.delete(f)), () => localStorageGet(key), () => null);
   const version: Version = saved === "1.0" || saved === "2.0" ? saved : SCAFFOLD_CONFIG.analyzeV2 ? "2.0" : "1.0";
-  return [version, (v) => { localStorageSet(key, v); versionSubs.forEach((f) => f()); }];
+  return [version, (v) => { localStorageSet(key, v); localStorageSet(LAST_VERSION, v); versionSubs.forEach((f) => f()); }];
 }
 
 function VersionMenu({ at, value, onPick, onClose }: { at: DOMRect; value: Version; onPick: (v: Version) => void; onClose: () => void }) {
