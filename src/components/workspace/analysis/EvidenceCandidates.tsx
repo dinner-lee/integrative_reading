@@ -27,7 +27,28 @@ export function EvidenceCandidates({ cluster, sectionId, materials, selectedIds,
   }, [sectionId]);
   if (state.key !== request) return <p className="text-xs">근거 후보를 불러오는 중…</p>;
   if (state.error) return <p className="text-xs">분석 서버에 연결할 수 없어 후보를 보여 줄 수 없어요.</p>;
-  return <div className="mb-3 space-y-2 text-sm"><p>근거 후보예요. 읽고 쓸지 내가 판단해요.</p>{state.hits?.length ? state.hits.map((h) => <div key={`${h.materialId}:${h.sentenceNo}`}><p>{materials.get(h.materialId)?.title} · {h.sentenceNo}번 문장: {h.sentence}</p>{evidence.some((e) => e.materialId === h.materialId && e.sentenceNo === h.sentenceNo)
-    ? <span className="inline-flex items-baseline gap-2"><span className="text-ink-3">✓ 담음</span>{canEdit && onRemove ? <button type="button" data-ev-untake={`${h.materialId}:${h.sentenceNo}`} title="담은 근거 빼기 (5초 안에 되돌릴 수 있어요)" onClick={() => onRemove(h, h.sentence)} className="cursor-pointer text-accent underline">빼기</button> : null}</span>
-    : <button type="button" disabled={!canEdit} onClick={() => take(h)} className="cursor-pointer text-accent underline disabled:cursor-default">근거로 담기</button>}</div>) : <p>대표 낱말이 있는 후보 문장을 찾지 못했어요.</p>}</div>;
+  // 같은 자료의 문장은 자료별로 묶어 자료 이름을 한 번만 머리에 둔다(처음 나온 순서 그대로)
+  const groups = new Map<string, Hit[]>();
+  for (const h of state.hits ?? []) groups.set(h.materialId, [...(groups.get(h.materialId) ?? []), h]);
+  return <div data-ev-cands className="mb-3 space-y-3">
+    <p className="text-xs text-ink-3">근거 후보예요. 읽고 쓸지 내가 판단해요.</p>
+    {groups.size ? [...groups].map(([materialId, hits]) => <section key={materialId} data-ev-group={materialId} className="space-y-2">
+      <p className="truncate text-xs font-semibold text-ink-3" title={materials.get(materialId)?.title}>📄 {materials.get(materialId)?.title ?? "자료"} <span className="font-normal">· 후보 {hits.length}개</span></p>
+      {hits.map((h) => {
+        const key = `${h.materialId}:${h.sentenceNo}`;
+        const taken = evidence.some((e) => e.materialId === h.materialId && e.sentenceNo === h.sentenceNo);
+        return <div key={key} data-ev-cand={key} data-taken={taken || undefined} className={`flex flex-col gap-2 rounded-xl border px-3.5 py-3 transition-colors duration-200 sm:flex-row sm:items-end ${taken ? "border-ok bg-ok-soft" : "border-line bg-surface"}`}>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-ink-3">{h.sentenceNo}번 문장</p>
+            <p className="mt-1 text-sm leading-relaxed text-ink">{h.sentence}</p>
+          </div>
+          <div className="flex shrink-0 items-center justify-end gap-2">
+            {taken
+              ? <><span className="whitespace-nowrap text-xs font-semibold text-ok">✓ 담음</span>{canEdit && onRemove ? <button type="button" data-ev-untake={key} title="담은 근거 빼기 (5초 안에 되돌릴 수 있어요)" onClick={() => onRemove(h, h.sentence)} className="cursor-pointer whitespace-nowrap rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs text-ink-3 hover:bg-paper-2">빼기</button> : null}</>
+              : <button type="button" data-ev-take={key} disabled={!canEdit} onClick={() => take(h)} className="cursor-pointer whitespace-nowrap rounded-full border border-accent bg-surface px-3 py-1 text-xs font-semibold text-accent hover:bg-accent-soft disabled:cursor-default disabled:opacity-50">＋ 근거로 담기</button>}
+          </div>
+        </div>;
+      })}
+    </section>) : <p className="text-sm">대표 낱말이 있는 후보 문장을 찾지 못했어요.</p>}
+  </div>;
 }

@@ -56,14 +56,14 @@ export function TipButton({ tip, onHead, onWord, headLabel = "질문 머리", up
             ) : null}
             <span className="block leading-relaxed">{t.body}</span>
             {t.heads?.length ? (
-              <span className="mt-2 flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-[#6b5200]">{headLabel}{onHead ? "(누르면 입력칸에 들어가요)" : ""}</span>
+              <span data-tip-group="heads" className="mt-3 flex flex-wrap items-center gap-1.5">
+                <span className="w-full text-xs text-[#6b5200]">{headLabel}{onHead ? "(누르면 입력칸에 들어가요)" : ""}</span>
                 {t.heads.map((h) => <button type="button" key={h} data-tip-head={h.trim()} disabled={!onHead} onClick={() => onHead?.(h)} className="cursor-pointer rounded-full border border-[#E0A100]/50 bg-white/80 px-2.5 py-1 text-xs font-bold text-[#4a3800] hover:bg-white disabled:cursor-default">{h.trim()}…</button>)}
               </span>
             ) : null}
             {t.words?.length && !t.passage && onWord ? (
-              <span className="mt-2 flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-[#6b5200]">자료에 많이 나온 낱말(누르면 입력칸에 들어가요)</span>
+              <span data-tip-group="words" className={`flex flex-wrap items-center gap-1.5 ${t.heads?.length ? "mt-3 border-t border-[#E0A100]/30 pt-3" : "mt-3"}`}>
+                <span className="w-full text-xs text-[#6b5200]">자료에 많이 나온 낱말(누르면 입력칸에 들어가요)</span>
                 {t.words.map((w) => <button type="button" key={w} data-tip-word={w} onClick={() => onWord(w)} className="cursor-pointer rounded-full border border-[#E0A100]/50 bg-white/80 px-2.5 py-1 text-xs font-bold text-[#4a3800] hover:bg-white">{w}</button>)}
               </span>
             ) : t.words?.length && !t.passage ? <span className="mt-2 block text-xs text-[#6b5200]">이 낱말로 시작해 볼까요?: <span className="font-extrabold text-[#4a3800]">{t.words.join(" · ")}</span></span> : null}

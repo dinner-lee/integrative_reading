@@ -593,15 +593,15 @@ function SectionCard({
             <span className="mt-1 block text-xs font-normal text-ink-3">묶음만 연결해요. 문장이나 자료를 자동으로 넣지 않아요.</span>
           </label>
         ) : null}
-        {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.evidenceScaffold && s.evidenceClusterId && clusters.find((c) => c.id === s.evidenceClusterId) ? <EvidenceCandidates cluster={clusters.find((c) => c.id === s.evidenceClusterId)!} sectionId={s.id} materials={byId} selectedIds={selectedIds} evidence={s.evidence ?? []} canEdit={canEdit} onRemove={onCutEvidence} /> : null}
-        {s.evidence?.length || goneRows.length ? <div className="mb-2" data-ev-box={s.id}>
-          <p data-ev-count className="mb-1 px-3 text-xs font-semibold text-ink-3">담은 근거 {s.evidence?.length ?? 0}개</p>
+        {s.evidence?.length || goneRows.length ? <div className="mb-3" data-ev-box={s.id}>
+          <p data-ev-count className="mb-1.5 px-3 text-xs font-semibold text-ok">✓ 담은 근거 {s.evidence?.length ?? 0}개</p>
           {s.evidence?.length ? <OutlineEvidence refs={s.evidence} materials={[...byId.values()]} onRemove={canEdit ? onCutEvidence : undefined} /> : null}
           {goneRows.map((g) => <p key={`${g.materialId}:${g.sentenceNo}`} data-ev-gone={`${g.materialId}:${g.sentenceNo}`} className="mt-2 flex items-baseline gap-2 px-3 text-xs text-ink-3" style={{ animation: "enter-fade 0.2s ease-out" }}>
             <span className="min-w-0 flex-1"><span className="line-through">{byId.get(g.materialId)?.title ?? "자료"} · {g.sentenceNo}번 문장{g.sentence ? `: ${g.sentence}` : ""}</span>{g.note ? <span className="ml-2">{g.note}</span> : null}</span>
             <button type="button" onClick={() => { putEvidence({ materialId: g.materialId, sentenceNo: g.sentenceNo }, g.at); setGone((x) => x.filter((y) => y !== g)); }} className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-accent bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink">↩ 되돌리기 {g.left}초</button>
           </p>)}
         </div> : null}
+        {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.evidenceScaffold && s.evidenceClusterId && clusters.find((c) => c.id === s.evidenceClusterId) ? <EvidenceCandidates cluster={clusters.find((c) => c.id === s.evidenceClusterId)!} sectionId={s.id} materials={byId} selectedIds={selectedIds} evidence={s.evidence ?? []} canEdit={canEdit} onRemove={onCutEvidence} /> : null}
         <AnimatePresence initial={false}>
           {order.length ? (
             <Reorder.Group as="ol" axis="y" values={order} onReorder={setLocalOrder} className="space-y-1.5">

@@ -8,7 +8,7 @@ import type { Material } from "../types";
 type Ref = { materialId: string; sentenceNo: number };
 type Hit = Ref & { sentence: string };
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-/** onRemove 가 있으면(조직하기) 문장마다 🗑 — 마우스를 올리면 보이고, 터치 화면에서는 항상 보인다 */
+/** 담은 근거를 초록 카드로. onRemove 가 있으면(조직하기) 카드마다 「빼기」(5초 되돌리기) */
 export function OutlineEvidence({ refs, materials, onInsert, onRemove }: { refs: readonly Ref[]; materials: Material[]; onInsert?: (html: string, what: string, payload: Record<string, unknown>) => void; onRemove?: (ref: Ref, sentence: string) => void }) {
   const ctx = useRoomCtx();
   const request = JSON.stringify({ clusters: [{ id: "outline", keywords: [], materialIds: [...new Set(refs.map((r) => r.materialId))], refs }], personal: ctx.space.kind === "personal" });
@@ -24,12 +24,19 @@ export function OutlineEvidence({ refs, materials, onInsert, onRemove }: { refs:
   const have = (r: Ref) => !!state.hits?.some((h) => h.materialId === r.materialId && h.sentenceNo === r.sentenceNo);
   if (state.key !== request && !refs.every(have)) return <p className="px-3 text-xs">근거를 불러오는 중…</p>;
   if (state.key === request && state.error) return <p className="px-3 text-xs">분석 서버에 연결할 수 없어 근거를 불러오지 못했어요.</p>;
-  return <div className="space-y-2 px-3 text-xs">{refs.map((ref) => {
+  return <div className="space-y-2 px-3">{refs.map((ref) => {
     const hit = state.hits?.find((h) => h.materialId === ref.materialId && h.sentenceNo === ref.sentenceNo);
     const material = materials.find((m) => m.id === ref.materialId);
     const key = `${ref.materialId}:${ref.sentenceNo}`;
-    const bin = onRemove ? <button type="button" data-ev-bin={key} aria-label="담은 근거 빼기" title="담은 근거 빼기 (5초 안에 되돌릴 수 있어요. 자료는 칸에 그대로 남아요)" onClick={() => onRemove(ref, hit?.sentence ?? "")} className="shrink-0 cursor-pointer self-start rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs opacity-0 transition-opacity duration-200 group-focus-within/ev:opacity-100 group-hover/ev:opacity-100 [@media(hover:none)]:opacity-100">🗑</button> : null;
-    if (!hit || !material) return <div key={key} data-ev-row={key} className="group/ev flex items-baseline gap-2"><p className="min-w-0 flex-1">담은 근거를 찾을 수 없어요.</p>{bin}</div>;
-    return <div key={key} data-ev-row={key} className="group/ev flex items-baseline gap-2"><div className="min-w-0 flex-1"><p>{material.title} · {ref.sentenceNo}번 문장: {hit.sentence}</p>{onInsert ? <button className="text-accent underline" onMouseDown={(e) => e.preventDefault()} onClick={() => onInsert(`<blockquote><p>${esc(hit.sentence)}</p></blockquote><p>${esc(citation(material))}</p>`, "quote", { materialId: material.id, chars: hit.sentence.length })}>인용 넣기</button> : null}</div>{bin}</div>;
+    const bin = onRemove ? <button type="button" data-ev-bin={key} aria-label="담은 근거 빼기" title="담은 근거 빼기 (5초 안에 되돌릴 수 있어요. 자료는 칸에 그대로 남아요)" onClick={() => onRemove(ref, hit?.sentence ?? "")} className="cursor-pointer whitespace-nowrap rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs text-ink-3 hover:bg-paper-2">빼기</button> : null;
+    return <div key={key} data-ev-row={key} className="rounded-xl border border-ok bg-ok-soft px-3.5 py-3">
+      <p className="truncate text-xs text-ink-3" title={material?.title}>{material?.title ?? "자료"} · {ref.sentenceNo}번 문장</p>
+      <p className="mt-1 text-[13px] leading-relaxed text-ink">{hit && material ? hit.sentence : "담은 근거를 찾을 수 없어요."}</p>
+      <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+        <span className="whitespace-nowrap text-xs font-semibold text-ok">✓ 담음</span>
+        {hit && material && onInsert ? <button type="button" className="cursor-pointer whitespace-nowrap rounded-full border border-accent bg-surface px-3 py-0.5 text-xs font-semibold text-accent hover:bg-accent-soft" onMouseDown={(e) => e.preventDefault()} onClick={() => onInsert(`<blockquote><p>${esc(hit.sentence)}</p></blockquote><p>${esc(citation(material))}</p>`, "quote", { materialId: material.id, chars: hit.sentence.length })}>인용 넣기</button> : null}
+        {bin}
+      </div>
+    </div>;
   })}</div>;
 }
