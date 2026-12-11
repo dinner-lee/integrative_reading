@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { track } from "@/lib/client/logger";
 import { clsx } from "../../ui";
 import { MiningSettings } from "../analysis/MiningSettings";
+import { useRoomCtx } from "../context";
 import { Analyze2Stage } from "./Analyze2Stage";
 
 /**
@@ -20,6 +21,20 @@ const TABS = [
 export function Analyze2Tabs() {
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("find");
   const [applied, setApplied] = useState(0);
+  // 「텍스트 마이닝 설정」 탭이 눈에 잘 안 띈다(사장님 12/11) → 한 번 열어 볼 때까지 은은한 고리(pulse). 모둠·학생별로 기억한다.
+  const { groupId, viewer } = useRoomCtx();
+  const seenKey = `analyze2:settings-seen:${groupId}:${viewer.id}`;
+  const [seen, setSeen] = useState(true); // 처음 그릴 땐 켜지 않는다(서버 그림과 어긋나지 않게)
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    try { setSeen(localStorage.getItem(seenKey) === "1"); } catch { /* 저장소가 막히면 고리 없이 */ }
+  }, [seenKey]);
+  useEffect(() => {
+    if (tab !== "settings" || seen) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSeen(true);
+    try { localStorage.setItem(seenKey, "1"); } catch { /* 이번 화면에서만 멈춤 */ }
+  }, [tab, seen, seenKey]);
   // 낱말 지도 창 등 다른 곳에서 「설정 열기」를 부를 수 있게: window.dispatchEvent(new Event("analyze2:open-settings"))
   useEffect(() => {
     const open = () => setTab("settings");
@@ -59,10 +74,19 @@ export function Analyze2Tabs() {
               setTab(t.key);
               track("analyze2.tab", { tab: t.key }, { stage: "analyze" });
             }}
-            className={clsx("pressable flex cursor-pointer items-center gap-2 rounded-full px-5 py-2.5 text-[15.5px] font-semibold transition-colors duration-200 max-sm:px-3.5 max-sm:text-[14px]", tab === t.key ? "bg-primary text-on-primary shadow" : "text-ink-2 hover:bg-paper-3 hover:text-ink")}
+            className={clsx("pressable relative flex cursor-pointer items-center gap-2 rounded-full px-5 py-2.5 text-[15.5px] font-semibold transition-colors duration-200 max-sm:px-3.5 max-sm:text-[14px]", tab === t.key ? "bg-primary text-on-primary shadow" : "text-ink-2 hover:bg-paper-3 hover:text-ink")}
           >
             <t.icon size={17} aria-hidden />
             {t.label}
+            {t.key === "settings" && !seen ? (
+              <>
+                {/* 2초마다 천천히 퍼졌다 사라지는 고리. 움직임 줄이기 설정이면 고리는 멈추고 작은 점만 */}
+                {/* ponytail: animate-ping 은 2배로 커져 알약에는 너무 커서 작은 keyframes 를 여기 둔다. globals.css 를 쓸 수 있게 되면 그리로 옮긴다. */}
+                <style>{"@keyframes a2-pulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(1.12,1.35);opacity:0}}"}</style>
+                <span aria-hidden data-testid="settings-pulse" className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-primary/70 [animation:a2-pulse_2s_ease-out_infinite] motion-reduce:hidden" />
+                <span aria-hidden data-testid="settings-pulse-dot" className="absolute right-2 top-1.5 size-2 rounded-full bg-primary" />
+              </>
+            ) : null}
           </button>
         ))}
       </div>
