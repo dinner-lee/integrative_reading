@@ -7,7 +7,7 @@ import { useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client/api";
 import { ACTIVITY_MODE_LABEL, METHODS, MODE_PROCESSES, STAGES, WRITING_MODES, type ActivityMode, type WritingMode } from "@/lib/stages";
 import { useDialog } from "../dialogs";
-import { Badge, Button, Card, Notice, Section, Sections, Segmented, clsx } from "../ui";
+import { Badge, Button, Card, Notice, STAGE_ICONS, Section, Sections, Segmented, clsx } from "../ui";
 import { MaterialsImport, StudentsImport } from "./BulkImport";
 import { useClassroom, type Group, type Student } from "./ClassroomContext";
 import { PageHeader } from "./TeacherShell";
@@ -407,10 +407,11 @@ export function ActivitySettings() {
                   aria-pressed={on}
                   onClick={() => patch({ openStages: on ? c.openStages.filter((x) => x !== s.key) : [...c.openStages, s.key] })}
                   className={clsx(
-                    "pressable rounded-full border px-3.5 py-1.5 text-sm",
+                    "pressable inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm",
                     on ? "border-primary bg-primary font-semibold text-on-primary" : "border-line bg-surface text-ink-2 hover:bg-paper-2",
                   )}
                 >
+                  {(() => { const Icon = STAGE_ICONS[s.key]; return <Icon aria-hidden size={14} strokeWidth={1.75} className="shrink-0" />; })()}
                   {i + 1}. {s.label}
                 </button>
               );

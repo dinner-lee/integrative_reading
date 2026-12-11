@@ -1,7 +1,7 @@
 "use client";
 
 import { useUpdateMyPresence } from "./live";
-import { ArrowLeft, Atom, Check, ChevronDown, Lock, MessageCircle, Pencil, RotateCcw, Search, StickyNote, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Lock } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -11,7 +11,7 @@ import { STAGES, type StageKey } from "@/lib/stages";
 import { Logo } from "../Logo";
 import { springs } from "../motion";
 import { SettingsMenu } from "../SettingsMenu";
-import { Badge, StepNum, clsx } from "../ui";
+import { Badge, STAGE_ICONS, StepNum, clsx } from "../ui";
 import { useRoomCtx } from "./context";
 import { prefetchGroup } from "./hooks";
 import { ScaffoldGuide } from "./ScaffoldGuide";
@@ -117,7 +117,8 @@ export function StageShell({
             <div className="flex h-11 shrink-0 items-center">
               <Logo size={26} />
             </div>
-            <div className="flex h-11 min-w-0 items-center gap-2">
+            {/* lg~xl(1024~1279)에선 단계 막대(아이콘 포함 874px)에 밀려 수업명이 몇 px 로 찌그러져서 숨긴다 */}
+            <div className="flex h-11 min-w-0 items-center gap-2 lg:max-xl:hidden">
               <p className="brand truncate text-[22px] leading-none">{title}</p>
               {badge ? <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">{badge}</div> : null}
             </div>
@@ -171,9 +172,6 @@ export function StageShell({
 }
 
 export { Badge as HeaderBadge };
-
-/** 단계 탭의 선 아이콘(한 가지 색 = 글자색, 지금 단계만 테마색) */
-const STAGE_ICONS: Record<StageKey, LucideIcon> = { plan: MessageCircle, collect: Search, analyze: Atom, organize: StickyNote, write: Pencil, reflect: RotateCcw };
 
 /** 상단 둥근 막대의 단계 탭. 학생 화면과 「예시 보기」 창이 같은 것을 쓴다. */
 export function StageTabs({ stages, openStages, stage, onGo, groupKey }: { stages: readonly (typeof STAGES)[number][]; openStages: readonly string[]; stage: StageKey; onGo: (k: StageKey) => void; groupKey: string }) {
