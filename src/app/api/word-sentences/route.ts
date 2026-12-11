@@ -29,7 +29,7 @@ export async function POST(req: Request) {
     const clean = (s: string) => redactCoachText(s, identities);
     const t = Date.now();
     const result = await aiSentences({ words: body.data.words, topic: clean(body.data.topic), question: clean(body.data.question), evidence: body.data.evidence.map(clean) });
-    await logEvent({ ...base, type: "wordsentence.response", payload: { words, shown: result?.sentences.length ?? 0, model: result?.model ?? null, ms: Date.now() - t, cached: !!result?.cached, failed: !result } });
+    await logEvent({ ...base, type: "wordsentence.response", payload: { words, shown: result?.sentences.length ?? 0, model: result?.model ?? null, provider: result?.provider ?? null, kept: result?.kept ?? 0, raw: result?.raw ?? 0, ms: Date.now() - t, cached: !!result?.cached, failed: !result } });
     return result ? Response.json({ ok: true, sentences: result.sentences, model: result.model }) : failure();
   } catch {
     return failure();

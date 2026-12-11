@@ -35,7 +35,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           {themeInitScript}
         </Script>
       </head>
-      <body className="min-h-full">
+      {/* 브라우저 확장이 body 에 속성(ap-style 등)을 먼저 붙이면 개발 화면에 「1 Issue」(hydration 불일치)가 뜬다 — body 속성만 무시 */}
+      <body className="min-h-full" suppressHydrationWarning>
         <Providers>
           <div>{children}</div>
         </Providers>

@@ -1,5 +1,6 @@
 /** 낱말 지도 「문장 만들기」 거르기 점검: npx tsx scripts/check-word-sentences.ts */
 import assert from "node:assert/strict";
+import { resetAiBreakers } from "../src/lib/ai-providers";
 import { aiSentences, cleanSentences, hasWord } from "../src/lib/word-sentences";
 
 const W = [{ text: "건축사", kind: "phrase" as const }, { text: "서명하다", kind: "predicate" as const, forms: ["서명한"] }];
@@ -25,10 +26,11 @@ assert.deepEqual(out, ["건축사가 서명하면 책임이 그에게 몰린다.
   // 모델 서버가 꺼졌으면 null(화면은 「AI 예시를 불러올 수 없어요」)
   const down = await aiSentences({ words: W, topic: "", question: "", evidence: [] }, { fetcher: async () => { throw new TypeError("fetch failed"); } });
   assert.equal(down, null);
+  resetAiBreakers(); // 위에서 꺼진 공급자는 몇 분 쉬게 되므로 시험에선 비운다
   // 5개가 안 되면 한 번 더 부르고, 모은 것을 돌려준다
   let calls = 0;
   const fake: typeof fetch = async () => { calls++; return new Response(JSON.stringify({ message: { content: JSON.stringify({ sentences: [`건축사가 ${calls}번째로 서명했다.`, "건축사가 서명한 도면이 문제였다.", "건축사만 남았다."] }) } })); };
-  const r = await aiSentences({ words: W, topic: "t1", question: "", evidence: [] }, { fetcher: fake, model: "fake" });
+  const r = await aiSentences({ words: W, topic: "t1", question: "", evidence: [] }, { fetcher: fake });
   assert.equal(calls, 2);
   assert.ok(r && r.sentences.length === 2, JSON.stringify(r)); // 「1번째」「2번째」는 지어낸 숫자로 빠지고 겹친 문장은 하나
   console.log("check-word-sentences OK");

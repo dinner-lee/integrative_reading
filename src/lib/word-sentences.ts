@@ -1,11 +1,11 @@
 /**
  * 낱말 지도 「✏ 문장 만들기」(시험용 반 88888 에서만): 고른 낱말 2~4개가 모두 든 예시 문장을
- * 이 맥의 작은 로컬 모델(ollama)로 만든다. 서버에서만 부른다(주소·모델은 학생 화면에 안 나간다).
+ * AI 공급자 사슬(외부 → 로컬 ollama, src/lib/ai-providers.ts)로 만든다. 서버에서만 부른다(주소·모델은 학생 화면에 안 나간다).
  * 원칙 메모: 이 앱의 코치는 「답을 대신 써 주지 않는다」. 사장님이 2026-12-10 직접 요청해서 예외로 만들되,
  * 화면에 「예시 · AI가 만든 문장」 딱지와 「골라서 내 말로 고쳐 쓰기」 안내를 붙인다.
  */
-export const SENTENCE_MODEL = process.env.SENTENCE_AI_MODEL || "gemma3:1b";
-const BASE = (process.env.SENTENCE_AI_BASE || "http://127.0.0.1:11434").replace(/\/$/, "");
+import { aiChain } from "./ai-providers";
+
 export const SENTENCE_FAILURE = "AI 예시를 불러올 수 없어요 — 자료 문장이나 직접 쓰기를 골라 주세요";
 export const SENTENCE_PER_MINUTE = 6;
 
@@ -78,45 +78,37 @@ export function sentencePrompt(input: SentenceInput, n: number) {
   ].filter((x, i, a) => x || a[i - 1]).join("\n");
 }
 
-const cache = new Map<string, { sentences: string[]; model: string }>();
+const cache = new Map<string, { sentences: string[]; model: string; provider: string }>();
 
-/** 예시 문장 5개 이상(못 채우면 한 번 더, 최대 2번). 모델을 못 쓰면 null */
-export async function aiSentences(input: SentenceInput, opts: { model?: string; fetcher?: typeof fetch; min?: number } = {}) {
-  const model = opts.model || SENTENCE_MODEL;
+/** 예시 문장 5개 이상(못 채우면 한 번 더, 최대 2번). 공급자 사슬(ai-providers): 외부 → 로컬 ollama. 모두 못 쓰면 null */
+export async function aiSentences(input: SentenceInput, opts: { fetcher?: typeof fetch; min?: number } = {}) {
   const min = opts.min ?? 5;
-  const key = JSON.stringify([model, sentencePrompt(input, 10)]); // 글귀를 고치면 캐시도 새로
+  const key = sentencePrompt(input, 10); // 글귀를 고치면 캐시도 새로
   const hit = cache.get(key);
-  if (hit) return { ...hit, tries: 0, cached: true };
+  if (hit) return { ...hit, tries: 0, cached: true, raw: 0, kept: 0, ms: 0 };
   const context = [input.topic, input.question, ...input.evidence].join(" ");
   const got: string[] = [];
-  let tries = 0;
+  let tries = 0, model = "", provider = "", raw = 0, kept = 0, ms = 0;
   for (; tries < 2 && got.length < min; tries++) {
-    try {
-      const res = await (opts.fetcher ?? fetch)(`${BASE}/api/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(45_000),
-        body: JSON.stringify({
-          model, stream: false, think: false,
-          format: { type: "object", properties: { sentences: { type: "array", items: { type: "string" } } }, required: ["sentences"] },
-          options: { temperature: tries ? 0.6 : Number(process.env.SENTENCE_AI_TEMP ?? 0.4), num_predict: 1400 },
-          messages: [
-            { role: "system", content: "너는 고등학생 글쓰기 수업에서 예시 문장을 만드는 도우미다. 한국어로만 쓴다. JSON {\"sentences\": [문장들]} 으로만 답한다." },
-            { role: "user", content: sentencePrompt(input, 10) },
-          ],
-        }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { message?: { content?: string } };
-      const parsed = JSON.parse(data.message?.content ?? "{}") as { sentences?: unknown };
-      for (const s of cleanSentences(Array.isArray(parsed.sentences) ? parsed.sentences : [], input.words, context, input.evidence)) if (!got.some((g) => squash(g) === squash(s))) got.push(s);
-    } catch (error) {
-      console.warn(`[word-sentences] ${model}: ${error instanceof Error ? error.message : "error"}`);
-      if (!got.length && tries === 0 && !(error instanceof SyntaxError)) return null; // 서버 꺼짐·모델 없음: 한 번 더 해도 같다
-    }
+    const r = await aiChain([
+      { role: "system", content: "너는 고등학생 글쓰기 수업에서 예시 문장을 만드는 도우미다. 한국어로만 쓴다. JSON {\"sentences\": [문장들]} 으로만 답한다." },
+      { role: "user", content: sentencePrompt(input, 10) },
+    ], (data) => {
+      const list = data && typeof data === "object" && Array.isArray((data as { sentences?: unknown }).sentences) ? (data as { sentences: unknown[] }).sentences : [];
+      const ok = cleanSentences(list, input.words, context, input.evidence);
+      return ok.length ? { ok, raw: list.length } : null; // 하나도 못 건지면 다음 공급자로
+    }, {
+      task: "word-sentences", fetcher: opts.fetcher, maxTokens: 1400,
+      temperature: tries ? 0.6 : Number(process.env.SENTENCE_AI_TEMP ?? 0.4),
+      schema: { type: "object", properties: { sentences: { type: "array", items: { type: "string" } } }, required: ["sentences"] },
+    });
+    if (!r) continue;
+    ({ model, provider } = r);
+    raw += r.value.raw; kept += r.value.ok.length; ms += r.ms;
+    for (const s of r.value.ok) if (!got.some((g) => squash(g) === squash(s))) got.push(s);
   }
   if (!got.length) return null;
-  const out = { sentences: got.slice(0, 8), model };
+  const out = { sentences: got.slice(0, 8), model, provider };
   if (got.length >= min) cache.set(key, out);
-  return { ...out, tries, cached: false };
+  return { ...out, tries, cached: false, raw, kept, ms };
 }

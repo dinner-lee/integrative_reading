@@ -15,7 +15,7 @@ import type { Material } from "../types";
 
 /*
  * 낱말 지도 「✏ 문장 만들기」(시험용 반 88888 에서만): 이어진 낱말 2~4개를 고르면
- * ① 자료에서 그 낱말이 모두 든 실제 문장(AI 아님) ② 작은 로컬 모델이 만든 예시 문장 5개 이상 ③ 직접 쓰기 중 하나를 골라
+ * ① 자료에서 그 낱말이 모두 든 실제 문장(AI 아님) ② AI(외부 → 로컬 순서)가 만든 예시 문장 5개 이상 ③ 직접 쓰기 중 하나를 골라
  * 「주장–근거 짝 맞추기」 판의 새 줄 ① 주장으로 보낸다. 자료 문장을 고르면 그 문장은 근거 카드로도 붙는다.
  */
 type Hit = { materialId: string; sentenceNumber: number; sentence: string };
@@ -143,7 +143,7 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
           <AnimatePresence mode="wait" initial={false}>
             {ai.state === "loading" ? (
               <motion.div key="l" data-testid="sentence-loading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="flex flex-col items-center justify-center gap-2 rounded-[12px] bg-paper-2 py-8 text-ink-2" role="status">
-                <Spinner /> ⏳ 문장 만드는 중… <span className="text-[12px] text-ink-3">이 컴퓨터의 작은 AI가 만들어요 (몇 초)</span>
+                <Spinner /> ⏳ 문장 만드는 중… <span className="text-[12px] text-ink-3">AI가 만들어요 (몇 초)</span>
               </motion.div>
             ) : ai.state === "fail" ? (
               <motion.p key="f" data-testid="sentence-ai-fail" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="rounded-[12px] bg-warn-soft px-3.5 py-2.5 text-[13px] text-ink">{ai.message}</motion.p>
@@ -152,7 +152,7 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
                 {ai.sentences.map((s, i) => (
                   <label key={i} className={RADIO} data-choice="ai">
                     <input type="radio" name="sentence" value={`a:${i}`} checked={pick === `a:${i}`} onChange={() => setPick(`a:${i}`)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
-                    <span className="min-w-0 flex-1">{s} <span className="ml-1 inline-block whitespace-nowrap rounded-full border border-line px-2 py-0.5 align-middle text-[11px] text-ink-3" title={`이 컴퓨터의 작은 AI(${ai.model})가 만든 예시예요`}>예시 · AI가 만든 문장</span></span>
+                    <span className="min-w-0 flex-1">{s} <span className="ml-1 inline-block whitespace-nowrap rounded-full border border-line px-2 py-0.5 align-middle text-[11px] text-ink-3" title={`AI(${ai.model})가 만든 예시예요`}>예시 · AI가 만든 문장</span></span>
                   </label>
                 ))}
               </motion.div>
