@@ -70,7 +70,7 @@ function convexHull<T extends { x: number; y: number }>(points: T[]): T[] {
   return [...half(ps), ...half([...ps].reverse())];
 }
 
-export function Graph({ data, selected, select, label = "생각 지도", sphere, dimension = 3, onBackground, ballScale = 1, onContext, faded, picked }: { data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; dimension?: 2 | 3; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number; /** 구를 오른쪽 마우스로 누르거나(터치: 길게) 했을 때 */ onContext?: (node: Node, x: number, y: number) => void; /** 흐리게 둘 점(낱말 지도: 고른 주제가 아닌 낱말) */ faded?: Set<string>; /** 주황 고리로 표시할 점(낱말 지도 「문장 만들기」에서 고른 낱말) */ picked?: ReadonlySet<string> }) {
+export function Graph({ data, selected, select, label = "생각 지도", sphere, dimension = 3, onBackground, ballScale = 1, onContext, faded, picked, fitInset }: { /** 맞출 때 비워 둘 아래·오른쪽 화면 픽셀(지도 위에 떠 있는 설정 띠·확대 단추 자리) */ fitInset?: { bottom: number; right: number }; data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; dimension?: 2 | 3; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number; /** 구를 오른쪽 마우스로 누르거나(터치: 길게) 했을 때 */ onContext?: (node: Node, x: number, y: number) => void; /** 흐리게 둘 점(낱말 지도: 고른 주제가 아닌 낱말) */ faded?: Set<string>; /** 주황 고리로 표시할 점(낱말 지도 「문장 만들기」에서 고른 낱말) */ picked?: ReadonlySet<string> }) {
   const dimensionRef = useRef(dimension);
   useEffect(() => { dimensionRef.current = dimension; }, [dimension]);
   const projection = useRef(dimension === 3 ? 1 : 0);
@@ -85,6 +85,8 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   const reduced = useRef(false);
   const autoFit = useRef(true); // 처음 열 때 그래프 전체를 창에 맞춘다. 학생이 줌·이동하면 멈춘다.
   const sizeRef = useRef({ width: 600, height: 440 });
+  const insetRef = useRef(fitInset);
+  useEffect(() => { insetRef.current = fitInset; }, [fitInset]);
   const [hover, setHover] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<{ model: { points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null; view: { x: number; y: number; scale: number; angle: number; tilt: number } }>({ model: null, view: { x: 0, y: 0, scale: 1, angle: 0, tilt: 0 } });
   const [size, setSize] = useState({ width: 600, height: 440 });
@@ -160,9 +162,10 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
         let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
         for (const p of turned) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
         const { width, height } = sizeRef.current;
-        const padX = LABEL_W + 40, padTop = 50, padBottom = 40 + LABEL_PX * 1.2 * 2;
+        const inset = insetRef.current ?? { bottom: 0, right: 0 };
+        const padX = LABEL_W + 40 + inset.right, padTop = 50, padBottom = Math.max(40 + LABEL_PX * 1.2 * 2, inset.bottom + 24);
         const fit = clamp(Math.min(Math.max(width - padX, width * 0.35) / Math.max(x1 - x0, 1), Math.max(height - padTop - padBottom, height * 0.35) / Math.max(y1 - y0, 1)), 1 / 128, 2);
-        v.scale = v.target = fit; v.x = -((x0 + x1) / 2) * fit; v.y = -((y0 + y1) / 2) * fit - (padBottom - padTop) / 2;
+        v.scale = v.target = fit; v.x = -((x0 + x1) / 2) * fit - inset.right / 2; v.y = -((y0 + y1) / 2) * fit - (padBottom - padTop) / 2;
       }
       const next = reduced.current ? v.target : v.scale * 0.85 + v.target * 0.15;
       const ratio = next / v.scale;

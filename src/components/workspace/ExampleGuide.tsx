@@ -34,7 +34,7 @@ export function ExampleGuide() {
 }
 
 /**
- * 예시 창 위쪽 가운데 토스트 「📖 예시예요 · 읽기 전용이에요」: 마우스가 창에 들어올 때와 고치려는 동작(입력칸 누르기·글자 치기) 때.
+ * 예시 창 위쪽 가운데(단계 탭 줄 바로 아래) 토스트 「📖 예시예요 · 읽기 전용이에요」: 마우스가 창에 들어올 때와 고치려는 동작(입력칸 누르기·글자 치기) 때.
  * 아래 띠와 같은 색(bg-warn)·반투명(85%)이라 밑 내용이 비친다. 2.5초 뒤 사라지고, 한 번 뜨면 20초 동안은 다시 안 뜬다.
  */
 function ReadOnlyToast() {
@@ -62,7 +62,7 @@ function ReadOnlyToast() {
   return (
     <AnimatePresence>
       {show ? (
-        <motion.p key="ro" role="status" data-testid="example-readonly-toast" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }} className="pointer-events-none fixed left-1/2 top-3 z-[70] -translate-x-1/2 rounded-full bg-warn/85 px-4 py-1.5 text-sm font-bold whitespace-nowrap text-white shadow-lg">
+        <motion.p key="ro" role="status" data-testid="example-readonly-toast" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }} className="pointer-events-none fixed left-1/2 top-[72px] z-[70] -translate-x-1/2 rounded-full bg-warn/85 px-4 py-1.5 text-sm font-bold whitespace-nowrap text-white shadow-lg">
           📖 예시예요 · 읽기 전용이에요
         </motion.p>
       ) : null}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, ChevronDown, CircleHelp, EyeOff, Maximize2, Minimize2, Minus, Settings, SquareArrowOutUpRight, Undo2, X } from "lucide-react";
@@ -133,6 +133,15 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const [menu, setMenu] = useState<{ id: string; text: string; x: number; y: number; ghost?: boolean } | null>(null);
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false); // ? 단추: 조작 안내 상자
+  // 맞춤: 아래 「보기 설정」 띠(실제 높이를 잰다)와 오른쪽 +/− 단추 줄(폭 52px)에 구가 깔리지 않게 그 자리를 비우고 맞춘다
+  const [fitInset, setFitInset] = useState({ bottom: 44, right: 52 });
+  const barObserver = useRef<ResizeObserver | null>(null);
+  const barRef = useCallback((el: HTMLDivElement | null) => {
+    barObserver.current?.disconnect();
+    if (!el) return;
+    barObserver.current = new ResizeObserver(() => setFitInset((cur) => { const bottom = Math.round(el.offsetHeight + 12); return cur.bottom === bottom ? cur : { bottom, right: 52 }; }));
+    barObserver.current.observe(el);
+  }, []);
   useEffect(() => {
     if (!helpOpen) return;
     const close = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === "Escape" : !(e.target as Element | null)?.closest?.("[data-wordmap-help], [data-testid=wordmap-help-toggle]")) setHelpOpen(false); };
@@ -415,7 +424,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             document.body,
           ) : null}
           {/* 보기 설정(차원·묶음 수·구 크기): 「⚙ 보기 설정」을 누르면 펼친다 — 기본 접힘, 펼침 상태는 학생별로 기억 */}
-          <div className="absolute bottom-3 right-16 z-10 flex max-w-[calc(100%-5rem)] flex-col items-end gap-1.5 text-[11.5px] text-white">
+          <div ref={barRef} className="absolute bottom-3 right-16 z-10 flex max-w-[calc(100%-5rem)] flex-col items-end gap-1.5 text-[11.5px] text-white">
           <AnimatePresence initial={false}>
           {prefs.settingsOpen ? (
           <motion.div key="bar" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.2 }} data-testid="wordmap-ball" className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[14px] bg-[#292933]/90 px-3 py-1.5" title="구 크기 ( [ 줄이기 · ] 키우기 )">
@@ -448,6 +457,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             label="낱말 지도"
             sphere
             ballScale={prefs.ball / 100}
+            fitInset={fitInset}
             faded={faded}
             picked={compose ? pickedSet : undefined}
             onContext={canHide ? (n, x, y) => setMenu({ id: n.id, text: n.text, x, y, ghost: n.ghost }) : undefined}
