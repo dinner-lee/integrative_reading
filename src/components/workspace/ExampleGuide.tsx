@@ -1,7 +1,8 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { EXAMPLES } from "@/lib/scaffold-examples";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { track } from "@/lib/client/logger";
@@ -32,6 +33,43 @@ export function ExampleGuide() {
   </>;
 }
 
+/**
+ * 예시 창 위쪽 가운데 토스트 「📖 예시예요 · 읽기 전용이에요」: 마우스가 창에 들어올 때와 고치려는 동작(입력칸 누르기·글자 치기) 때.
+ * 아래 띠와 같은 색(bg-warn)·반투명(85%)이라 밑 내용이 비친다. 2.5초 뒤 사라지고, 한 번 뜨면 20초 동안은 다시 안 뜬다.
+ */
+function ReadOnlyToast() {
+  const [show, setShow] = useState(false);
+  const last = useRef(-Infinity);
+  useEffect(() => {
+    let hideTimer = 0;
+    const pop = () => {
+      if (performance.now() - last.current < 20_000) return;
+      last.current = performance.now();
+      setShow(true);
+      window.clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => setShow(false), 2500);
+    };
+    // 창 밖에서 들어올 때(relatedTarget 없음) · 처음 마우스를 움직일 때
+    const enter = (e: PointerEvent) => { if (!e.relatedTarget) pop(); };
+    const first = () => { pop(); window.removeEventListener("pointermove", first); };
+    const edit = (e: Event) => { if ((e.target as Element | null)?.closest?.("input, textarea, select, [contenteditable=true]")) pop(); };
+    window.addEventListener("pointerover", enter);
+    window.addEventListener("pointermove", first);
+    window.addEventListener("pointerdown", edit, true);
+    window.addEventListener("keydown", edit, true);
+    return () => { window.clearTimeout(hideTimer); window.removeEventListener("pointerover", enter); window.removeEventListener("pointermove", first); window.removeEventListener("pointerdown", edit, true); window.removeEventListener("keydown", edit, true); };
+  }, []);
+  return (
+    <AnimatePresence>
+      {show ? (
+        <motion.p key="ro" role="status" data-testid="example-readonly-toast" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }} className="pointer-events-none fixed left-1/2 top-3 z-[70] -translate-x-1/2 rounded-full bg-warn/85 px-4 py-1.5 text-sm font-bold whitespace-nowrap text-white shadow-lg">
+          📖 예시예요 · 읽기 전용이에요
+        </motion.p>
+      ) : null}
+    </AnimatePresence>
+  );
+}
+
 const NOTICE = "이 화면의 자료와 출처는 모두 가상이에요. 눌러 보고 써 봐도 학생 작업에는 저장되지 않아요.";
 const ALL = STAGES.map((s) => s.key);
 
@@ -53,6 +91,7 @@ export function ExampleWorkspace({ initialStage }: { initialStage: StageKey }) {
       {/* 예시 창 표시: 화면 가장자리 굵은 테두리 + 오른쪽 아래 띠(가운데 아래는 알림 자리) */}
       <div aria-hidden className="pointer-events-none fixed inset-0 z-50 border-[6px] border-warn" />
       <p role="status" className="pointer-events-none fixed bottom-0 right-6 z-50 rounded-t-xl bg-warn px-5 py-1 text-sm font-bold text-white shadow">📖 예시 보기 · 읽기 전용</p>
+      <ReadOnlyToast />
       {/* 예시 세트를 바꾸면 데이터만 바뀌고 보던 단계는 그대로 */}
       <ExampleProvider index={example}>
         {tutorial && SCAFFOLD_CONFIG.stepGuide ? <StepGuide /> : null}
