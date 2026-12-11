@@ -103,8 +103,8 @@ function Bar({ value, mark, tone = "bg-accent/25" }: { value: number; mark?: num
  * 색·크기·진하기도 WordMap 과 같은 규칙: 묶음 색(연결선 모듈성, 자동 묶음 수) · LDA 면 주제 색 · 크기 = 영향력 · 진하기 = 낱말 개성.
  * 끌어 고정·숨기기·문장 만들기는 미리보기라 뺐다.
  */
-const MAP_INSET = { top: 36, bottom: 26, right: 0 }; // 3D/2D 단추·아래 설명 줄 자리는 비워 두고 맞춘다
-function MiniMap({ rows, focus, onPick, topics, side }: { rows: Row[]; focus: string | null; onPick: (t: string) => void; topics?: Side["topics"]; side?: Side }) {
+const MAP_INSET = { top: 36, bottom: 40, right: 0 }; // 3D/2D 단추·아래 설명 줄 자리는 비워 두고 맞춘다
+function MiniMap({ rows, below = [], focus, onPick, topics, side }: { rows: Row[]; /** 최소 횟수 미만 낱말: 흐린 점선 구로 같이 보인다 */ below?: Row[]; focus: string | null; onPick: (t: string) => void; topics?: Side["topics"]; side?: Side }) {
   const [dimension, setDimension] = useState<2 | 3>(3);
   const graph = useMemo(() => {
     const idOf = new Map((side?.nodes ?? []).map((n) => [n.text, n.id ?? n.text]));
@@ -114,23 +114,24 @@ function MiniMap({ rows, focus, onPick, topics, side }: { rows: Row[]; focus: st
     const nodes: Node[] = rows.map((r, i) => ({ id: idOf.get(r.text) ?? r.text, type: "s", text: r.text, kind: r.kind === "predicate" ? "서술어" : "낱말", size: r.count, r: 16 + 28 * sizeOf(r.influence), tone: 0.35 + 0.65 * toneOf(r.distinctiveness),
       color: lda ? (typeof r.topic === "number" ? MAP_TOPIC_COLORS[Math.max(0, topics!.findIndex((t) => t.id === r.topic)) % MAP_TOPIC_COLORS.length] : "#8a8a96") : SPHERE_COLORS[i % SPHERE_COLORS.length] }));
     const ids = new Set(nodes.map((n) => n.id));
+    const faint: Node[] = below.filter((r) => !ids.has(idOf.get(r.text) ?? r.text)).map((r) => ({ id: idOf.get(r.text) ?? r.text, type: "s", text: r.text, kind: `최소 횟수 미만 (${r.count}회)`, size: r.count, r: 9, tone: 1, color: "#8a8a96", dashed: true }));
     const links: Link[] = (side?.links ?? []).filter((l) => ids.has(l.source) && ids.has(l.target)).map((l) => ({ source: l.source, target: l.target, w: l.w, words: [], width: l.w, dashed: l.semantic }));
     // 묶기: 낱말 지도 기본값(자동 묶음 수)과 같게. LDA 면 주제 색을 그대로 둔다
     if (nodes.length >= MIN_GROUP_WORDS) {
       const { levels, auto } = graphGroupLevels(nodes, links);
       const level = levels.get(auto);
-      if (level) return { links, nodes: nodes.map((n) => { const g = level.assign.get(n.id); return g === undefined ? n : { ...n, group: g, color: lda ? n.color : MAP_TOPIC_COLORS[g % MAP_TOPIC_COLORS.length] }; }) };
+      if (level) return { links, nodes: [...nodes.map((n) => { const g = level.assign.get(n.id); return g === undefined ? n : { ...n, group: g, color: lda ? n.color : MAP_TOPIC_COLORS[g % MAP_TOPIC_COLORS.length] }; }), ...faint] };
     }
-    return { nodes, links };
-  }, [rows, side, topics]);
+    return { nodes: [...nodes, ...faint], links };
+  }, [rows, below, side, topics]);
   const byText = useMemo(() => new Map(graph.nodes.map((n) => [n.text, n.id])), [graph]);
-  if (!rows.length) return <p className="p-4 text-[13px] text-ink-3">지도에 올라갈 낱말이 없어요. 기준을 낮추거나 올릴 개수를 늘려 보세요.</p>;
+  if (!rows.length && !below.length) return <p className="p-4 text-[13px] text-ink-3">지도에 올라갈 낱말이 없어요. 기준을 낮추거나 올릴 개수를 늘려 보세요.</p>;
   return (
     <div className="flex h-full flex-col overflow-hidden bg-[#292933] text-white">
       <div className="relative min-h-0 flex-1 overflow-hidden" data-testid="ms-map" data-graph-keys tabIndex={0}>
-        <Graph data={graph} dimension={dimension} label={`낱말 지도 미리보기: 낱말 ${rows.length}개`} sphere fitInset={MAP_INSET} selected={focus ? byText.get(focus) ?? null : null} select={(n) => onPick(n.text)} />
+        <Graph data={graph} dimension={dimension} label={`낱말 지도 미리보기: 낱말 ${rows.length}개`} sphere fitInset={MAP_INSET} ballScale={below.length ? 0.7 : 1} selected={focus ? byText.get(focus) ?? null : null} select={(n) => onPick(n.text)} />
         <button type="button" data-testid="ms-map-dim" onClick={() => setDimension((d) => (d === 3 ? 2 : 3))} title={dimension === 3 ? "2D(평면)로 보기" : "3D(돌리기)로 보기"} className="absolute right-2 top-2 cursor-pointer rounded-full bg-[#454552]/90 px-2.5 py-1 text-[11.5px] font-semibold hover:bg-[#5a5a68]">{dimension === 3 ? "3D → 2D" : "2D → 3D"}</button>
-        <p className="pointer-events-none absolute inset-x-0 bottom-0 bg-[#292933]/85 px-3 py-1 text-[11.5px] text-gray-300">낱말 지도와 같은 그림이에요. 크기 = 영향력 · 진하기 = 낱말 개성 · 색 = {topics?.length ? "주제" : "묶음"}.</p>
+        <p className="pointer-events-none absolute inset-x-0 bottom-0 bg-[#292933]/85 px-3 py-1 text-[11.5px] text-gray-300">크기 = 영향력 · 진하기 = 낱말 개성 · 색 = {topics?.length ? "주제" : "묶음"}{below.length ? <> · <span data-testid="ms-map-below-legend" className="whitespace-nowrap"><span aria-hidden className="mr-0.5 inline-block size-2.5 rounded-full border border-dashed border-[#c4c4cf] align-[-1px] opacity-80" />흐린 점선 = 최소 횟수 미만(지도에 안 들어감)</span></> : null}</p>
       </div>
       {topics?.length ? (
         <ul className="max-h-[38%] shrink-0 space-y-0.5 overflow-auto px-3 pb-1 pt-1 text-[11.5px]" data-testid="ms-topics">
@@ -273,7 +274,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
     const val = (r: (typeof all)[number]) => (sort.col === "rank" ? (r.rank ?? 9999) : sort.col === "status" ? STATUS[r.status].order : r[sort.col]);
     if (sort.col !== "rank" || !sort.asc) tops.sort((x, y) => { const a = val(x), b = val(y); return (typeof a === "string" ? a.localeCompare(b as string, "ko") : (a as number) - (b as number)) * dir; });
     const tally = Object.fromEntries((Object.keys(STATUS) as Status[]).map((k) => [k, all.filter((r) => r.status === k).length])) as Record<Status, number>;
-    return { tops, kids, tally, most: Math.max(1, ...all.map((r) => r.count)), onMap: all.filter((r) => r.status === "map") };
+    return { tops, kids, tally, most: Math.max(1, ...all.map((r) => r.count)), onMap: all.filter((r) => r.status === "map"), below: all.filter((r) => r.status === "below").sort((x, y) => y.count - x.count).slice(0, 20) }; // ponytail: 미리보기엔 미달 낱말 20개까지(작은 창이라 많으면 지도가 화면 밖으로 퍼진다)
   }, [preview, sort, need, onlyPhrases]);
 
   // 되돌리기(⌘Z)·다시 하기(⌘⇧Z): 설정을 바꿀 때마다 앞 상태를 쌓는다. 슬라이더를 끄는 동안(0.6초 안 같은 값)은 한 단계로 묶는다.
@@ -544,7 +545,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
         </table>
       </div>
     ),
-    map: <MiniMap rows={table.onMap} focus={focus} onPick={(t) => setPicked(t)} topics={preview?.after.topics} side={preview?.after} />,
+    map: <MiniMap rows={table.onMap} below={table.below} focus={focus} onPick={(t) => setPicked(t)} topics={preview?.after.topics} side={preview?.after} />,
     excluded: (
       <div className="p-3.5">
         <p className="text-[12.5px] text-ink-3">자동으로 못 거른 말을 손으로 빼요. ✕를 누르면 되살아나요.</p>
