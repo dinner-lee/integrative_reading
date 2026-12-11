@@ -3,7 +3,8 @@
 import { Eye, LogOut, Move, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import type { RoomCtx } from "./context";
 import { api, ClientApiError } from "@/lib/client/api";
 import { startActivityTracking } from "@/lib/client/activity";
 import { track } from "@/lib/client/logger";
@@ -11,7 +12,7 @@ import { MenuItem, MenuSection } from "../SettingsMenu";
 import { ThemeToggle } from "../ThemeToggle";
 import { Button, Card, Notice, Spinner } from "../ui";
 import { PresenceBar } from "./Presence";
-import { GroupRoom, LiveProviders } from "./LiveProviders";
+import { GroupRoom, LiveProviders, SoloRoom } from "./LiveProviders";
 import { ExampleGuide } from "./ExampleGuide";
 import { StepGuide } from "./StepGuide";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
@@ -54,7 +55,7 @@ export async function logout(router: ReturnType<typeof useRouter>) {
   router.replace("/");
 }
 
-export function StudentWorkspace() {
+export function StudentWorkspace({ solo = false }: { solo?: boolean } = {}) {
   const router = useRouter();
   const { me, error, reload } = useMe();
   useEffect(() => startActivityTracking(), []);
@@ -84,8 +85,8 @@ export function StudentWorkspace() {
   const others = me.groups.filter((g) => g.id !== me.group!.id);
 
   return (
-    <LiveProviders>
-      <GroupRoom
+    <Wrap
+        solo={solo}
         roomId={me.group.roomId}
         ctx={{
           me,
@@ -98,7 +99,7 @@ export function StudentWorkspace() {
           stageModes: me.classroom.stageModes,
           space: { kind: "group" },
           canEdit: true,
-          canComment: true,
+          canComment: !solo,
           isOwnGroup: true,
         }}
       >
@@ -164,6 +165,17 @@ export function StudentWorkspace() {
             </>
           }
         />
+    </Wrap>
+  );
+}
+
+/** 함께쓰기 키가 있으면 Liveblocks 방, 없으면 연결 단계 없이 혼자 쓰기 */
+function Wrap({ solo, roomId, ctx, children }: { solo: boolean; roomId: string; ctx: RoomCtx; children: ReactNode }) {
+  if (solo) return <SoloRoom ctx={ctx}>{children}</SoloRoom>;
+  return (
+    <LiveProviders>
+      <GroupRoom roomId={roomId} ctx={ctx}>
+        {children}
       </GroupRoom>
     </LiveProviders>
   );

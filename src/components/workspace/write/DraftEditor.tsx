@@ -2,7 +2,7 @@
 
 import { Extension } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
-import { useExampleLive, useThreads } from "../live";
+import { useExampleLive, useSoloLive, useThreads } from "../live";
 import { AnchoredThreads, FloatingComposer, FloatingThreads, useLiveblocksExtension } from "@liveblocks/react-tiptap";
 import Placeholder from "@tiptap/extension-placeholder";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
@@ -19,22 +19,29 @@ type Props = { field: string; editable: boolean; placeholder: string; onEditor?:
 
 export function DraftEditor(props: Props) {
   const ex = useExampleLive();
+  const solo = useSoloLive();
+  if (solo) return <ExampleDraftEditor {...props} html="" />;
   const html = String((ex?.board.drafts as Record<string, string> | undefined)?.[props.field] ?? "");
   return ex ? <ExampleDraftEditor key={html} {...props} html={html} blocked={ex.blocked} /> : <LiveDraftEditor {...props} />;
 }
 
 /** 「예시 보기」: 같은 편집기·도구 모음에 예시 글을 띄우고, 고치려 하면 막고 알린다(Liveblocks 연결 없음) */
-function ExampleDraftEditor({ editable, placeholder, onEditor, html, blocked }: Props & { html: string; blocked: () => void }) {
+function ExampleDraftEditor({ editable, placeholder, onEditor, html, blocked }: Props & { html: string; blocked?: () => void }) {
   const editor = useEditor({
     immediatelyRender: false,
     editable,
     content: html,
     extensions: [
-      Extension.create({
-        name: "exampleReadOnly",
-        addCommands: () => ({ addPendingComment: () => () => (blocked(), true) }),
-        addProseMirrorPlugins: () => [new Plugin({ filterTransaction: (tr) => !tr.docChanged || (blocked(), false) })],
-      }),
+      // blocked 가 없으면(혼자 쓰기) 고치기를 막지 않는다
+      ...(blocked
+        ? [
+            Extension.create({
+              name: "exampleReadOnly",
+              addCommands: () => ({ addPendingComment: () => () => (blocked(), true) }),
+              addProseMirrorPlugins: () => [new Plugin({ filterTransaction: (tr) => !tr.docChanged || (blocked(), false) })],
+            }),
+          ]
+        : []),
       StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
       Placeholder.configure({ placeholder }),
     ],

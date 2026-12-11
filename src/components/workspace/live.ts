@@ -29,30 +29,51 @@ export const exampleClient = (board: Record<string, unknown>) => ({
 export const ExampleLive = createContext<ExampleLiveValue | null>(null);
 export const useExampleLive = () => useContext(ExampleLive);
 
+/** 혼자 쓰기(함께쓰기 키 없음): 방 Storage 를 이 탭 메모리의 Live 구조로 두고 읽고 쓴다. 다른 사람과 공유·저장되지 않음 */
+export type SoloLiveValue = {
+  root: { toJSON: () => unknown };
+  board: Record<string, unknown>;
+  self: ExampleLiveValue["self"];
+  mutate: (fn: (storage: unknown) => unknown) => unknown;
+  client: unknown;
+};
+export const SoloLive = createContext<SoloLiveValue | null>(null);
+export const useSoloLive = () => useContext(SoloLive);
+
 const noop = () => {};
 
 export const useStorage = ((selector: Parameters<typeof lb.useStorage>[0]) => {
+  const solo = useContext(SoloLive);
+  if (solo) return selector(solo.board as never);
   const ex = useContext(ExampleLive);
   return ex ? selector(ex.board as never) : lb.useStorage(selector);
 }) as typeof lb.useStorage;
 
 export const useMutation = ((cb: never, deps: unknown[]) => {
+  const solo = useContext(SoloLive);
+  if (solo) return (...args: unknown[]) => solo.mutate((storage) => (cb as unknown as (c: unknown, ...a: unknown[]) => unknown)({ storage, self: solo.self, others: [], setMyPresence: noop }, ...args));
   const ex = useContext(ExampleLive);
   return ex ? ex.blocked : lb.useMutation(cb, deps);
 }) as typeof lb.useMutation;
 
 export const useUpdateMyPresence = (() => {
+  const solo = useContext(SoloLive);
+  if (solo) return noop;
   const ex = useContext(ExampleLive);
   return ex ? noop : lb.useUpdateMyPresence();
 }) as typeof lb.useUpdateMyPresence;
 
 export const useOthers = ((selector?: Parameters<typeof lb.useOthers<unknown>>[0], eq?: Parameters<typeof lb.useOthers<unknown>>[1]) => {
+  const solo = useContext(SoloLive);
+  if (solo) return selector ? selector([] as never) : [];
   const ex = useContext(ExampleLive);
   if (ex) return selector ? selector([] as never) : [];
   return selector ? lb.useOthers(selector, eq) : lb.useOthers();
 }) as typeof lb.useOthers;
 
 export const useSelf = ((selector?: Parameters<typeof lb.useSelf<unknown>>[0], eq?: Parameters<typeof lb.useSelf<unknown>>[1]) => {
+  const solo = useContext(SoloLive);
+  if (solo) return selector ? selector(solo.self as never) : solo.self;
   const ex = useContext(ExampleLive);
   if (ex) return selector ? selector(ex.self as never) : ex.self;
   return selector ? lb.useSelf(selector, eq) : lb.useSelf();
@@ -60,21 +81,29 @@ export const useSelf = ((selector?: Parameters<typeof lb.useSelf<unknown>>[0], e
 
 const NO_THREADS = { threads: [], isLoading: false } as const;
 export const useThreads = ((options?: never) => {
+  const solo = useContext(SoloLive);
+  if (solo) return NO_THREADS;
   const ex = useContext(ExampleLive);
   return ex ? NO_THREADS : lb.useThreads(options);
 }) as typeof lb.useThreads;
 
 export const useBroadcastEvent = (() => {
+  const solo = useContext(SoloLive);
+  if (solo) return noop;
   const ex = useContext(ExampleLive);
   return ex ? noop : lb.useBroadcastEvent();
 }) as typeof lb.useBroadcastEvent;
 
 export const useEventListener = ((cb: never) => {
+  const solo = useContext(SoloLive);
+  if (solo) return;
   const ex = useContext(ExampleLive);
   if (!ex) lb.useEventListener(cb);
 }) as typeof lb.useEventListener;
 
 export const useClient = (() => {
+  const solo = useContext(SoloLive);
+  if (solo) return solo.client;
   const ex = useContext(ExampleLive);
   return ex ? ex.client : lb.useClient();
 }) as typeof lb.useClient;

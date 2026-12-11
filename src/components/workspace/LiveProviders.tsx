@@ -3,7 +3,9 @@
 import { LiveblocksProvider, RoomProvider } from "@liveblocks/react/suspense";
 import { ClientSideSuspense } from "@liveblocks/react";
 import { LiveblocksUiConfig } from "@liveblocks/react-ui";
-import type { ReactNode } from "react";
+import { LiveObject } from "@liveblocks/client";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { SoloLive, exampleClient, type SoloLiveValue } from "./live";
 import { Spinner } from "../ui";
 import { RoomCtxProvider, type RoomCtx } from "./context";
 import { initialStorage } from "./storage";
@@ -79,5 +81,33 @@ export function GroupRoom({ roomId, ctx, children }: { roomId: string; ctx: Room
         </ClientSideSuspense>
       </RoomCtxProvider>
     </RoomProvider>
+  );
+}
+
+/** 함께쓰기 키가 없을 때: 연결 단계 없이 바로 연다. 방 Storage 는 이 탭 메모리에만(새로고침하면 처음부터) */
+export function SoloRoom({ ctx, children }: { ctx: RoomCtx; children: ReactNode }) {
+  const rootRef = useRef<LiveObject<Record<string, never>> | null>(null);
+  if (!rootRef.current) rootRef.current = new LiveObject(initialStorage() as unknown as Record<string, never>);
+  const [ver, setVer] = useState(0);
+  const value = useMemo<SoloLiveValue>(() => {
+    const root = rootRef.current!;
+    const board = root.toJSON() as Record<string, unknown>;
+    return {
+      root,
+      board,
+      self: { id: ctx.viewer.id, info: { name: ctx.viewer.name, color: "#D97757", role: "student" }, presence: { stage: null, focus: null } },
+      client: exampleClient(board),
+      mutate: (fn) => {
+        const r = fn(root);
+        setVer((v) => v + 1);
+        return r;
+      },
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ver, ctx.viewer.id, ctx.viewer.name]);
+  return (
+    <SoloLive.Provider value={value}>
+      <RoomCtxProvider value={ctx}>{children}</RoomCtxProvider>
+    </SoloLive.Provider>
   );
 }
