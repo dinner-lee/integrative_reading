@@ -10,7 +10,7 @@ export const SENTENCE_FAILURE = "AI 예시를 불러올 수 없어요 — 자료
 export const SENTENCE_PER_MINUTE = 6;
 
 export type SentenceWord = { text: string; forms?: string[]; kind?: "phrase" | "predicate" };
-export type SentenceInput = { words: SentenceWord[]; topic: string; question: string; evidence: string[] };
+export type SentenceInput = { words: SentenceWord[]; topic: string; question: string; evidence: string[]; avoid?: string[] };
 
 const squash = (s: string) => s.replace(/\s+/g, "").toLowerCase();
 
@@ -75,6 +75,7 @@ export function sentencePrompt(input: SentenceInput, n: number) {
     "- 낱말 사이의 관계(원인과 결과, 주장과 이유, 비교, 반론 등)가 드러나게 쓰고, 문장마다 짜임을 다르게.",
     "- 자료에 없는 숫자·사람 이름·기관 이름은 지어내지 말 것.",
     "- 한 문장은 70자 안팎, 설명문 말투(~한다, ~이다)로 쓴다.",
+    input.avoid?.length ? `- 아래 문장은 이미 보여 줬다. 같거나 비슷한 문장은 쓰지 말고 짜임·표현을 새로 바꿀 것:\n${input.avoid.map((e) => `  · ${e}`).join("\n")}` : "",
   ].filter((x, i, a) => x || a[i - 1]).join("\n");
 }
 
@@ -95,11 +96,11 @@ export async function aiSentences(input: SentenceInput, opts: { fetcher?: typeof
       { role: "user", content: sentencePrompt(input, 10) },
     ], (data) => {
       const list = data && typeof data === "object" && Array.isArray((data as { sentences?: unknown }).sentences) ? (data as { sentences: unknown[] }).sentences : [];
-      const ok = cleanSentences(list, input.words, context, input.evidence);
+      const ok = cleanSentences(list, input.words, context, [...input.evidence, ...(input.avoid ?? [])]); // 이전 묶음과 겹친 문장도 뺀다
       return ok.length ? { ok, raw: list.length } : null; // 하나도 못 건지면 다음 공급자로
     }, {
       task: "word-sentences", fetcher: opts.fetcher, maxTokens: 1400,
-      temperature: tries ? 0.6 : Number(process.env.SENTENCE_AI_TEMP ?? 0.4),
+      temperature: input.avoid?.length ? 0.8 : tries ? 0.6 : Number(process.env.SENTENCE_AI_TEMP ?? 0.4),
       schema: { type: "object", properties: { sentences: { type: "array", items: { type: "string" } } }, required: ["sentences"] },
     });
     if (!r) continue;
@@ -111,4 +112,70 @@ export async function aiSentences(input: SentenceInput, opts: { fetcher?: typeof
   const out = { sentences: got.slice(0, 8), model, provider };
   if (got.length >= min) cache.set(key, out);
   return { ...out, tries, cached: false, raw, kept, ms };
+}
+
+/* ── 「✨ 내 문장 다듬기」: 학생이 직접 쓴 문장의 맞춤법·띄어쓰기·어색한 조사/어순만 아주 조금 ── */
+export const POLISH_FAILURE = "AI 다듬기를 불러올 수 없어요 — 지금 문장 그대로 써도 돼요";
+export const POLISH_TOO_FAR = "AI가 문장을 너무 많이 바꿔서 보여 주지 않았어요 — 지금 문장 그대로 쓰거나 다시 눌러 보세요";
+/** 이 비율(띄어쓰기 뺀 글자 편집 거리 ÷ 긴 쪽 길이)을 넘게 바꾸면 버린다 */
+export const POLISH_MAX_RATIO = 0.2;
+/** 말투(~다 / ~습니다·~요)가 바뀌었나 */
+const politeEnd = (s: string) => /(니다|요)[.!?]?$/.test(s.trim());
+
+const sentenceCount = (s: string) => s.trim().match(/[.!?。]+(?=\s|$)/g)?.length || 1;
+/** 띄어쓰기를 뺀 글자 편집 거리 비율(띄어쓰기만 고친 것은 0) */
+export function editRatio(a: string, b: string) {
+  const x = [...a.replace(/\s+/g, "")], y = [...b.replace(/\s+/g, "")];
+  if (!x.length && !y.length) return 0;
+  let prev = Array.from({ length: y.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= x.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= y.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[y.length] / Math.max(x.length, y.length);
+}
+
+export function polishPrompt(text: string) {
+  return [
+    "아래 학생 글에서 맞춤법·띄어쓰기·어색한 조사와 어순만 아주 조금 고쳐라.",
+    "- 새 내용 추가 금지. 뜻·낱말·말투(~다, ~요 등)는 그대로 둔다.",
+    `- 문장 수 그대로(${sentenceCount(text)}문장). 문장을 합치거나 나누지 않는다.`,
+    "- 고친 낱말은 최소로. 다른 낱말로 바꾸지 않는다(예: 「쓰면」을 「활용하면」으로 바꾸지 않는다). 「~다」를 「~습니다」로 바꾸지 않는다.",
+    "- 고칠 곳이 없으면 학생 글을 한 글자도 바꾸지 말고 그대로 돌려준다.",
+    "- 설명 없이 고친 글만 쓴다.",
+    "",
+    "보기) 학생 글: 나는 학교을 갔다. → {\"fixed\": \"나는 학교에 갔다.\"}",
+    "보기) 학생 글: 기술이 발전 하면서 일자리가 줄어들것 이다. → {\"fixed\": \"기술이 발전하면서 일자리가 줄어들 것이다.\"}",
+    "보기) 학생 글: 운동을 하면 건강해진다. → {\"fixed\": \"운동을 하면 건강해진다.\"}",
+    "",
+    `학생 글: ${text}`,
+  ].join("\n");
+}
+
+export type PolishResult = { state: "ok"; text: string; model: string } | { state: "same" } | { state: "far" };
+/** 다듬은 글. 원문과 같으면 same, 너무 많이 바꾸면(문장 수·숫자 달라짐 포함) 한 번 더 부르고 그래도면 far. AI를 못 쓰면 null */
+export async function aiPolish(text: string, opts: { fetcher?: typeof fetch } = {}): Promise<PolishResult | null> {
+  const src = text.replace(/\s+/g, " ").trim();
+  const nums = (s: string) => (s.match(/\d+(?:\.\d+)?/g) ?? []).sort().join(",");
+  let far = false;
+  for (let tries = 0; tries < 2; tries++) {
+    const r = await aiChain([
+      { role: "system", content: "너는 고등학생 글의 맞춤법 교정기다. 한국어로만 쓴다. JSON {\"fixed\": \"고친 글\"} 로만 답한다." },
+      { role: "user", content: polishPrompt(src) },
+    ], (data) => {
+      const f = data && typeof data === "object" ? (data as { fixed?: unknown }).fixed : undefined;
+      return typeof f === "string" && f.trim() ? f.replace(/\s+/g, " ").trim() : null;
+    }, {
+      task: "word-polish", fetcher: opts.fetcher, maxTokens: 600, temperature: tries ? 0.2 : 0,
+      localModel: process.env.POLISH_AI_MODEL || "qwen2.5:7b", // 12/11 견줘 봄: gemma3:1b·exaone3.5:2.4b 는 낱말·말투를 바꿨고 qwen2.5:7b 가 가장 덜 바꿨다(첫 호출만 7초)
+      schema: { type: "object", properties: { fixed: { type: "string" } }, required: ["fixed"] },
+    });
+    if (!r) return far ? { state: "far" } : null;
+    const fixed = r.value;
+    if (fixed === src || fixed === `${src}.`) return { state: "same" }; // 마침표 하나만 붙인 것은 고친 것이 아니다
+    if (editRatio(src, fixed) > POLISH_MAX_RATIO || sentenceCount(fixed) !== sentenceCount(src) || nums(fixed) !== nums(src) || politeEnd(fixed) !== politeEnd(src)) { far = true; continue; }
+    return { state: "ok", text: fixed, model: r.model };
+  }
+  return { state: "far" };
 }

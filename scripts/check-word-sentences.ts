@@ -1,7 +1,8 @@
 /** 낱말 지도 「문장 만들기」 거르기 점검: npx tsx scripts/check-word-sentences.ts */
 import assert from "node:assert/strict";
 import { resetAiBreakers } from "../src/lib/ai-providers";
-import { aiSentences, cleanSentences, hasWord } from "../src/lib/word-sentences";
+import { aiPolish, aiSentences, cleanSentences, editRatio, hasWord } from "../src/lib/word-sentences";
+import { diffWords } from "../src/lib/word-diff";
 
 const W = [{ text: "건축사", kind: "phrase" as const }, { text: "서명하다", kind: "predicate" as const, forms: ["서명한"] }];
 assert.ok(hasWord("건축사가 도면에 서명했다.", W[1]));
@@ -21,6 +22,12 @@ const out = cleanSentences([
   42,
 ], W, ctx, ["건축사는 도면에 서명해야 한다는 법이 있다."]);
 assert.deepEqual(out, ["건축사가 서명하면 책임이 그에게 몰린다.", "건축사가 12% 아낀 도면에 서명했다."]);
+// 「다른 표현 다시 생성」: 이전 묶음(avoid)에 있던 문장은 다시 안 나온다
+assert.deepEqual(cleanSentences(["건축사가 서명하면 책임이 그에게 몰린다.", "건축사는 서명한 뒤에 책임을 진다."], W, "", ["건축사가 서명하면 책임이 그에게 몰린다."]), ["건축사는 서명한 뒤에 책임을 진다."]);
+// 「내 문장 다듬기」: 띄어쓰기만 고친 것은 0, 많이 바꾸면 비율이 크다
+assert.equal(editRatio("학교에갔다", "학교에 갔다"), 0);
+assert.ok(editRatio("AI는 건축사를 돕는다.", "인공지능 기술은 미래 건축 산업을 완전히 바꿀 것이다.") > 0.25);
+assert.deepEqual(diffWords("나는 학교을 갔다", "나는 학교에 갔다"), [{ op: "same", text: "나는" }, { op: "del", text: "학교을" }, { op: "add", text: "학교에" }, { op: "same", text: "갔다" }]);
 
 (async () => {
   // 모델 서버가 꺼졌으면 null(화면은 「AI 예시를 불러올 수 없어요」)
@@ -33,5 +40,10 @@ assert.deepEqual(out, ["건축사가 서명하면 책임이 그에게 몰린다.
   const r = await aiSentences({ words: W, topic: "t1", question: "", evidence: [] }, { fetcher: fake });
   assert.equal(calls, 2);
   assert.ok(r && r.sentences.length === 2, JSON.stringify(r)); // 「1번째」「2번째」는 지어낸 숫자로 빠지고 겹친 문장은 하나
+  resetAiBreakers();
+  const ollama = (fixed: string): typeof fetch => async () => new Response(JSON.stringify({ message: { content: JSON.stringify({ fixed }) } }));
+  assert.deepEqual(await aiPolish("나는 학교을 갔다.", { fetcher: ollama("나는 학교에 갔다.") }), { state: "ok", text: "나는 학교에 갔다.", model: "qwen2.5:7b" });
+  assert.deepEqual(await aiPolish("나는 학교에 갔다.", { fetcher: ollama("나는 학교에 갔다.") }), { state: "same" });
+  assert.deepEqual(await aiPolish("나는 학교을 갔다.", { fetcher: ollama("오늘 아침 나는 친구와 함께 즐겁게 학교에 갔다. 날씨가 좋았다.") }), { state: "far" }); // 새 내용·문장 수 바뀜 → 버림
   console.log("check-word-sentences OK");
 })();
