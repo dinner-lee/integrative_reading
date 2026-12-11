@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, CircleHelp, EyeOff, Maximize2, Minimize2, Minus, Settings, SquareArrowOutUpRight, Undo2, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, CircleHelp, EyeOff, Maximize2, Minimize2, Minus, Settings, SquareArrowOutUpRight, Undo2, X } from "lucide-react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { Collapse, Notice, Spinner, clsx } from "../../ui";
@@ -29,7 +29,8 @@ type PNode = { id: string; kind: "phrase" | "predicate"; text: string; count: nu
 type PLink = { source: string; target: string; count: number; pmi: number; w: number; words: string[]; /** 딥러닝 방식: 뜻이 가까워서 이은 선 */ semantic?: boolean };
 type PhraseMap = { nodes: PNode[]; links: PLink[]; sentences: number; methodUsed?: string; /** 고른 방식을 못 써서 다른 방식으로 뽑았을 때의 한 줄 */ notice?: string | null; topics?: { id: number; name: string }[] };
 type BasketOpt = { key: string; label: string };
-type ViewPrefs = { dimension: 2 | 3; groups: number; colorBy: "topic" | "group"; ball: number; legendOpen: boolean; bridge: boolean; dots: boolean; via: Record<string, { t: string; w: number }[]> };
+/** groups: 0 = 끄기, "auto" = 모듈성이 가장 큰 묶음 수, 2~8 = 손으로 고른 수. settingsOpen = 지도 아래 「보기 설정」 펼침. v = 저장 판(2 부터 자동 묶기·작은 점이 기본) */
+type ViewPrefs = { v: 2; dimension: 2 | 3; groups: number | "auto"; settingsOpen: boolean; colorBy: "topic" | "group"; ball: number; legendOpen: boolean; bridge: boolean; dots: boolean; via: Record<string, { t: string; w: number }[]> };
 type MiningSaved = { settings: { exclude: string[] } & Record<string, unknown> };
 
 // 색약도 구분되는 색(Okabe–Ito + Paul Tol). 낱말 순서대로 하나씩, 12개가 넘으면 처음부터 다시
@@ -39,32 +40,67 @@ const openSettings = () => window.dispatchEvent(new Event("analyze2:open-setting
 const SPHERE_COLORS = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#44AA99", "#DDCC77", "#AA4499", "#88CCEE", "#EE8866"];
 const clampBall = (v: number) => (Number.isFinite(v) ? Math.round(Math.max(50, Math.min(200, v))) : 100); // 구 크기 50~200%
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+/** ? 단추 안내: [키·동작, 하는 일, 언제만(3d·2d·edit)]. ThoughtMap Graph 의 실제 손놀림과 맞춘다 */
+const HELP: [string, string, ("3d" | "2d" | "edit")?][] = [
+  ["빈 곳 끌기", "지도 돌리기 (옆 = 좌우, 위아래 = 굴리기)", "3d"],
+  ["⇧ + 빈 곳 끌기", "지도 옮기기", "3d"],
+  ["빈 곳 끌기", "지도 옮기기", "2d"],
+  ["구 끌기", "그 낱말만 옮기기"],
+  ["구 누르기", "그 낱말이 든 문장 자세히 보기"],
+  ["오른쪽 클릭 (길게 누르기)", "메뉴: 이 낱말 보지 않기 · 문장 보기", "edit"],
+  ["작은 회색 점 누르기", "보지 않던 낱말 되살리기", "edit"],
+  ["휠", "확대·축소 (마우스 자리 중심)"],
+  ["← →", "좌우로 옮기기 (⇧ 같이 = 크게)"],
+  ["↑ ↓", "확대·축소 (⇧ 같이 = 두 번)"],
+  ["+ − 맞춤", "확대 · 축소 · 전체가 보이게"],
+  ["[ ]", "구 크기 줄이기 · 키우기"],
+  ["빈 곳 누르기 · Esc", "돌아가기 (고른 낱말 닫기)"],
+  ["Tab → Enter", "구를 키보드로 골라 열기"],
+  ["?", "이 안내 열기·닫기"],
+];
 
-/** 연결선 가중치와 모듈성을 기준으로 가장 좋은 두 묶음을 합쳐 원하는 개수까지 줄인다. */
-export function graphGroups(nodes: Node[], links: Link[], k: number): Map<string, number> {
-  if (!k || !nodes.length) return new Map();
-  const groups = nodes.map((n) => [n.id]);
-  const weights = new Map<string, number>();
-  const degree = new Map(nodes.map((n) => [n.id, 0]));
-  let total = 0;
+/** 묶기를 켜려면 낱말이 적어도 이만큼(그보다 적으면 묶음이 낱말 한두 개씩이라 뜻이 없다) */
+export const MIN_GROUP_WORDS = 6;
+type GroupLevel = { assign: Map<string, number>; q: number };
+/**
+ * 연결선 가중치로 낱말을 묶는다(모듈성 욕심쟁이 응집, Clauset–Newman–Moore): 낱말 하나씩에서 시작해
+ * 모듈성 Q 가 가장 많이 늘어나는 두 묶음을 합치기를 2개가 남을 때까지 되풀이하고, 묶음 수 2~8 마다 그때의 묶음과 Q 를 남긴다.
+ * 「자동」 = Q 가 가장 큰 묶음 수(같으면 적은 쪽). 무작위가 없어서 같은 입력이면 늘 같은 결과.
+ * ponytail: 낱말 n 개에 O(n³)(합칠 때마다 모든 짝을 본다). 낱말 지도는 수십 개라 충분 — 수백 개가 되면 짝 힙으로 바꾼다
+ */
+export function graphGroupLevels(nodes: Node[], links: Link[]): { levels: Map<number, GroupLevel>; auto: number } {
+  const n = nodes.length, at = new Map(nodes.map((nd, i) => [nd.id, i]));
+  const e = Array.from({ length: n }, () => new Float64Array(n)), deg = new Float64Array(n), inner = new Float64Array(n);
+  let m = 0;
   for (const l of links) {
-    if (!degree.has(l.source) || !degree.has(l.target) || l.source === l.target) continue;
-    const w = Math.max(0, l.w); total += w;
-    degree.set(l.source, degree.get(l.source)! + w); degree.set(l.target, degree.get(l.target)! + w);
-    weights.set([l.source, l.target].sort().join("\0"), w);
+    const i = at.get(l.source), j = at.get(l.target);
+    if (i === undefined || j === undefined || i === j) continue;
+    const w = Math.max(0, l.w); e[i][j] += w; e[j][i] += w; deg[i] += w; deg[j] += w; m += w;
   }
-  while (groups.length > Math.min(k, nodes.length)) {
-    let best = -Infinity, ai = 0, bi = 1;
-    for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++) {
-      let edge = 0;
-      for (const a of groups[i]) for (const b of groups[j]) edge += weights.get([a, b].sort().join("\0")) ?? 0;
-      const di = groups[i].reduce((sum, id) => sum + degree.get(id)!, 0), dj = groups[j].reduce((sum, id) => sum + degree.get(id)!, 0);
-      const gain = total ? edge / total - di * dj / (2 * total * total) : 0;
-      if (gain > best) { best = gain; ai = i; bi = j; }
+  const levels = new Map<number, GroupLevel>();
+  if (n < 2 || !m) return { levels, auto: 0 };
+  const members = nodes.map((_, i) => [i]), alive = nodes.map(() => true);
+  const record = () => {
+    const slots = members.map((_, s) => s).filter((s) => alive[s]); // 묶음 번호 = 첫 낱말 순서(색이 늘 같게)
+    let q = 0;
+    for (const s of slots) q += inner[s] / m - (deg[s] / (2 * m)) ** 2;
+    levels.set(slots.length, { assign: new Map(slots.flatMap((s, g) => members[s].map((i) => [nodes[i].id, g] as const))), q });
+  };
+  for (let count = n; ; count--) {
+    if (count <= 8) record();
+    if (count <= 2) break;
+    let best = -Infinity, bi = -1, bj = -1;
+    for (let i = 0; i < n; i++) if (alive[i]) for (let j = i + 1; j < n; j++) if (alive[j]) {
+      const gain = e[i][j] / m - (deg[i] * deg[j]) / (2 * m * m);
+      if (gain > best) { best = gain; bi = i; bj = j; }
     }
-    groups[ai].push(...groups[bi]); groups.splice(bi, 1);
+    inner[bi] += inner[bj] + e[bi][bj]; deg[bi] += deg[bj]; members[bi].push(...members[bj]); alive[bj] = false;
+    for (let k = 0; k < n; k++) { e[bi][k] += e[bj][k]; e[k][bi] = e[bi][k]; }
+    e[bi][bi] = 0;
   }
-  return new Map(groups.flatMap((group, i) => group.map((id) => [id, i] as const)));
+  let auto = 0;
+  for (const [k, lv] of levels) if (!auto || lv.q > levels.get(auto)!.q + 1e-9 || (Math.abs(lv.q - levels.get(auto)!.q) <= 1e-9 && k < auto)) auto = k;
+  return { levels, auto };
 }
 
 /**
@@ -89,24 +125,34 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   // 숨긴 낱말 = 모둠 텍스트 마이닝 설정의 「뺀 낱말」과 같은 목록(/api/mining-settings 의 exclude). 지도에서 숨기면 바로 저장·적용한다
   const example = useExampleLive();
   const toast = useToast();
-  const canHide = ctx.canEdit && !example;
+  // 예시 보기에서도 숨길 수 있다 — 저장하지 않고 이 창 안에서만(새로고침하면 처음대로)
+  const canHide = ctx.canEdit;
   const [hidden, setHidden] = useState<string[]>([]);
   const [bump, setBump] = useState(0); // 숨기기·되살리기 뒤 지도 다시 받기
   const [undoTerm, setUndoTerm] = useState<string | null>(null); // 숨긴 직후 3초 「숨기기 취소」
   const [menu, setMenu] = useState<{ id: string; text: string; x: number; y: number; ghost?: boolean } | null>(null);
   const [hiddenOpen, setHiddenOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false); // ? 단추: 조작 안내 상자
+  useEffect(() => {
+    if (!helpOpen) return;
+    const close = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === "Escape" : !(e.target as Element | null)?.closest?.("[data-wordmap-help], [data-testid=wordmap-help-toggle]")) setHelpOpen(false); };
+    window.addEventListener("pointerdown", close, true);
+    window.addEventListener("keydown", close);
+    return () => { window.removeEventListener("pointerdown", close, true); window.removeEventListener("keydown", close); };
+  }, [helpOpen]);
   // ✏ 문장 만들기(시험용 반만): 구를 눌러 낱말 2~4개를 고르고 예시 문장 중 하나로 짝 판 새 줄을 시작한다
-  const canCompose = canHide && !!ctx.me?.classroom.sandbox;
+  const canCompose = canHide && !example && !!ctx.me?.classroom.sandbox;
   const [compose, setCompose] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [chooser, setChooser] = useState(false);
   const pickedSet = useMemo(() => new Set(picked), [picked]);
   useEffect(() => {
-    if (!canHide) return;
+    if (!canHide || example) return;
     api<MiningSaved>("/api/mining-settings").then((r) => setHidden(r.settings.exclude)).catch(() => {});
-  }, [refresh, canHide]);
+  }, [refresh, canHide, example]);
   /** 설정의 다른 값은 그대로 두고 제외 목록만 바꿔 저장 */
   const saveHidden = async (change: (cur: string[]) => string[]) => {
+    if (example) return; // 예시: 화면에서만 숨긴다(hidden 상태는 부른 쪽이 바꿈)
     try {
       const cur = await api<MiningSaved>("/api/mining-settings");
       const next = await api<MiningSaved>("/api/mining-settings", { method: "PUT", json: { settings: { ...cur.settings, exclude: change(cur.settings.exclude) } } });
@@ -145,7 +191,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const viewKey = `wordmapView:${ctx.viewer.id}:${ctx.groupId}`;
   // bridge = 숨긴 낱말을 거친 연결 보이기, dots = 이어 주는 선 대신 숨긴 낱말 자리에 작은 점, via = 숨길 때 기억해 둔 그 낱말의 이웃(선 굵은 순 4개)
   const [prefs, setPrefsState] = useState<ViewPrefs>(() => {
-    try { const v = JSON.parse((typeof window !== "undefined" && (localStorage.getItem(viewKey) ?? localStorage.getItem(`wordmapView:${ctx.viewer.id}`))) || "{}") as Partial<ViewPrefs>; return { dimension: v.dimension === 2 ? 2 : 3, groups: Number.isInteger(v.groups) && (v.groups === 0 || (v.groups! >= 2 && v.groups! <= 8)) ? v.groups! : 0, colorBy: v.colorBy === "topic" ? "topic" : "group", ball: clampBall(v.ball ?? 100), legendOpen: v.legendOpen === true, bridge: v.bridge !== false, dots: v.dots === true, via: v.via && typeof v.via === "object" ? v.via : {} }; } catch { return { dimension: 3, groups: 0, colorBy: "group", ball: 100, legendOpen: false, bridge: true, dots: false, via: {} }; }
+    try { const v = JSON.parse((typeof window !== "undefined" && (localStorage.getItem(viewKey) ?? localStorage.getItem(`wordmapView:${ctx.viewer.id}`))) || "{}") as Partial<Omit<ViewPrefs, "v">> & { v?: number }; const v2 = v.v === 2; return { v: 2, dimension: v.dimension === 2 ? 2 : 3, groups: v2 && (v.groups === 0 || (Number.isInteger(v.groups) && (v.groups as number) >= 2 && (v.groups as number) <= 8)) ? v.groups! : "auto", settingsOpen: v.settingsOpen === true, colorBy: v.colorBy === "topic" ? "topic" : "group", ball: clampBall(v.ball ?? 100), legendOpen: v.legendOpen === true, bridge: v.bridge !== false, dots: v2 ? v.dots !== false : true, via: v.via && typeof v.via === "object" ? v.via : {} }; } catch { return { v: 2, dimension: 3, groups: "auto", settingsOpen: false, colorBy: "group", ball: 100, legendOpen: false, bridge: true, dots: true, via: {} }; }
   });
   const setPrefs = (next: Partial<ViewPrefs>) => setPrefsState((cur) => { const v = { ...cur, ...next, ball: clampBall(next.ball ?? cur.ball) }; try { localStorage.setItem(viewKey, JSON.stringify(v)); } catch {} return v; });
   const [ballText, setBallText] = useState<string | null>(null); // 숫자칸에 치는 중인 글자(Enter 로 적용)
@@ -200,11 +246,12 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
     const nodes = [...baseGraph.nodes], links = [...baseGraph.links];
     let added = 0;
     for (const w of hidden) {
-      const near = (prefs.via[w] ?? []).filter((v) => ids.has(v.t)).slice(0, 4);
+      const all = (prefs.via[w] ?? []).filter((v) => ids.has(v.t)), near = all.slice(0, 4);
       if (prefs.dots) {
-        if (!near.length || ids.has(w)) continue;
-        nodes.push({ id: w, type: "s", text: w, kind: "숨긴 낱말", r: 7, color: "#8a8a96", tone: 1, ghost: true });
-        for (const v of near) links.push({ source: w, target: v.t, w: v.w, words: [], width: 0, faint: true });
+        // 「보지 않기」: 이웃이 둘 이상이면 선은 그대로 두고 점만 아주 작은 회색으로. 이웃이 하나뿐인 끝 낱말은 선까지 같이 지운다
+        if (all.length < 2 || ids.has(w)) continue;
+        nodes.push({ id: w, type: "s", text: w, kind: "보지 않는 낱말", r: 4, color: "#8a8a96", tone: 1, ghost: true });
+        for (const v of all) links.push({ source: w, target: v.t, w: v.w, words: [], width: 0, faint: true });
         continue;
       }
       for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length && added < 20; j++) {
@@ -216,24 +263,34 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
     }
     return { nodes, links };
   }, [baseGraph, hidden, prefs.bridge, prefs.dots, prefs.via]);
+  // 묶기: 숨긴 낱말 자리 점·보조선은 빼고 계산. 낱말이 MIN_GROUP_WORDS 개보다 적거나 연결이 없으면 묶지 않는다
+  const grouping = useMemo(() => {
+    if (!graph || !prefs.groups) return null;
+    const real = graph.nodes.filter((n) => !n.ghost);
+    if (real.length < MIN_GROUP_WORDS) return { few: true as const };
+    const { levels, auto } = graphGroupLevels(real, graph.links.filter((l) => !l.faint));
+    const k = prefs.groups === "auto" ? auto : Math.min(prefs.groups, real.length);
+    const level = levels.get(k);
+    return level ? { few: false as const, k, auto, q: level.q, assign: level.assign } : { few: true as const };
+  }, [graph, prefs.groups]);
   const groupedGraph = useMemo(() => {
-    if (!graph || !prefs.groups) return graph;
-    const groups = graphGroups(graph.nodes.filter((n) => !n.ghost), graph.links.filter((l) => !l.faint), prefs.groups);
+    if (!graph || !grouping || grouping.few) return graph;
     return { ...graph, nodes: graph.nodes.map((n) => {
-      const group = groups.get(n.id);
+      const group = grouping.assign.get(n.id);
       return group === undefined ? n : { ...n, group, color: topics.length && prefs.colorBy === "topic" ? n.color : TOPIC_COLORS[group % TOPIC_COLORS.length] };
     }) };
-  }, [graph, prefs.groups, prefs.colorBy, topics.length]);
+  }, [graph, grouping, prefs.colorBy, topics.length]);
   const hasBridge = !!graph?.links.some((l) => l.dotted);
   const byId = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials]);
   const hide = (id: string, text: string) => {
     // 그 구만 0.2초로 흐려진 뒤 지도에서 뺀다
     const g = document.querySelector<SVGCircleElement>(`[data-testid=wordmap] circle[data-sphere="${CSS.escape(id)}"]`)?.parentElement;
     if (g) { g.style.transition = "opacity .2s"; g.style.opacity = "0"; }
-    // 이 낱말에 붙어 있던 이웃(선 굵은 순 4개)을 기억 → 숨긴 뒤에도 이웃끼리 이어 주는 선을 그린다(서버는 숨긴 낱말을 아예 안 보내서)
-    const near = (data?.links ?? []).filter((l) => l.source === id || l.target === id).map((l) => ({ t: l.source === id ? l.target : l.source, w: l.w })).sort((a, b) => b.w - a.w).slice(0, 4);
+    // 이 낱말에 붙어 있던 이웃(선 굵은 순 12개까지)을 기억 → 숨긴 뒤에도 그 자리에 작은 점과 선을 남긴다(서버는 숨긴 낱말을 아예 안 보내서)
+    const near = (data?.links ?? []).filter((l) => l.source === id || l.target === id).map((l) => ({ t: l.source === id ? l.target : l.source, w: l.w })).sort((a, b) => b.w - a.w).slice(0, 12);
     setPrefs({ via: { ...prefs.via, [text]: near } });
-    window.setTimeout(() => setHidden((cur) => (cur.includes(text) ? cur : [...cur, text])), 200);
+    // 작은 점(보지 않는 낱말)은 같은 이름이라 같은 그림 자리를 다시 쓴다 → 흐리게 한 것을 되돌려 둔다
+    window.setTimeout(() => { setHidden((cur) => (cur.includes(text) ? cur : [...cur, text])); if (g) g.style.opacity = ""; }, 200);
     setUndoTerm(text);
     void saveHidden((cur) => (cur.includes(text) ? cur : [...cur, text]));
     track("analyze2.wordmap_hide", { term: text }, { stage: "analyze" });
@@ -273,6 +330,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
         const t = e.target as HTMLElement;
         if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || e.metaKey || e.ctrlKey || e.altKey) return;
         if (e.key === "[" || e.key === "]") { e.preventDefault(); setPrefs({ ball: prefs.ball + (e.key === "]" ? 10 : -10) }); }
+        if (e.key === "?") { e.preventDefault(); setHelpOpen((v) => !v); }
       }}
     >
       {/* 창이 넓으면 문장 목록은 오른쪽 칸, 좁으면 아래로 */}
@@ -283,8 +341,22 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
           <div className="absolute left-2 top-2 z-10 flex items-center gap-1 text-[12px] text-white">
             <button type="button" data-testid="wordmap-legend-toggle" onClick={() => setPrefs({ legendOpen: !prefs.legendOpen })} aria-expanded={prefs.legendOpen} aria-label="범례" title={prefs.legendOpen ? "범례 접기" : "범례 보기 (크기·진하기·색이 뜻하는 것) — 지도 아래에 펼쳐져요"} className={clsx("flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-200 hover:bg-[#454552]", prefs.legendOpen ? "bg-[#D97757]" : "bg-[#292933]/90")}>🎨</button>
             {canCompose ? <button type="button" data-testid="wordmap-compose" onClick={() => { setCompose(!compose); track("wordsentence.mode", { on: !compose }, { stage: "analyze" }); }} aria-pressed={compose} title={compose ? "문장 만들기 끝내기 (고른 낱말은 남아요)" : "낱말을 골라 그 낱말이 모두 든 문장 만들기"} className={clsx("flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 transition-colors duration-200 hover:bg-[#454552]", compose ? "bg-[#D97757] font-semibold" : "bg-[#292933]/90")}>✏ 문장 만들기</button> : null}
-            <span tabIndex={0} role="note" aria-label="조작 안내" title={"바탕을 옆으로 끌기 = 돌리기 · 위아래로 = 기울이기\n⇧ 누르고 끌기 = 옮기기(위아래 포함)\n←→ = 좌우로 옮기기 · ↑↓ = 확대·축소 (⇧ 같이 누르면 크게)\n[ ] = 구 크기 줄이기·키우기\n빈 곳 누르기 · Esc = 돌아가기"} className="flex h-7 w-7 cursor-help items-center justify-center rounded-full bg-[#292933]/90 text-gray-300 hover:bg-[#454552]"><CircleHelp size={14} /></span>
+            <button type="button" data-testid="wordmap-help-toggle" onClick={() => setHelpOpen((v) => !v)} aria-expanded={helpOpen} aria-label="조작 안내" title="조작 안내 (키보드·마우스) · ? 키" className={clsx("flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-200 hover:bg-[#454552]", helpOpen ? "bg-[#D97757] text-white" : "bg-[#292933]/90 text-gray-300")}><CircleHelp size={14} /></button>
           </div>
+          <AnimatePresence>
+            {helpOpen ? (
+              <motion.div data-testid="wordmap-help" data-wordmap-help role="dialog" aria-label="낱말 지도 조작 안내" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2 }} className="absolute left-2 top-11 z-20 max-h-[calc(100%-3.5rem)] w-[min(320px,calc(100%-1rem))] overflow-auto rounded-[14px] bg-[#292933]/95 p-3.5 pr-9 text-[12px] leading-relaxed text-white shadow-2xl">
+                <button type="button" onClick={() => setHelpOpen(false)} aria-label="조작 안내 닫기" title="닫기 (Esc)" className="absolute right-2 top-2 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-gray-300 hover:bg-[#454552] hover:text-white"><X size={13} /></button>
+                <p className="mb-1.5 text-[13px] font-semibold">⌨ 조작 안내</p>
+                <ul className="space-y-1">
+                  {HELP.filter(([, , only]) => !only || only === `${prefs.dimension}d` || (only === "edit" && canHide)).map(([keys, what]) => (
+                    <li key={keys} className="flex gap-2"><span className="w-[7.5rem] shrink-0 font-semibold text-[#ffd6c7]">{keys}</span><span className="text-gray-200">{what}</span></li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-[11px] text-gray-400">키보드는 지도를 한 번 누른 뒤에 먹어요.</p>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
           {/* 숨긴 낱말(오른쪽 위): 설정의 「뺀 낱말」과 같은 목록. 누르면 펼쳐서 낱말마다 되살리기 */}
           {canHide ? (
             <div data-testid="wordmap-hidden" className="absolute right-2 top-2 z-10 flex max-w-[60%] flex-col items-end gap-1 text-[11.5px] text-white">
@@ -314,7 +386,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
                     </label>
                     {prefs.bridge ? (
                       <div role="radiogroup" aria-label="연결 보이는 방식" className="mt-1 flex justify-end gap-1">
-                        {([[false, "이어 주는 선"], [true, "작은 점으로 남기기"]] as const).map(([v, label]) => (
+                        {([[true, "작은 점으로 남기기"], [false, "이어 주는 선"]] as const).map(([v, label]) => (
                           <button key={label} type="button" role="radio" aria-checked={prefs.dots === v} onClick={() => setPrefs({ dots: v })} className={clsx("cursor-pointer rounded-full px-2 py-0.5 transition-colors duration-200", prefs.dots === v ? "bg-[#D97757] font-semibold" : "bg-[#454552] hover:bg-[#5a5a68]")}>{label}</button>
                         ))}
                       </div>
@@ -334,20 +406,23 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
                 </>
               ) : (
               <>
-              <button type="button" role="menuitem" onClick={() => { hide(menu.id, menu.text); setMenu(null); }} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[#454552]">🙈 이 낱말 숨기기</button>
+              <button type="button" role="menuitem" onClick={() => { hide(menu.id, menu.text); setMenu(null); }} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[#454552]">🙈 이 낱말 보지 않기</button>
               <button type="button" role="menuitem" onClick={() => { go(menu.id); setMenu(null); }} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[#454552]">📄 이 낱말 문장 보기</button>
-              <button type="button" role="menuitem" onClick={() => { setMenu(null); openSettings(); }} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[#454552]">⚙ 설정에서 보기</button>
+              {example ? null : <button type="button" role="menuitem" onClick={() => { setMenu(null); openSettings(); }} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[#454552]">⚙ 설정에서 보기</button>}
               </>
               )}
             </div>,
             document.body,
           ) : null}
-          {/* 구 크기: 모든 구를 같은 배율로(상대 크기는 그대로). 확대·축소(+/−)와 별개 */}
-          <div data-testid="wordmap-ball" className="absolute bottom-3 right-16 z-10 flex max-w-[calc(100%-5rem)] flex-wrap items-center gap-1.5 rounded-full bg-[#292933]/90 px-3 py-1 text-[11.5px] text-white" title="구 크기 ( [ 줄이기 · ] 키우기 )">
+          {/* 보기 설정(차원·묶음 수·구 크기): 「⚙ 보기 설정」을 누르면 펼친다 — 기본 접힘, 펼침 상태는 학생별로 기억 */}
+          <div className="absolute bottom-3 right-16 z-10 flex max-w-[calc(100%-5rem)] flex-col items-end gap-1.5 text-[11.5px] text-white">
+          <AnimatePresence initial={false}>
+          {prefs.settingsOpen ? (
+          <motion.div key="bar" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.2 }} data-testid="wordmap-ball" className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[14px] bg-[#292933]/90 px-3 py-1.5" title="구 크기 ( [ 줄이기 · ] 키우기 )">
             <label title="2D는 평면 이동, 3D는 회전해요. 4차원에 해당하는 데이터가 없어 제공하지 않아요." className="flex items-center gap-1">차원 2D<input type="range" min={2} max={3} step={1} value={prefs.dimension} onChange={(e) => setPrefs({ dimension: Number(e.target.value) as 2 | 3 })} aria-label="차원" className="w-12 cursor-pointer accent-[#D97757]" />3D</label>
-            <label title="연결된 낱말을 묶어요. 끄기 또는 2~8개" className="flex items-center gap-1">묶음 수 <input type="range" min={0} max={7} value={prefs.groups ? prefs.groups - 1 : 0} onChange={(e) => setPrefs({ groups: Number(e.target.value) ? Number(e.target.value) + 1 : 0 })} aria-label="묶음 수" aria-valuetext={prefs.groups ? `${prefs.groups}개` : "끄기"} className="w-16 cursor-pointer accent-[#D97757]" />{prefs.groups || "끄기"}</label>
+            <label title={`함께 나온 연결이 촘촘한 낱말끼리 묶어요. 끄기 · 자동(묶음이 가장 또렷한 수) · 2~8개${grouping && !grouping.few ? ` — 또렷함(모듈성) ${grouping.q.toFixed(3)}` : ""}`} className="flex items-center gap-1">묶음 수 <input type="range" min={0} max={8} step={1} data-scale="v2" value={prefs.groups === "auto" ? 1 : prefs.groups} onChange={(e) => { const x = Number(e.target.value); setPrefs({ groups: x === 1 ? "auto" : x }); }} aria-label="묶음 수" aria-valuetext={!prefs.groups ? "끄기" : prefs.groups === "auto" ? `자동${grouping && !grouping.few ? `(${grouping.k}개)` : ""}` : `${prefs.groups}개`} className="w-16 cursor-pointer accent-[#D97757]" /><span className="tabular-nums">{!prefs.groups ? "끄기" : grouping && grouping.few ? <span data-testid="wordmap-groups-note" className="text-gray-300">낱말이 {MIN_GROUP_WORDS}개보다 적어 묶지 않아요</span> : prefs.groups === "auto" ? `자동(k=${grouping && !grouping.few ? grouping.k : "–"})` : prefs.groups}</span></label>
             {topics.length && prefs.groups ? <label title="구의 색이 나타내는 기준">색 기준 <select aria-label="색 기준" value={prefs.colorBy} onChange={(e) => setPrefs({ colorBy: e.target.value as "topic" | "group" })} className="cursor-pointer bg-[#292933]"><option value="topic">주제</option><option value="group">묶음</option></select></label> : null}
-            <label className="flex items-center gap-1.5">
+            <span className="flex items-center gap-1.5"><label className="flex items-center gap-1.5">
               구 크기
               <input type="range" min={50} max={200} step={10} value={prefs.ball} onChange={(e) => setPrefs({ ball: Number(e.target.value) })} aria-label="구 크기" className="w-20 cursor-pointer accent-[#D97757]" />
             </label>
@@ -359,7 +434,13 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
               onBlur={() => { if (ballText !== null) { setPrefs({ ball: Number(ballText) }); setBallText(null); } }}
               className="w-12 rounded-md border border-[#5a5a68] bg-[#1e1e24] px-1 py-0.5 text-right tabular-nums"
             />%
-            <button type="button" disabled={prefs.ball === 100} onClick={() => setPrefs({ ball: 100 })} title="구 크기를 처음으로" className="cursor-pointer rounded-full px-1.5 py-0.5 hover:bg-[#454552] disabled:cursor-default disabled:opacity-40">100%</button>
+            <button type="button" disabled={prefs.ball === 100} onClick={() => setPrefs({ ball: 100 })} title="구 크기를 처음으로" className="cursor-pointer rounded-full px-1.5 py-0.5 hover:bg-[#454552] disabled:cursor-default disabled:opacity-40">100%</button></span>
+          </motion.div>
+          ) : null}
+          </AnimatePresence>
+          <button type="button" data-testid="wordmap-settings-toggle" onClick={() => setPrefs({ settingsOpen: !prefs.settingsOpen })} aria-expanded={prefs.settingsOpen} title={prefs.settingsOpen ? "보기 설정 접기" : "보기 설정 펼치기 (차원 · 묶음 수 · 구 크기)"} className="flex cursor-pointer items-center gap-1 rounded-full bg-[#292933]/90 px-3 py-1.5 hover:bg-[#454552]">
+            ⚙ 보기 설정 <ChevronDown size={13} className={clsx("transition-transform duration-200", prefs.settingsOpen && "rotate-180")} />
+          </button>
           </div>
           <Graph
             data={groupedGraph ?? graph}

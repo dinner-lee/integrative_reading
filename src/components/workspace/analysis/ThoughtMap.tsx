@@ -61,6 +61,15 @@ const LABEL_PX = 15; // 라벨 글자 크기(화면 픽셀)
 const LABEL_W = 260; // 라벨 줄 폭(화면 픽셀)
 
 /** sphere = 점을 입체 구로 그리고 이름을 구 위에 쓴다(낱말 지도). onBackground = 빈 곳을 (끌지 않고) 눌렀을 때 */
+/** 볼록 껍질(Andrew 단조 사슬). 점이 1~2개면 그대로 돌려준다(둥근 굵은 선으로 점·캡슐 모양이 된다) */
+function convexHull<T extends { x: number; y: number }>(points: T[]): T[] {
+  const ps = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+  if (ps.length < 3) return ps;
+  const cross = (o: T, a: T, b: T) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const half = (list: T[]) => { const out: T[] = []; for (const p of list) { while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop(); out.push(p); } out.pop(); return out; };
+  return [...half(ps), ...half([...ps].reverse())];
+}
+
 export function Graph({ data, selected, select, label = "생각 지도", sphere, dimension = 3, onBackground, ballScale = 1, onContext, faded, picked }: { data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; dimension?: 2 | 3; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number; /** 구를 오른쪽 마우스로 누르거나(터치: 길게) 했을 때 */ onContext?: (node: Node, x: number, y: number) => void; /** 흐리게 둘 점(낱말 지도: 고른 주제가 아닌 낱말) */ faded?: Set<string>; /** 주황 고리로 표시할 점(낱말 지도 「문장 만들기」에서 고른 낱말) */ picked?: ReadonlySet<string> }) {
   const dimensionRef = useRef(dimension);
   useEffect(() => { dimensionRef.current = dimension; }, [dimension]);
@@ -113,7 +122,14 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     }
     const links: SimLink[] = data.links.filter((l) => byId.has(l.source) && byId.has(l.target)).map((l) => ({ source: l.source, target: l.target }));
     model.current = { points, byId, opacity: new Map(points.map((p) => [p.id, 1])), links: data.links.map(() => 1), label: new Map() };
-    const simulation = forceSimulation<Point>(points).force("x", forceX<Point>(0).strength(0.1)).force("y", forceY<Point>(0).strength(0.1)).force("link", forceLink<Point, SimLink>(links).id((p) => p.id).distance(sphere ? 420 : 340)).force("charge", forceManyBody<Point>().strength(sphere ? -3200 : -1800).distanceMin(30)).force("collide", forceCollide<Point>(sphere ? 150 : 80).strength(sphere ? 0.9 : 0.5)).alpha(previous ? 0.3 : 1).alphaMin(0.001).alphaDecay(1 - Math.pow(0.001, 1 / 300)).alphaTarget(0).velocityDecay(0.4).stop();
+    // 묶음이 있으면(낱말 지도 묶기) 묶음마다 둘레의 제자리(원 위에 고르게)로 당기고, 다른 묶음끼리 잇는 선은 약하게 → 같은 묶음 낱말이 한곳에 모인다
+    const groupIds = [...new Set(points.flatMap((p) => (p.group === undefined ? [] : [p.group])))].sort((a, b) => a - b);
+    const anchorR = groupIds.length > 1 ? (sphere ? 150 : 110) * Math.sqrt(points.length) : 0;
+    const anchor = (p: Point, axis: "x" | "y") => { const g = p.group === undefined ? -1 : groupIds.indexOf(p.group); if (g < 0 || !anchorR) return 0; const a = (2 * Math.PI * g) / groupIds.length - Math.PI / 2; return anchorR * (axis === "x" ? Math.cos(a) : Math.sin(a)); };
+    // d3 는 선을 준비할 때 이름을 점으로 바꿔 넘긴다(그래서 idOf)
+    const linkStrength = (l: SimLink) => { const idOf = (x: unknown) => (typeof x === "string" ? x : (x as Point).id); const a = byId.get(idOf(l.source)), b = byId.get(idOf(l.target)); const base = 1 / Math.max(1, Math.min(degrees.get(idOf(l.source))?.size ?? 1, degrees.get(idOf(l.target))?.size ?? 1)); return a?.group !== undefined && b?.group !== undefined && a.group !== b.group ? base * 0.15 : base; };
+    const regroup = !!previous && points.some((p) => previous.get(p.id)?.group !== p.group);
+    const simulation = forceSimulation<Point>(points).force("x", forceX<Point>((p) => anchor(p, "x")).strength(anchorR ? 0.3 : 0.1)).force("y", forceY<Point>((p) => anchor(p, "y")).strength(anchorR ? 0.3 : 0.1)).force("link", forceLink<Point, SimLink>(links).id((p) => p.id).distance(sphere ? 420 : 340).strength(linkStrength)).force("charge", forceManyBody<Point>().strength(sphere ? -3200 : -1800).distanceMin(30)).force("collide", forceCollide<Point>(sphere ? 150 : 80).strength(sphere ? 0.9 : 0.5)).alpha(regroup ? 0.9 : previous ? 0.3 : 1).alphaMin(0.001).alphaDecay(1 - Math.pow(0.001, 1 / 300)).alphaTarget(0).velocityDecay(0.4).stop();
     sim.current = simulation;
     if (reduced.current) simulation.tick(300);
     let raf = 0;
@@ -291,18 +307,23 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       </defs>
     ) : null}
     <g transform={`translate(${size.width / 2 + v.x} ${size.height / 2 + v.y}) scale(${v.scale})`}>
-      {m && [...new Set(m.points.flatMap((p) => p.group === undefined ? [] : [p.group]))].map((group) => {
-        const members = m.points.filter((p) => p.group === group);
-        const x = members.reduce((sum, p) => sum + p.x, 0) / members.length, y = members.reduce((sum, p) => sum + p.y, 0) / members.length;
-        const r = Math.max(...members.map((p) => Math.hypot(p.x - x, p.y - y) + rpx(p) * nodeScale + 12 / v.scale));
-        return <circle key={group} data-group-region={group} cx={x} cy={y} r={r} fill={["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#BBBBBB"][group % 8]} fillOpacity={0.09} stroke="white" strokeOpacity={0.15} strokeWidth={1 / v.scale} pointerEvents="none" />;
+      {/* 묶음 영역: 묶음 가운데 쪽 낱말들(중심에서 먼 외톨이는 빼고)의 볼록 껍질을 둥글게 부풀려 옅게 칠한다 — 다른 묶음 낱말을 덮지 않게 */}
+      {m && [...new Set(m.points.flatMap((p) => p.group === undefined || p.ghost ? [] : [p.group]))].map((group) => {
+        const members = m.points.filter((p) => p.group === group && !p.ghost);
+        const cx = members.reduce((sum, p) => sum + p.x, 0) / members.length, cy = members.reduce((sum, p) => sum + p.y, 0) / members.length;
+        const dist = members.map((p) => Math.hypot(p.x - cx, p.y - cy)), median = [...dist].sort((a, b) => a - b)[Math.floor(dist.length / 2)];
+        const core = members.length <= 3 ? members : members.filter((_, i) => dist[i] <= median * 1.8 + 1e-6);
+        const hull = convexHull(core);
+        const pad = (core.reduce((sum, p) => sum + rpx(p), 0) / core.length) * nodeScale + 8 / v.scale;
+        const color = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#BBBBBB"][group % 8];
+        return <path key={group} data-group-region={group} d={`M${hull.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" L")}Z`} fill={color} stroke={color} strokeWidth={pad * 2} strokeLinejoin="round" strokeLinecap="round" opacity={0.13} pointerEvents="none" />;
       })}
       {data.links.map((l, i) => { const a = m?.byId.get(l.source), b = m?.byId.get(l.target); if (!a || !b || (!visible(a, 300) && !visible(b, 300))) return null; const highlighted = (hover ?? selected) && (l.source === (hover ?? selected) || l.target === (hover ?? selected)); return <g key={i}><line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={highlighted ? "#D97757" : l.dotted ? "rgba(215,225,240,.9)" : "rgba(170,170,180,.5)"} style={{ transition: "stroke 160ms" }} pointerEvents="none" strokeWidth={((highlighted ? 2.5 : l.dotted ? 2.2 : 1.2) + (l.width ?? 0) * 5) / v.scale} strokeDasharray={l.dotted ? `${0.1 / v.scale} ${6 / v.scale}` : l.dashed ? `${7 / v.scale} ${6 / v.scale}` : undefined} strokeLinecap={l.dotted ? "round" : undefined} data-dotted={l.dotted || undefined} data-link={`${l.source}\t${l.target}`} data-dashed={l.dashed || undefined} opacity={(l.faint ? 0.6 : 1) * (m?.links[i] ?? 1) * Math.min(fade(l.source), fade(l.target)) * (a.depth === undefined ? 1 : 0.35 + 0.65 * ((a.depth + (b.depth ?? 0)) / 2))} />{l.title ? <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={12 / v.scale} pointerEvents="stroke"><title>{l.title}</title></line> : null}</g>; })}
       {m?.points.map((p) => { if (!visible(p, 300)) return null; const radius = rpx(p), emphasis = (hover ?? selected) === p.id; return <g key={p.id} role="button" tabIndex={0} aria-label={`${p.kind ?? (p.type === "q" ? "질문" : "자료 문장")}: ${p.text}`} className="cursor-pointer outline-none" onPointerEnter={() => setHover(p.id)} onPointerLeave={() => { if (gesture.current?.id !== p.id) setHover(null); }} onFocus={() => setHover(p.id)} onBlur={() => setHover(null)} onContextMenu={(e) => { if (!onContext) return; e.preventDefault(); onContext(p, e.clientX, e.clientY); }} onPointerDown={(e) => { e.stopPropagation(); if (e.button !== 0) return; if (onContext && e.pointerType === "touch") { const x = e.clientX, y = e.clientY; window.clearTimeout(press.current); press.current = window.setTimeout(() => { const g = gesture.current; if (g && g.id === p.id && !g.moved) { g.moved = true; onContext(p, x, y); } }, 550); } gesture.current = { id: p.id, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; svg.current?.setPointerCapture(e.pointerId); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(p); } }}>
         <circle cx={p.x} cy={p.y} r={(radius + 12) * nodeScale} fill="transparent" />
         {p.color ? (
           // 색은 낱말마다, 진하기(tone)가 낮으면 회색 쪽으로 섞는다
-          <circle data-sphere={p.id} data-color={p.color} data-ghost={p.ghost || undefined} cx={p.x} cy={p.y} r={radius * nodeScale} style={{ fill: `color-mix(in oklab, ${p.color} ${Math.round(clamp(p.tone ?? 1, 0, 1) * 100)}%, #5d5d6b)` }} opacity={dim(p)} data-depth={p.depth?.toFixed(3)} stroke={emphasis ? "#ffffff" : p.ring ? "#ffd166" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : p.ring ? 4 : 1.5) / v.scale} />
+          <circle data-sphere={p.id} data-color={p.color} data-ghost={p.ghost || undefined} data-group={p.group} cx={p.x} cy={p.y} r={radius * nodeScale} style={{ fill: `color-mix(in oklab, ${p.color} ${Math.round(clamp(p.tone ?? 1, 0, 1) * 100)}%, #5d5d6b)` }} opacity={dim(p)} data-depth={p.depth?.toFixed(3)} stroke={emphasis ? "#ffffff" : p.ring ? "#ffd166" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : p.ring ? 4 : 1.5) / v.scale} />
         ) : (
           <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={p.degree === 0 ? "#9a9aa5" : p.type === "q" ? "#D97757" : colors[(((p.cluster ?? 0) % colors.length) + colors.length) % colors.length]} style={p.type === "s" && p.degree ? { filter: "saturate(0.65)" } : undefined} fillOpacity={p.degree === 0 ? 0.5 : 1} opacity={m.opacity.get(p.id)} stroke={emphasis ? "#ffffff" : p.ring ? "#ffd166" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : p.ring ? 4 : 1.5) / v.scale} />
         )}
