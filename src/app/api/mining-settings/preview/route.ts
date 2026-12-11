@@ -7,9 +7,10 @@ import { MiningSettings, loadMining } from "@/lib/mining-settings";
 
 const Body = z.object({ settings: MiningSettings, materialIds: z.array(z.string()).max(200), personal: z.boolean(), questions: z.array(z.string().trim().min(1).max(1000)).max(100).default([]) });
 
-type MapResult = { nodes: { text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number; variants: unknown; topic: number | null }[]; threshold: number; docs: number; dropped: unknown; noise: unknown; table: unknown; top: number; phraseStages: unknown; methodUsed: string; notice: string | null; topics: unknown; method: string; backgroundDocs: number; sentences: number; ldaMinSentences: number; ldaBlocked: string | null };
+type MapResult = { links?: { source: string; target: string; w: number; semantic?: boolean }[]; nodes: { id?: string; text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number; variants: unknown; topic: number | null }[]; threshold: number; docs: number; dropped: unknown; noise: unknown; table: unknown; top: number; phraseStages: unknown; methodUsed: string; notice: string | null; topics: unknown; method: string; backgroundDocs: number; sentences: number; ldaMinSentences: number; ldaBlocked: string | null };
 const slim = (r: MapResult) => ({
-  nodes: r.nodes.map((n) => ({ text: n.text, kind: n.kind, count: n.count, total: n.total, distinctiveness: n.distinctiveness, influence: n.influence, variants: n.variants, topic: n.topic })),
+  nodes: r.nodes.map((n) => ({ id: n.id, text: n.text, kind: n.kind, count: n.count, total: n.total, distinctiveness: n.distinctiveness, influence: n.influence, variants: n.variants, topic: n.topic })),
+  links: (r.links ?? []).map((l) => ({ source: l.source, target: l.target, w: l.w, semantic: l.semantic })), // 미리보기 지도도 낱말 지도처럼 묶음 색을 칠하게
   threshold: r.threshold, docs: r.docs, dropped: r.dropped, noise: r.noise, table: r.table, top: r.top, phraseStages: r.phraseStages, methodUsed: r.methodUsed, notice: r.notice, topics: r.topics, method: r.method, backgroundDocs: r.backgroundDocs,
   sentences: r.sentences, ldaMinSentences: r.ldaMinSentences, ldaBlocked: r.ldaBlocked, // LDA 를 고를 수 있는 양인지(기준은 분석 서버 phrases.py 한 곳)
 });

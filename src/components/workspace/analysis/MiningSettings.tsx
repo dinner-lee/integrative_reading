@@ -11,6 +11,8 @@ import { Button, Collapse, Modal, Notice, Spinner, clsx } from "../../ui";
 import { useRoomCtx } from "../context";
 import { useScopedMaterials } from "../Space";
 import { useMyQuestions } from "../stages/Analyze2Stage";
+import { Graph, type Link, type Node } from "./ThoughtMap";
+import { MIN_GROUP_WORDS, SPHERE_COLORS, TOPIC_COLORS as MAP_TOPIC_COLORS, graphGroupLevels } from "./WordMap";
 import { Canvas, LAYOUT_GAP as G, ToolPalette, WindowFrame, extentOf, useLayout, type Layout, type Win } from "./Workspace";
 
 /*
@@ -22,7 +24,7 @@ type Settings = { method: "tfidf" | "lda" | "deep"; ratio: number; min: number; 
 type Saved = { settings: Settings; prev: Settings | null; defaults: Settings };
 type Status = "map" | "rank" | "below" | "excluded" | "folded" | "noise";
 type Row = { text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number; status: Status; rank: number | null; into: string | null; topic?: number | null; words?: number };
-type Side = { nodes: { text: string }[]; table: Row[]; top: number; phraseStages?: { all: number; twoPlus: number; kept: number; afterNoise: number; afterFold: number; onMap: number; longAll: number; longTwoPlus: number; longAfterFold: number; longOnMap: number }; threshold: number; docs: number; method: string; methodUsed?: string; notice?: string | null; sentences?: number; ldaBlocked?: string | null; topics?: { id: number; name: string; size: number; words: { text: string }[]; sentences: { sentence: string }[] }[]; backgroundDocs: number };
+type Side = { nodes: { id?: string; text: string }[]; links?: { source: string; target: string; w: number; semantic?: boolean }[]; table: Row[]; top: number; phraseStages?: { all: number; twoPlus: number; kept: number; afterNoise: number; afterFold: number; onMap: number; longAll: number; longTwoPlus: number; longAfterFold: number; longOnMap: number }; threshold: number; docs: number; method: string; methodUsed?: string; notice?: string | null; sentences?: number; ldaBlocked?: string | null; topics?: { id: number; name: string; size: number; words: { text: string }[]; sentences: { sentence: string }[] }[]; backgroundDocs: number };
 type Preview = { before: Side; after: Side };
 type Tool = "table" | "map" | "excluded";
 type Col = "rank" | "text" | "count" | "distinctiveness" | "influence" | "status";
@@ -94,36 +96,45 @@ function Bar({ value, mark, tone = "bg-accent/25" }: { value: number; mark?: num
   );
 }
 
-/** 낱말 지도 축소판(읽기 전용): 영향력 순으로 가운데부터 나선으로 놓는다. 크기 = 영향력, 진하기 = 낱말 개성. 실제 지도의 자리와는 다르다. */
-const TOPIC_COLORS = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#b07aa1", "#76b7b2", "#edc948", "#9c755f"];
-function MiniMap({ rows, focus, onPick, topics }: { rows: Row[]; focus: string | null; onPick: (t: string) => void; topics?: Side["topics"] }) {
-  const dots = rows.map((r, i) => {
-    const d = 19 * Math.sqrt(i + 0.6), t = i * 2.39996;
-    return { r, x: d * Math.cos(t), y: d * Math.sin(t), size: 5 + 11 * r.influence };
-  });
-  const ext = Math.max(60, ...dots.map((d) => Math.max(Math.abs(d.x), Math.abs(d.y)) + d.size + 14));
+/**
+ * 낱말 지도 미리보기(읽기 전용): 낱말 지도 창과 같은 그리기(ThoughtMap Graph sphere — 구 안 글자, 화면 겹침 풀기, 3D 기본·2D 전환).
+ * 색·크기·진하기도 WordMap 과 같은 규칙: 묶음 색(연결선 모듈성, 자동 묶음 수) · LDA 면 주제 색 · 크기 = 영향력 · 진하기 = 낱말 개성.
+ * 끌어 고정·숨기기·문장 만들기는 미리보기라 뺐다.
+ */
+const MAP_INSET = { top: 36, bottom: 26, right: 0 }; // 3D/2D 단추·아래 설명 줄 자리는 비워 두고 맞춘다
+function MiniMap({ rows, focus, onPick, topics, side }: { rows: Row[]; focus: string | null; onPick: (t: string) => void; topics?: Side["topics"]; side?: Side }) {
+  const [dimension, setDimension] = useState<2 | 3>(3);
+  const graph = useMemo(() => {
+    const idOf = new Map((side?.nodes ?? []).map((n) => [n.text, n.id ?? n.text]));
+    const spread = (pick: (r: Row) => number) => { const v = rows.map(pick), lo = Math.min(...v), hi = Math.max(...v); return (x: number) => (hi > lo ? (x - lo) / (hi - lo) : 1); };
+    const sizeOf = spread((r) => r.influence), toneOf = spread((r) => r.distinctiveness);
+    const lda = !!topics?.length;
+    const nodes: Node[] = rows.map((r, i) => ({ id: idOf.get(r.text) ?? r.text, type: "s", text: r.text, kind: r.kind === "predicate" ? "서술어" : "낱말", size: r.count, r: 16 + 28 * sizeOf(r.influence), tone: 0.35 + 0.65 * toneOf(r.distinctiveness),
+      color: lda ? (typeof r.topic === "number" ? MAP_TOPIC_COLORS[Math.max(0, topics!.findIndex((t) => t.id === r.topic)) % MAP_TOPIC_COLORS.length] : "#8a8a96") : SPHERE_COLORS[i % SPHERE_COLORS.length] }));
+    const ids = new Set(nodes.map((n) => n.id));
+    const links: Link[] = (side?.links ?? []).filter((l) => ids.has(l.source) && ids.has(l.target)).map((l) => ({ source: l.source, target: l.target, w: l.w, words: [], width: l.w, dashed: l.semantic }));
+    // 묶기: 낱말 지도 기본값(자동 묶음 수)과 같게. LDA 면 주제 색을 그대로 둔다
+    if (nodes.length >= MIN_GROUP_WORDS) {
+      const { levels, auto } = graphGroupLevels(nodes, links);
+      const level = levels.get(auto);
+      if (level) return { links, nodes: nodes.map((n) => { const g = level.assign.get(n.id); return g === undefined ? n : { ...n, group: g, color: lda ? n.color : MAP_TOPIC_COLORS[g % MAP_TOPIC_COLORS.length] }; }) };
+    }
+    return { nodes, links };
+  }, [rows, side, topics]);
+  const byText = useMemo(() => new Map(graph.nodes.map((n) => [n.text, n.id])), [graph]);
   if (!rows.length) return <p className="p-4 text-[13px] text-ink-3">지도에 올라갈 낱말이 없어요. 기준을 낮추거나 올릴 개수를 늘려 보세요.</p>;
   return (
-    <div className="flex h-full flex-col">
-      <svg viewBox={`${-ext} ${-ext} ${ext * 2} ${ext * 2}`} className="min-h-0 w-full flex-1" role="img" aria-label={`낱말 지도 미리보기: 낱말 ${rows.length}개`} data-testid="ms-minimap">
-        {dots.map(({ r, x, y, size }, i) => {
-          const on = focus === r.text;
-          return (
-            <g key={r.text} onClick={() => onPick(r.text)} className="cursor-pointer">
-              <circle cx={x} cy={y} r={size} fill={typeof r.topic === "number" ? TOPIC_COLORS[r.topic % TOPIC_COLORS.length] : r.kind === "predicate" ? "#59a14f" : "var(--accent)"} fillOpacity={0.2 + 0.8 * r.distinctiveness} stroke={on ? "#f59e0b" : "var(--surface)"} strokeWidth={on ? 3 : 1}>
-                <title>{`${r.text} · ${r.count}회 · 개성 ${r.distinctiveness.toFixed(2)} · 영향력 ${r.influence.toFixed(2)}`}</title>
-              </circle>
-              {on || i < 10 ? <text x={x} y={y + size + 8} textAnchor="middle" fontSize={on ? 11 : 9} fontWeight={on ? 700 : 500} fill="var(--ink)" stroke="var(--surface)" strokeWidth={2.5} paintOrder="stroke">{r.text}</text> : null}
-            </g>
-          );
-        })}
-      </svg>
+    <div className="flex h-full flex-col overflow-hidden bg-[#292933] text-white">
+      <div className="relative min-h-0 flex-1 overflow-hidden" data-testid="ms-map" data-graph-keys tabIndex={0}>
+        <Graph data={graph} dimension={dimension} label={`낱말 지도 미리보기: 낱말 ${rows.length}개`} sphere fitInset={MAP_INSET} selected={focus ? byText.get(focus) ?? null : null} select={(n) => onPick(n.text)} />
+        <button type="button" data-testid="ms-map-dim" onClick={() => setDimension((d) => (d === 3 ? 2 : 3))} title={dimension === 3 ? "2D(평면)로 보기" : "3D(돌리기)로 보기"} className="absolute right-2 top-2 cursor-pointer rounded-full bg-[#454552]/90 px-2.5 py-1 text-[11.5px] font-semibold hover:bg-[#5a5a68]">{dimension === 3 ? "3D → 2D" : "2D → 3D"}</button>
+        <p className="pointer-events-none absolute inset-x-0 bottom-0 bg-[#292933]/85 px-3 py-1 text-[11.5px] text-gray-300">낱말 지도와 같은 그림이에요. 크기 = 영향력 · 진하기 = 낱말 개성 · 색 = {topics?.length ? "주제" : "묶음"}.</p>
+      </div>
       {topics?.length ? (
-        <ul className="max-h-[38%] shrink-0 space-y-0.5 overflow-auto px-3 pb-1 text-[11.5px]" data-testid="ms-topics">
-          {topics.map((t) => <li key={t.id} title={t.sentences.map((x) => x.sentence).join("\n\n")}><span style={{ color: TOPIC_COLORS[t.id % TOPIC_COLORS.length] }}>●</span> <b>주제 {t.id + 1}</b> ({Math.round(t.size * 100)}%) {t.words.slice(0, 5).map((w) => w.text).join(" · ")}</li>)}
+        <ul className="max-h-[38%] shrink-0 space-y-0.5 overflow-auto px-3 pb-1 pt-1 text-[11.5px]" data-testid="ms-topics">
+          {topics.map((t, i) => <li key={t.id} title={t.sentences.map((x) => x.sentence).join("\n\n")}><span style={{ color: MAP_TOPIC_COLORS[i % MAP_TOPIC_COLORS.length] }}>●</span> <b>주제 {t.id + 1}</b> ({Math.round(t.size * 100)}%) {t.words.slice(0, 5).map((w) => w.text).join(" · ")}</li>)}
         </ul>
       ) : null}
-      <p className="shrink-0 px-3 pb-2 text-[11.5px] text-ink-3">크기 = 영향력 · 진하기 = 낱말 개성 · <span className="text-[#59a14f]">●</span> 서술어. 자리만 간단히 놓은 그림이에요.</p>
     </div>
   );
 }
@@ -527,7 +538,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
         </table>
       </div>
     ),
-    map: <MiniMap rows={table.onMap} focus={focus} onPick={(t) => setPicked(t)} topics={preview?.after.topics} />,
+    map: <MiniMap rows={table.onMap} focus={focus} onPick={(t) => setPicked(t)} topics={preview?.after.topics} side={preview?.after} />,
     excluded: (
       <div className="p-3.5">
         <p className="text-[12.5px] text-ink-3">자동으로 못 거른 말을 손으로 빼요. ✕를 누르면 되살아나요.</p>
