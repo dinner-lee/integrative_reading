@@ -182,6 +182,26 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       }
     });
     sim.current = simulation;
+    // 3D 낱말 지도 첫 배치: 화면에서 실제로 겹친 구를 프레임을 그리기 직전에 몇 번 더 밀어낸다.
+    // 시뮬레이션 힘(충돌·묶음 당김)만으로는 30구가 45쌍 겹친 채 6~8초 걸리므로, 첫 2.5초는 여러 번·세게,
+    // 그 뒤에도 시뮬레이션이 도는 동안 약하게 돌려 「겹침 0쌍」을 유지한다. 2D(dimension 2)에는 쓰지 않는다.
+    const warmStart = performance.now();
+    const warm3d = () => performance.now() - warmStart < 2500;
+    const separateScreen = (s: number, passes: number, strength: number, margin: number) => {
+      const proj = projection.current, ext = view.current.ext || 1, cam = ext * CAMERA;
+      const pk = clamp(Math.min(sizeRef.current.width, sizeRef.current.height) / 420, 0.5, 1) * ballRef.current * zoomBoost(s);
+      const list = points.filter((p) => !p.ghost).map((p) => { const f = cam / (cam - zOf(p) * ext * DEPTH * proj); return { p, f, r: radiusPx(p) * clamp(f, 0.7, 1.4) * pk }; });
+      let moved = false;
+      for (let pass = 0; pass < passes; pass++) for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j];
+        const dx = (b.p.x * b.f - a.p.x * a.f) * s, dy = (b.p.y * b.f - a.p.y * a.f) * s, d = Math.hypot(dx, dy) || 0.01, need = a.r + b.r + margin;
+        if (d >= need) continue;
+        const push = ((need - d) / 2 / s) * strength, ux = dx / d, uy = dy / d;
+        if (a.p.fx == null) { a.p.x -= (ux * push) / a.f; a.p.y -= (uy * push) / a.f; moved = true; }
+        if (b.p.fx == null) { b.p.x += (ux * push) / b.f; b.p.y += (uy * push) / b.f; moved = true; }
+      }
+      return moved;
+    };
     if (reduced.current) simulation.tick(300);
     let raf = 0;
     const tick = () => {
@@ -199,13 +219,14 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       projection.current += ((dimensionRef.current === 3 ? 1 : 0) - projection.current) * (reduced.current ? 1 : 0.24);
       const ext = v.ext = Math.max(1, ...m.points.map((p) => Math.max(Math.abs(p.x), Math.abs(p.y))));
       const ca = Math.cos(v.angle * projection.current), sa = Math.sin(v.angle * projection.current), ct = Math.cos(v.tilt * projection.current), st = Math.sin(v.tilt * projection.current), cam = ext * CAMERA;
-      const turned: Point[] = !sphere ? m.points.map((p) => ({ ...p })) : m.points.map((p) => {
+      const turn = () => !sphere ? m.points.map((p) => ({ ...p })) : m.points.map((p) => {
         const z = zOf(p) * ext * DEPTH * projection.current;
         const x1 = p.x * ca + z * sa, z1 = -p.x * sa + z * ca;
         const y2 = p.y * ct - z1 * st, z2 = p.y * st + z1 * ct;
         const f = cam / (cam - z2);
         return { ...p, x: x1 * f, y: y2 * f, f, k: clamp(f, 0.7, 1.4), depth: projection.current < 0.01 ? undefined : clamp((z2 / (ext * DEPTH) + 1) / 2, 0, 1) };
       }).sort((a, b) => (a.depth ?? 0) - (b.depth ?? 0)); // 뒤에 있는 구부터 그린다
+      let turned: Point[] = turn();
       if (autoFit.current && m.points.length) {
         // 점 위치(세계 좌표)의 테두리 + 화면에서 늘 같은 크기인 점·라벨 여백(픽셀)을 함께 넣어 창에 맞춘다.
         let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -215,6 +236,11 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
         const padX = LABEL_W + 40 + inset.right, padTop = 50 + (inset.top ?? 0), padBottom = Math.max(40 + LABEL_PX * 1.2 * 2, inset.bottom + 64); // 64 = 큰 구 반지름 몫(점 중심만 재므로)
         const fit = clamp(Math.min(Math.max(width - padX, width * 0.35) / Math.max(x1 - x0, 1), Math.max(height - padTop - padBottom, height * 0.35) / Math.max(y1 - y0, 1)), 1 / 128, 2);
         v.scale = v.target = fit; v.x = -((x0 + x1) / 2) * fit - inset.right / 2; v.y = -((y0 + y1) / 2) * fit - (padBottom - padTop) / 2;
+      }
+      // 3D 낱말 지도: 화면 맞춤 배율로 실제 겹친 쌍을 그리기 전에 밀어낸다(첫 2.5초는 3회·세게).
+      if (sphere && dimensionRef.current === 3 && autoFit.current && m.points.length) {
+        const warm = warm3d();
+        if (separateScreen(v.target, warm ? 3 : 1, warm ? 0.7 : 0.4, warm ? 8 : 4)) turned = turn();
       }
       // 묶음 영역끼리 겹치면(중심 거리 < 두 묶음 반지름 합) 둘레 원을 넓혀 다시 민다 — 큰 묶음이 작은 묶음을 감싸지 않게
       if (anchorR && autoFit.current && simulation.alpha() < 0.08 && ringK < 4) {
