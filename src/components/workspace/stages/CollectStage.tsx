@@ -36,6 +36,8 @@ export function CollectStage() {
   const questions = useStorage((root) => root.memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? "");
   const scenario = QFT_CONTENT.find((item) => item.text === focus);
   const [flash, setFlash] = useState<string | null>(null);
+  const [column, setColumn] = useState<HTMLDivElement | null>(null);
+  const [push, setPush] = useState(0); // 오른쪽 떠 있는 창이 본문을 덮는 만큼 오른쪽을 비운다
   const flashTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(flashTimer.current), []);
 
@@ -66,8 +68,8 @@ export function CollectStage() {
   });
 
   return (
-    <div className="mx-auto max-w-5xl">
-      <CollectSidePanel plan={plan} scenario={scenario} focus={focus} questions={questions} materials={numbered} onJump={jump} />
+    <div ref={setColumn} className="mx-auto max-w-5xl transition-[padding] duration-200" style={{ paddingRight: push || undefined }}>
+      <CollectSidePanel plan={plan} scenario={scenario} focus={focus} questions={questions} materials={numbered} onJump={jump} column={column} onPush={setPush} />
       <SectionTitle title="자료 모으기" desc="화제와 관련된 자료를 찾아 등록해요." />
       {canEdit ? (
         <div className="mb-6 flex flex-col items-center gap-2.5" data-testid="collect-actions">

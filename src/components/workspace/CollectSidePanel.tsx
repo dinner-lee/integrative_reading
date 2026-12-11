@@ -23,9 +23,10 @@ const DEFAULT_WIN = (): Win => {
   const W = typeof window !== "undefined" ? window.innerWidth : 1440;
   const H = typeof window !== "undefined" ? window.innerHeight : 900;
   // 오른쪽 위 단계 체크리스트가 있으면 그 아래에서 시작(겹치지 않게). ponytail: 체크리스트를 접어도 다시 그릴 때까지는 그 자리
-  const c = typeof document !== "undefined" ? document.querySelector("[data-testid=checklist]")?.getBoundingClientRect() : undefined;
+  const c = typeof document !== "undefined" ? document.querySelector("[data-testid=checklist], [data-testid=checklist-pill]")?.getBoundingClientRect() : undefined;
+  // 아래 76px 는 오른쪽 아래 SchoolAI 단추 자리(창 밑에 깔리지 않게)
   const t = c && c.left > W / 2 ? Math.round(c.bottom + 12) : 84;
-  return { r: 12, t, w: 320, h: Math.max(MIN_H, Math.min(640, H - t - 24)), mode: W < 1100 ? "closed" : "win" };
+  return { r: 12, t, w: 320, h: Math.max(MIN_H, Math.min(640, H - t - 76)), mode: W < 1280 ? "closed" : "win" /* 좁은 화면은 본문 칸이 너무 줄어 처음엔 오른쪽 탭으로 */ };
 };
 function parseWin(raw: string): Win {
   try {
@@ -58,13 +59,16 @@ export function uniqueQuestions(text: string) {
 }
 export const pad3 = (n: number) => String(n).padStart(3, "0");
 
-export function CollectSidePanel({ plan, scenario, focus, questions, materials, onJump }: {
+export function CollectSidePanel({ plan, scenario, focus, questions, materials, onJump, column, onPush }: {
   plan: { topic?: string; purpose?: string; audience?: string } | null | undefined;
   scenario: { id: string; tags: readonly string[] } | undefined;
   focus: string;
   questions: string;
   materials: (Material & { no: number })[];
   onJump: (m: Material) => void;
+  /** 본문 열 요소. 창이 오른쪽에서 이 열을 덮으면 그만큼 onPush(px) 로 알려 본문을 왼쪽으로 줄이게 한다 */
+  column: HTMLElement | null;
+  onPush: (px: number) => void;
 }) {
   const { viewer } = useRoomCtx();
   const key = `collectPanel:${viewer.id}`;
@@ -86,6 +90,18 @@ export function CollectSidePanel({ plan, scenario, focus, questions, materials, 
     window.addEventListener(FLOAT_RESET, f);
     return () => window.removeEventListener(FLOAT_RESET, f);
   }, [key]);
+  // 창이 본문 열 오른쪽을 덮으면 덮인 만큼(+여백 12) 본문 오른쪽을 비운다. 닫혔거나 창을 왼쪽으로 옮겼으면 0
+  const pushKey = win ? `${win.mode}:${win.r}:${win.w}` : "";
+  useEffect(() => {
+    if (!column || !win) return;
+    const f = () => {
+      const W = window.innerWidth, left = W - win.r - win.w, col = column.getBoundingClientRect();
+      onPush(win.mode === "closed" || W < 640 || left < col.left + col.width / 2 ? 0 : Math.max(0, Math.ceil(col.right - left + 12)));
+    };
+    f();
+    window.addEventListener("resize", f);
+    return () => window.removeEventListener("resize", f);
+  }, [pushKey, column]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!win) return null;
 
   /** move = 위치, left = 너비(왼쪽 가장자리), bottom = 높이, corner = 둘 다 */
