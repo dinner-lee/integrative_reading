@@ -50,6 +50,18 @@ export function usePairWordCounts() {
     return m;
   }, [joined]);
 }
+/** 「다른 표현 다시 생성」에 실제로 걸린 시간(이 브라우저에 최근 10번) → 「보통 N초 · 최대 M초」. 처음엔 기본값 */
+const REGEN_KEY = "wordsentence.regenMs";
+const regenStats = () => {
+  let ms: number[] = [];
+  try { ms = JSON.parse(localStorage.getItem(REGEN_KEY) || "[]"); } catch { /* 처음 */ }
+  if (!ms.length) return { avg: 5, max: 20 };
+  return { avg: Math.max(1, Math.round(ms.reduce((a, b) => a + b, 0) / ms.length / 1000)), max: Math.max(1, Math.ceil(Math.max(...ms) / 1000)) };
+};
+const saveRegenMs = (ms: number) => { try { localStorage.setItem(REGEN_KEY, JSON.stringify([...JSON.parse(localStorage.getItem(REGEN_KEY) || "[]"), ms].slice(-10))); } catch { /* 저장 못 해도 기본값으로 */ } };
+/** 이만큼(초) 넘게 걸리면 「계속 기다리기 / 그만」을 묻는다 */
+const LONG_WAIT = 20;
+
 /** 받침 있으면 「이」, 없으면 「가」(한글이 아니면 「이(가)」) */
 const iGa = (w: string) => { const c = w.trim().charCodeAt(w.trim().length - 1) - 0xac00; return c < 0 || c > 11171 ? "이(가)" : c % 28 ? "이" : "가"; };
 /** 만든 문장 수 작은 숫자(0 이면 안 보임) */
@@ -92,6 +104,15 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
   const [own, setOwn] = useState("");
   const req = JSON.stringify({ words: words.map((w) => ({ text: w.text, forms: w.forms.slice(0, 12), kind: w.kind })), topic: topic.slice(0, 200), question: question.slice(0, 300), evidence: data.slice(0, 2).map((h) => h.sentence.slice(0, 400)) });
   const [regen, setRegen] = useState<{ busy: boolean; message?: string }>({ busy: false });
+  const regenAbort = useRef<AbortController | null>(null);
+  const [wait, setWait] = useState({ sec: 0, keep: false, est: { avg: 5, max: 20 } }); // 흐르는 초·「계속 기다리기」·예상
+  useEffect(() => {
+    if (!regen.busy) return;
+    const t0 = Date.now();
+    const id = window.setInterval(() => setWait((w) => ({ ...w, sec: Math.floor((Date.now() - t0) / 1000) })), 1000);
+    return () => window.clearInterval(id);
+  }, [regen.busy]);
+  useEffect(() => () => regenAbort.current?.abort(), []);
   const [polish, setPolish] = useState<Polish>({ state: "idle" });
   const polishRef = useRef<HTMLDivElement>(null); // 다듬은 결과가 바닥 단추 줄에 가리지 않게 펼쳐지면 그 자리로
   useEffect(() => {
@@ -107,14 +128,19 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
   const regenerate = () => {
     if (ai.state !== "ok" || regen.busy) return;
     setRegen({ busy: true });
-    api<SentenceRes>("/api/word-sentences", { method: "POST", json: { ...JSON.parse(req), avoid: ai.batches.flat().slice(-40) } })
+    setWait({ sec: 0, keep: false, est: regenStats() });
+    const controller = new AbortController();
+    regenAbort.current = controller;
+    const t0 = Date.now();
+    api<SentenceRes>("/api/word-sentences", { method: "POST", json: { ...JSON.parse(req), avoid: ai.batches.flat().slice(-40) }, signal: controller.signal })
       .then((r) => {
         if (!r.ok || !r.sentences?.length) return setRegen({ busy: false, message: r.message || "새 표현을 만들지 못했어요 — 지금 문장에서 골라 주세요" });
+        saveRegenMs(Date.now() - t0);
         setAi((a) => (a.state === "ok" ? { ...a, batches: [...a.batches, r.sentences!], at: a.batches.length, model: r.model ?? a.model } : a));
         setRegen({ busy: false });
         track("wordsentence.regen", { words: words.map((w) => w.text), shown: r.sentences.length }, { stage: "analyze" });
       })
-      .catch(() => setRegen({ busy: false, message: "새 표현을 만들지 못했어요 — 지금 문장에서 골라 주세요" }));
+      .catch(() => setRegen({ busy: false, message: controller.signal.aborted ? "그만뒀어요 — 지금 문장에서 고르거나 다시 눌러 보세요" : "새 표현을 만들지 못했어요 — 지금 문장에서 골라 주세요" }));
   };
   const goBatch = (at: number) => setAi((a) => (a.state === "ok" ? { ...a, at } : a));
   /** 「✨ 내 문장 다듬기」: 맞춤법·띄어쓰기·어색한 조사/어순만. 바꾼 곳만 보여 주고 학생이 적용/그대로 고른다 */
@@ -208,6 +234,16 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
                   <Button variant="ghost" data-testid="sentence-regen" disabled={regen.busy} onClick={regenerate} title="같은 낱말로, 앞에 나온 문장과 겹치지 않는 새 문장을 만들어요">
                     {regen.busy ? <><Spinner /> 새 표현 만드는 중…</> : "🔄 다른 표현 다시 생성"}
                   </Button>
+                  {regen.busy ? (
+                    <span data-testid="sentence-regen-wait" role="status" className="text-[12px] tabular-nums text-ink-3">보통 {wait.est.avg}초 · 최대 {wait.est.max}초 걸려요 · <b className="font-semibold text-ink-2">{wait.sec}초 지남…</b></span>
+                  ) : <span className="text-[12px] text-ink-3" title="이 컴퓨터에서 최근에 걸린 시간">{(() => { const e = regenStats(); return `보통 ${e.avg}초 · 최대 ${e.max}초`; })()}</span>}
+                  {regen.busy && wait.sec >= LONG_WAIT && !wait.keep ? (
+                    <span data-testid="sentence-regen-long" role="alert" className="flex items-center gap-1.5 rounded-full bg-warn-soft py-0.5 pl-2.5 pr-1 text-[12px] text-ink">
+                      오래 걸려요
+                      <button type="button" onClick={() => setWait((w) => ({ ...w, keep: true }))} className="cursor-pointer rounded-full px-2 py-0.5 hover:bg-black/5">계속 기다리기</button>
+                      <button type="button" data-testid="sentence-regen-stop" onClick={() => regenAbort.current?.abort()} className="cursor-pointer rounded-full bg-[#292933] px-2 py-0.5 text-white hover:bg-[#454552]">그만</button>
+                    </span>
+                  ) : null}
                   {ai.batches.length > 1 ? <span className="text-[12px] tabular-nums text-ink-3">{ai.at + 1} / {ai.batches.length} 묶음</span> : null}
                   {regen.message ? <span role="status" data-testid="sentence-regen-fail" className="rounded-full bg-warn-soft px-2.5 py-0.5 text-[12px] text-ink">{regen.message}</span> : null}
                 </div>

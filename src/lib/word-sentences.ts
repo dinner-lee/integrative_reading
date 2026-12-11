@@ -83,8 +83,10 @@ const cache = new Map<string, { sentences: string[]; model: string; provider: st
 
 /** 예시 문장 5개 이상(못 채우면 한 번 더, 최대 2번). 공급자 사슬(ai-providers): 외부 → 로컬 ollama. 모두 못 쓰면 null */
 export async function aiSentences(input: SentenceInput, opts: { fetcher?: typeof fetch; min?: number } = {}) {
-  const min = opts.min ?? 5;
-  const key = sentencePrompt(input, 10); // 글귀를 고치면 캐시도 새로
+  // 다시 생성은 3개만 건져도 한 번 더 부르지 않는다(두 번째 호출이 시간을 두 배로 만든다 — 12/11 잰 값: 다시 생성 7~25초 중 대부분이 두 번째 호출)
+  const min = opts.min ?? (input.avoid?.length ? 3 : 5);
+  const ask = 10; // 7개만 부탁하면 걸러진 뒤 모자라 오히려 더 느렸다(12/11)
+  const key = sentencePrompt(input, ask); // 글귀를 고치면 캐시도 새로
   const hit = cache.get(key);
   if (hit) return { ...hit, tries: 0, cached: true, raw: 0, kept: 0, ms: 0 };
   const context = [input.topic, input.question, ...input.evidence].join(" ");
@@ -93,7 +95,7 @@ export async function aiSentences(input: SentenceInput, opts: { fetcher?: typeof
   for (; tries < 2 && got.length < min; tries++) {
     const r = await aiChain([
       { role: "system", content: "너는 고등학생 글쓰기 수업에서 예시 문장을 만드는 도우미다. 한국어로만 쓴다. JSON {\"sentences\": [문장들]} 으로만 답한다." },
-      { role: "user", content: sentencePrompt(input, 10) },
+      { role: "user", content: sentencePrompt(input, ask) },
     ], (data) => {
       const list = data && typeof data === "object" && Array.isArray((data as { sentences?: unknown }).sentences) ? (data as { sentences: unknown[] }).sentences : [];
       const ok = cleanSentences(list, input.words, context, [...input.evidence, ...(input.avoid ?? [])]); // 이전 묶음과 겹친 문장도 뺀다
