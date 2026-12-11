@@ -10,6 +10,7 @@ import { useSource } from "../Space";
 import { Collapse, clsx } from "../../ui";
 import type { Material } from "../types";
 import { showKwic } from "./Relations";
+import { usePairWordCounts } from "./SentenceMaker";
 
 /** size = 점 크기 기준(없으면 연결 수), ring = 강조 테두리(낱말 지도: 내 질문에 든 말), kind = 읽어 주는 이름.
  *  낱말 지도(구 모양): r = 반지름(화면 픽셀), color = 구 색, tone = 진하기 0~1(낮으면 회색에 가깝게) */
@@ -21,7 +22,7 @@ type MapData = { nodes: Node[]; links: Link[]; clusters: { id: number; name: str
 export const colors = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc949", "#af7aa1", "#ff9da7", "#9c755f", "#bab0ac"];
 
 /** k = 원근 배율(앞 > 1 > 뒤), f = 자르지 않은 원근 배율, depth = 0(맨 뒤)~1(맨 앞). 낱말 지도(3D)에서만 채운다 */
-type Point = Node & SimulationNodeDatum & { x: number; y: number; degree: number; k?: number; f?: number; depth?: number };
+type Point = Node & SimulationNodeDatum & { x: number; y: number; degree: number; /** 마지막으로 옮겨 둔 고정 값(같은 값을 두 번 놓지 않게) */ placed?: { x: number; y: number; loose?: boolean }; k?: number; f?: number; depth?: number };
 type SimLink = { source: string | Point; target: string | Point };
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 /** 화면 픽셀 기준 점 반지름(16~38): 창이 작아도 점이 잘 보이고 누르기 쉽게. 확대하면 조금 더 커진다(최대 1.6배). */
@@ -70,23 +71,34 @@ function convexHull<T extends { x: number; y: number }>(points: T[]): T[] {
   return [...half(ps), ...half([...ps].reverse())];
 }
 
-export function Graph({ data, selected, select, label = "생각 지도", sphere, dimension = 3, onBackground, ballScale = 1, onContext, faded, picked, fitInset }: { /** 맞출 때 비워 둘 아래·오른쪽 화면 픽셀(지도 위에 떠 있는 설정 띠·확대 단추 자리) */ fitInset?: { bottom: number; right: number }; data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; dimension?: 2 | 3; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number; /** 구를 오른쪽 마우스로 누르거나(터치: 길게) 했을 때 */ onContext?: (node: Node, x: number, y: number) => void; /** 흐리게 둘 점(낱말 지도: 고른 주제가 아닌 낱말) */ faded?: Set<string>; /** 주황 고리로 표시할 점(낱말 지도 「문장 만들기」에서 고른 낱말) */ picked?: ReadonlySet<string> }) {
+export function Graph({ data, selected, select, label = "생각 지도", sphere, dimension = 3, onBackground, ballScale = 1, onContext, faded, picked, fitInset, pins, onPin, onReset, resetKey = 0 }: { /** 끌어 놓아 고정한 점(세계 좌표). 주면 놓은 자리에 고정되고(onPin, from = 끌기 전 자리), 안 주면 놓으면 다시 풀린다(생각 지도). loose = 그 자리에 두기만 하고 고정은 안 함(⌘Z 로 원래 자리에 돌려놓을 때) */ pins?: ReadonlyMap<string, { x: number; y: number; loose?: boolean }>; onPin?: (id: string, at: { x: number; y: number }, from: { x: number; y: number }) => void; /** 「⟲ 처음으로」 단추를 보이고 누르면 부른다. resetKey 가 바뀌면 처음 배치·확대·회전으로 다시 그린다 */ onReset?: () => void; resetKey?: number; /** 맞출 때 비워 둘 아래·오른쪽 화면 픽셀(지도 위에 떠 있는 설정 띠·확대 단추 자리) */ fitInset?: { bottom: number; right: number }; data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; dimension?: 2 | 3; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number; /** 구를 오른쪽 마우스로 누르거나(터치: 길게) 했을 때 */ onContext?: (node: Node, x: number, y: number) => void; /** 흐리게 둘 점(낱말 지도: 고른 주제가 아닌 낱말) */ faded?: Set<string>; /** 주황 고리로 표시할 점(낱말 지도 「문장 만들기」에서 고른 낱말) */ picked?: ReadonlySet<string> }) {
   const dimensionRef = useRef(dimension);
   useEffect(() => { dimensionRef.current = dimension; }, [dimension]);
   const projection = useRef(dimension === 3 ? 1 : 0);
   const press = useRef(0); // 터치 길게 누르기 타이머
+  const made = usePairWordCounts(); // 낱말 지도: 이 낱말로 만든 문장 수(구 오른쪽 위 작은 숫자)
   const lightId = `sphere${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const svg = useRef<SVGSVGElement>(null);
   const sim = useRef<Simulation<Point, SimLink> | null>(null);
   const model = useRef<{ points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null>(null);
   const view = useRef({ x: 0, y: 0, scale: 1, target: 1, anchorX: 0, anchorY: 0, angle: 0, tilt: 0, spin: 0, tspin: 0, ext: 1, px: 0, py: 0 });
   const [turning, setTurning] = useState(false); // 바탕을 끌어 돌리는 중(커서)
-  const gesture = useRef<{ id: string | null; x: number; y: number; lastX: number; lastY: number; moved: boolean; t?: number } | null>(null);
+  const gesture = useRef<{ id: string | null; x: number; y: number; lastX: number; lastY: number; moved: boolean; t?: number; from?: { x: number; y: number } } | null>(null);
   const reduced = useRef(false);
   const autoFit = useRef(true); // 처음 열 때 그래프 전체를 창에 맞춘다. 학생이 줌·이동하면 멈춘다.
   const sizeRef = useRef({ width: 600, height: 440 });
   const insetRef = useRef(fitInset);
+  const pinsRef = useRef(pins);
+  const resetSeen = useRef(resetKey);
   useEffect(() => { insetRef.current = fitInset; }, [fitInset]);
+  // 고정이 바뀌면(놓기·고정 풀기·⌘Z) 지금 점들에 그대로 옮기고 살짝 다시 움직여 둘레가 맞춰지게 한다
+  useEffect(() => {
+    pinsRef.current = pins;
+    const m = model.current;
+    if (!m) return;
+    for (const p of m.points) { const at = pins?.get(p.id); const fixed = at && !at.loose; p.fx = fixed ? at.x : null; p.fy = fixed ? at.y : null; if (at && (fixed || p.placed !== at)) { p.x = at.x; p.y = at.y; p.vx = 0; p.vy = 0; p.placed = at; } }
+    sim.current?.alpha(Math.max(sim.current.alpha(), 0.3));
+  }, [pins]);
   const [hover, setHover] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<{ model: { points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null; view: { x: number; y: number; scale: number; angle: number; tilt: number } }>({ model: null, view: { x: 0, y: 0, scale: 1, angle: 0, tilt: 0 } });
   const [size, setSize] = useState({ width: 600, height: 440 });
@@ -107,7 +119,11 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     reduced.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let seed = 1;
     const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
-    const previous = model.current?.byId;
+    // 「처음으로」: 앞 자리를 버리고 처음 배치(같은 씨앗)부터 다시. 확대·회전도 처음으로
+    const fresh = resetSeen.current !== resetKey;
+    resetSeen.current = resetKey;
+    if (fresh) { autoFit.current = true; Object.assign(view.current, { angle: 0, tilt: 0, spin: 0, tspin: 0, px: 0, py: 0 }); }
+    const previous = fresh ? undefined : model.current?.byId;
     const radius = Math.sqrt(data.nodes.length * 3600 / Math.PI);
     const spread = Math.sqrt(data.nodes.length * 3600);
     const degrees = new Map(data.nodes.map((n) => [n.id, new Set<string>()]));
@@ -115,7 +131,8 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     const points: Point[] = data.nodes.map((n) => {
       const old = previous?.get(n.id);
       const r = Math.sqrt(random()) * radius, angle = random() * Math.PI * 2;
-      return { ...n, x: old?.x ?? r * Math.cos(angle), y: old?.y ?? r * Math.sin(angle), degree: degrees.get(n.id)?.size ?? 0 };
+      const pin = pinsRef.current?.get(n.id), fixed = pin && !pin.loose; // 고정한 점은 묶음 수·숨기기로 다시 그려도 그 자리
+      return { ...n, x: (fixed ? pin.x : undefined) ?? old?.x ?? pin?.x ?? r * Math.cos(angle), y: (fixed ? pin.y : undefined) ?? old?.y ?? pin?.y ?? r * Math.sin(angle), fx: fixed ? pin.x : null, fy: fixed ? pin.y : null, placed: pin, degree: degrees.get(n.id)?.size ?? 0 };
     });
     const byId = new Map(points.map((p) => [p.id, p]));
     for (const p of points) if (p.type === "s" && !previous?.has(p.id)) {
@@ -163,7 +180,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
         for (const p of turned) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
         const { width, height } = sizeRef.current;
         const inset = insetRef.current ?? { bottom: 0, right: 0 };
-        const padX = LABEL_W + 40 + inset.right, padTop = 50, padBottom = Math.max(40 + LABEL_PX * 1.2 * 2, inset.bottom + 24);
+        const padX = LABEL_W + 40 + inset.right, padTop = 50, padBottom = Math.max(40 + LABEL_PX * 1.2 * 2, inset.bottom + 64); // 64 = 큰 구 반지름 몫(점 중심만 재므로)
         const fit = clamp(Math.min(Math.max(width - padX, width * 0.35) / Math.max(x1 - x0, 1), Math.max(height - padTop - padBottom, height * 0.35) / Math.max(y1 - y0, 1)), 1 / 128, 2);
         v.scale = v.target = fit; v.x = -((x0 + x1) / 2) * fit - inset.right / 2; v.y = -((y0 + y1) / 2) * fit - (padBottom - padTop) / 2;
       }
@@ -181,7 +198,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     };
     raf = requestAnimationFrame(tick);
     return () => { cancelAnimationFrame(raf); simulation.stop(); sim.current = null; };
-  }, [data, sphere]);
+  }, [data, sphere, resetKey]);
 
   useEffect(() => {
     const element = svg.current;
@@ -278,11 +295,12 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     <button type="button" className={clsx(zoomBtn, "text-[20px]")} onClick={() => zoomBy(1.4)} aria-label="확대" title="확대">+</button>
     <button type="button" className={clsx(zoomBtn, "text-[20px]")} onClick={() => zoomBy(1 / 1.4)} aria-label="축소" title="축소">−</button>
     <button type="button" className={clsx(zoomBtn, "text-[12px]")} onClick={fitAll} aria-label="전체 맞춤" title="전체가 보이게 맞추기">맞춤</button>
+    {onReset ? <button type="button" data-testid="graph-reset" className={clsx(zoomBtn, "text-[12px]")} onClick={onReset} aria-label="처음으로" title="⟲ 처음으로 (0) — 옮긴 자리·확대·회전을 처음 배치로 (숨긴 낱말은 그대로)">⟲처음</button> : null}
   </div>
   <svg ref={svg} className={clsx("h-full min-h-[300px] w-full touch-none", turning && "cursor-grabbing")} data-angle={Math.round(v.angle * 1800 / Math.PI) / 10} data-tilt={Math.round(v.tilt * 1800 / Math.PI) / 10} aria-label={label} onPointerDown={(e) => { if (e.target !== e.currentTarget || e.button !== 0) return; view.current.spin = 0; view.current.tspin = 0; gesture.current = { id: null, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={(e) => {
     const g = gesture.current; if (!g) return;
     if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > DRAG_PX) g.moved = true;
-    if (g.id && g.moved) { const p = model.current?.byId.get(g.id), point = unproject(pos(e), g.id); if (p) { p.fx = point.x; p.fy = point.y; if (!reduced.current) sim.current?.alphaTarget(0.3).alpha(Math.max(sim.current.alpha(), 0.3)); else { p.x = point.x; p.y = point.y; } } }
+    if (g.id && g.moved) { autoFit.current = false; /* 옮기는 동안 화면 맞춤이 따라 움직이면 놓은 자리가 화면에서 밀린다 */ const p = model.current?.byId.get(g.id), point = unproject(pos(e), g.id); if (p) { p.fx = point.x; p.fy = point.y; if (!reduced.current) sim.current?.alphaTarget(0.3).alpha(Math.max(sim.current.alpha(), 0.3)); else { p.x = point.x; p.y = point.y; } } }
     else if (!g.id && g.moved) {
       autoFit.current = false;
       // 낱말 지도: 그냥 끌기 = 돌리기, ⇧ 누르고 끌기 = 옮기기. 생각 지도는 예전처럼 옮기기
@@ -297,7 +315,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       else { view.current.x += e.clientX - g.lastX; view.current.y += e.clientY - g.lastY; }
     }
     g.lastX = e.clientX; g.lastY = e.clientY;
-  }} onPointerUp={(e) => { window.clearTimeout(press.current); const g = gesture.current; if (!g) return; const p = g.id ? model.current?.byId.get(g.id) : undefined; if (p) { p.fx = null; p.fy = null; sim.current?.alphaTarget(0); if (!g.moved) select(p); } else if (!g.id && !g.moved) onBackground?.(); if (g.id || performance.now() - (g.t ?? 0) > 80) { view.current.spin = 0; view.current.tspin = 0; } /* 멈췄다 놓으면 관성 없음 */ gesture.current = null; setTurning(false); if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }} onPointerCancel={() => { window.clearTimeout(press.current); const p = gesture.current?.id ? model.current?.byId.get(gesture.current.id) : undefined; if (p) { p.fx = null; p.fy = null; } sim.current?.alphaTarget(0); gesture.current = null; setTurning(false); }}>
+  }} onPointerUp={(e) => { window.clearTimeout(press.current); const g = gesture.current; if (!g) return; const p = g.id ? model.current?.byId.get(g.id) : undefined; if (p) { if (g.moved && onPin && p.fx != null && p.fy != null) onPin(p.id, { x: p.fx, y: p.fy }, g.from ?? { x: p.x, y: p.y }); else { const at = pinsRef.current?.get(p.id); p.fx = at && !at.loose ? at.x : null; p.fy = at && !at.loose ? at.y : null; } sim.current?.alphaTarget(0); if (!g.moved) select(p); } else if (!g.id && !g.moved) onBackground?.(); if (g.id || performance.now() - (g.t ?? 0) > 80) { view.current.spin = 0; view.current.tspin = 0; } /* 멈췄다 놓으면 관성 없음 */ gesture.current = null; setTurning(false); if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }} onPointerCancel={() => { window.clearTimeout(press.current); const p = gesture.current?.id ? model.current?.byId.get(gesture.current.id) : undefined; if (p) { const at = pinsRef.current?.get(p.id); p.fx = at && !at.loose ? at.x : null; p.fy = at && !at.loose ? at.y : null; } sim.current?.alphaTarget(0); gesture.current = null; setTurning(false); }}>
     {sphere ? (
       <defs>
         {/* 왼쪽 위에서 빛을 받는 구: 밝은 점 → 본래 색 → 가장자리 그늘. 어떤 색 위에도 겹쳐 쓴다 */}
@@ -315,14 +333,14 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
         const members = m.points.filter((p) => p.group === group && !p.ghost);
         const cx = members.reduce((sum, p) => sum + p.x, 0) / members.length, cy = members.reduce((sum, p) => sum + p.y, 0) / members.length;
         const dist = members.map((p) => Math.hypot(p.x - cx, p.y - cy)), median = [...dist].sort((a, b) => a - b)[Math.floor(dist.length / 2)];
-        const core = members.length <= 3 ? members : members.filter((_, i) => dist[i] <= median * 1.8 + 1e-6);
+        const core = members.length <= 3 ? members : members.filter((p, i) => dist[i] <= median * 1.8 + 1e-6 || (pins?.get(p.id) && !pins.get(p.id)!.loose)); // 끌어 고정한 낱말은 멀어도 영역에 넣는다(영역이 따라간다)
         const hull = convexHull(core);
         const pad = (core.reduce((sum, p) => sum + rpx(p), 0) / core.length) * nodeScale + 8 / v.scale;
         const color = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#BBBBBB"][group % 8];
         return <path key={group} data-group-region={group} d={`M${hull.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" L")}Z`} fill={color} stroke={color} strokeWidth={pad * 2} strokeLinejoin="round" strokeLinecap="round" opacity={0.13} pointerEvents="none" />;
       })}
       {data.links.map((l, i) => { const a = m?.byId.get(l.source), b = m?.byId.get(l.target); if (!a || !b || (!visible(a, 300) && !visible(b, 300))) return null; const highlighted = (hover ?? selected) && (l.source === (hover ?? selected) || l.target === (hover ?? selected)); return <g key={i}><line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={highlighted ? "#D97757" : l.dotted ? "rgba(215,225,240,.9)" : "rgba(170,170,180,.5)"} style={{ transition: "stroke 160ms" }} pointerEvents="none" strokeWidth={((highlighted ? 2.5 : l.dotted ? 2.2 : 1.2) + (l.width ?? 0) * 5) / v.scale} strokeDasharray={l.dotted ? `${0.1 / v.scale} ${6 / v.scale}` : l.dashed ? `${7 / v.scale} ${6 / v.scale}` : undefined} strokeLinecap={l.dotted ? "round" : undefined} data-dotted={l.dotted || undefined} data-link={`${l.source}\t${l.target}`} data-dashed={l.dashed || undefined} opacity={(l.faint ? 0.6 : 1) * (m?.links[i] ?? 1) * Math.min(fade(l.source), fade(l.target)) * (a.depth === undefined ? 1 : 0.35 + 0.65 * ((a.depth + (b.depth ?? 0)) / 2))} />{l.title ? <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={12 / v.scale} pointerEvents="stroke"><title>{l.title}</title></line> : null}</g>; })}
-      {m?.points.map((p) => { if (!visible(p, 300)) return null; const radius = rpx(p), emphasis = (hover ?? selected) === p.id; return <g key={p.id} role="button" tabIndex={0} aria-label={`${p.kind ?? (p.type === "q" ? "질문" : "자료 문장")}: ${p.text}`} className="cursor-pointer outline-none" onPointerEnter={() => setHover(p.id)} onPointerLeave={() => { if (gesture.current?.id !== p.id) setHover(null); }} onFocus={() => setHover(p.id)} onBlur={() => setHover(null)} onContextMenu={(e) => { if (!onContext) return; e.preventDefault(); onContext(p, e.clientX, e.clientY); }} onPointerDown={(e) => { e.stopPropagation(); if (e.button !== 0) return; if (onContext && e.pointerType === "touch") { const x = e.clientX, y = e.clientY; window.clearTimeout(press.current); press.current = window.setTimeout(() => { const g = gesture.current; if (g && g.id === p.id && !g.moved) { g.moved = true; onContext(p, x, y); } }, 550); } gesture.current = { id: p.id, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; svg.current?.setPointerCapture(e.pointerId); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(p); } }}>
+      {m?.points.map((p) => { if (!visible(p, 300)) return null; const radius = rpx(p), emphasis = (hover ?? selected) === p.id; return <g key={p.id} role="button" tabIndex={0} aria-label={`${p.kind ?? (p.type === "q" ? "질문" : "자료 문장")}: ${p.text}`} className="cursor-pointer outline-none" onPointerEnter={() => setHover(p.id)} onPointerLeave={() => { if (gesture.current?.id !== p.id) setHover(null); }} onFocus={() => setHover(p.id)} onBlur={() => setHover(null)} onContextMenu={(e) => { if (!onContext) return; e.preventDefault(); onContext(p, e.clientX, e.clientY); }} onPointerDown={(e) => { e.stopPropagation(); if (e.button !== 0) return; if (onContext && e.pointerType === "touch") { const x = e.clientX, y = e.clientY; window.clearTimeout(press.current); press.current = window.setTimeout(() => { const g = gesture.current; if (g && g.id === p.id && !g.moved) { g.moved = true; onContext(p, x, y); } }, 550); } const cur = model.current?.byId.get(p.id); gesture.current = { id: p.id, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false, from: cur ? { x: cur.x, y: cur.y } : undefined }; svg.current?.setPointerCapture(e.pointerId); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(p); } }}>
         <circle cx={p.x} cy={p.y} r={(radius + 12) * nodeScale} fill="transparent" />
         {p.color ? (
           // 색은 낱말마다, 진하기(tone)가 낮으면 회색 쪽으로 섞는다
@@ -331,7 +349,9 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
           <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={p.degree === 0 ? "#9a9aa5" : p.type === "q" ? "#D97757" : colors[(((p.cluster ?? 0) % colors.length) + colors.length) % colors.length]} style={p.type === "s" && p.degree ? { filter: "saturate(0.65)" } : undefined} fillOpacity={p.degree === 0 ? 0.5 : 1} opacity={m.opacity.get(p.id)} stroke={emphasis ? "#ffffff" : p.ring ? "#ffd166" : "rgba(255,255,255,.25)"} strokeWidth={(emphasis ? 3 : p.ring ? 4 : 1.5) / v.scale} />
         )}
         {sphere ? <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={`url(#${lightId})`} opacity={dim(p)} pointerEvents="none" /> : null}
+        {pins?.get(p.id) && !pins.get(p.id)!.loose && !p.ghost ? <text data-pinned={p.id} x={p.x + radius * 0.62 * nodeScale} y={p.y - radius * 0.62 * nodeScale} fontSize={13 * nodeScale} textAnchor="middle" dominantBaseline="central" pointerEvents="none">📌</text> : null}
         {picked?.has(p.id) ? <circle data-picked={p.id} cx={p.x} cy={p.y} r={radius * nodeScale + 5 / v.scale} fill="none" stroke="#D97757" strokeWidth={4 / v.scale} pointerEvents="none" /> : null}
+        {sphere && made.get(p.text) ? <g data-made={p.id} pointerEvents="none" opacity={m.opacity.get(p.id) ?? 1}><title>{`이 낱말로 만든 문장 ${made.get(p.text)}개`}</title><circle cx={p.x + radius * nodeScale * 0.72} cy={p.y - radius * nodeScale * 0.72} r={8 / v.scale} fill="#292933" stroke="#D97757" strokeWidth={1.5 / v.scale} /><text x={p.x + radius * nodeScale * 0.72} y={p.y - radius * nodeScale * 0.72} textAnchor="middle" dominantBaseline="central" fontSize={10 / v.scale} fontWeight={700} fill="#ffffff">{made.get(p.text)}</text></g> : null}
         {p.ghost ? <title>{`숨긴 낱말 「${p.text}」 — 누르면 되살릴 수 있어요`}</title> : null}
         {(sphere || shownLabels.has(p.id)) && !emphasis && !p.ghost ? (
           sphere ? (

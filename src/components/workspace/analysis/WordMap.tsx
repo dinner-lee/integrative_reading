@@ -45,7 +45,9 @@ const HELP: [string, string, ("3d" | "2d" | "edit")?][] = [
   ["빈 곳 끌기", "지도 돌리기 (옆 = 좌우, 위아래 = 굴리기)", "3d"],
   ["⇧ + 빈 곳 끌기", "지도 옮기기", "3d"],
   ["빈 곳 끌기", "지도 옮기기", "2d"],
-  ["구 끌기", "그 낱말만 옮기기"],
+  ["구 끌기", "그 낱말을 옮겨 그 자리에 고정 (📌)"],
+  ["⌘Z", "마지막 옮기기 되돌리기"],
+  ["⟲ 또는 0", "처음 배치·확대·회전으로 (숨긴 낱말은 그대로)"],
   ["구 누르기", "그 낱말이 든 문장 자세히 보기"],
   ["오른쪽 클릭 (길게 누르기)", "메뉴: 이 낱말 보지 않기 · 문장 보기", "edit"],
   ["작은 회색 점 누르기", "보지 않던 낱말 되살리기", "edit"],
@@ -133,6 +135,24 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const [menu, setMenu] = useState<{ id: string; text: string; x: number; y: number; ghost?: boolean } | null>(null);
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false); // ? 단추: 조작 안내 상자
+  // 끌어 놓은 구는 그 자리에 고정(이 창이 열려 있는 동안). ⌘Z = 마지막 옮기기 되돌리기, ⟲ 처음으로 = 고정·확대·회전 모두 처음으로(숨긴 낱말은 그대로)
+  type At = { x: number; y: number; loose?: boolean };
+  const [pins, setPins] = useState<ReadonlyMap<string, At>>(() => new Map());
+  const [moves, setMoves] = useState<{ id: string; before: At }[]>([]);
+  const [resetKey, setResetKey] = useState(0);
+  /** before = 옮기기 전 값(고정돼 있었으면 그 고정, 아니면 끌기 시작한 자리를 loose 로 — ⌘Z 가 원래 자리로 돌려놓고 풀어 둔다) */
+  const pin = (id: string, at: At | null, before?: At) => {
+    if (before) setMoves((m) => [...m.slice(-49), { id, before }]);
+    setPins((cur) => { const next = new Map(cur); if (at) next.set(id, at); else next.delete(id); return next; });
+  };
+  const undoMove = () => {
+    const last = moves[moves.length - 1];
+    if (!last) return false;
+    setMoves(moves.slice(0, -1));
+    pin(last.id, last.before);
+    return true;
+  };
+  const resetLayout = () => { setPins(new Map()); setMoves([]); setResetKey((k) => k + 1); track("analyze2.wordmap_reset", {}, { stage: "analyze" }); };
   // 맞춤: 아래 「보기 설정」 띠(실제 높이를 잰다)와 오른쪽 +/− 단추 줄(폭 52px)에 구가 깔리지 않게 그 자리를 비우고 맞춘다
   const [fitInset, setFitInset] = useState({ bottom: 44, right: 52 });
   const barObserver = useRef<ResizeObserver | null>(null);
@@ -337,7 +357,10 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
       onPointerDown={(e) => { if (!(e.target as HTMLElement).closest("input, textarea, button, [role=button]")) e.currentTarget.focus({ preventScroll: true }); }}
       onKeyDown={(e) => {
         const t = e.target as HTMLElement;
-        if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
+        if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z") { if (undoMove()) e.preventDefault(); return; }
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.key === "0") { e.preventDefault(); resetLayout(); }
         if (e.key === "[" || e.key === "]") { e.preventDefault(); setPrefs({ ball: prefs.ball + (e.key === "]" ? 10 : -10) }); }
         if (e.key === "?") { e.preventDefault(); setHelpOpen((v) => !v); }
       }}
@@ -407,7 +430,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             </div>
           ) : null}
           {menu ? createPortal(
-            <div data-wordmap-menu role="menu" aria-label={`「${menu.text}」 메뉴`} className="fixed z-[61] min-w-[170px] rounded-[12px] border border-[#5a5a68] bg-[#292933] p-1 text-[13px] text-white shadow-2xl" style={{ left: Math.min(menu.x, window.innerWidth - 190), top: Math.min(menu.y, window.innerHeight - 124) }}>
+            <div data-wordmap-menu role="menu" aria-label={`「${menu.text}」 메뉴`} className="fixed z-[61] min-w-[170px] rounded-[12px] border border-[#5a5a68] bg-[#292933] p-1 text-[13px] text-white shadow-2xl" style={{ left: Math.min(menu.x, window.innerWidth - 190), top: Math.min(menu.y, window.innerHeight - 160) }}>
               {menu.ghost ? (
                 <>
                   <p className="px-2.5 py-1 text-[12px] text-gray-300">숨긴 낱말 「{menu.text}」</p>
@@ -416,6 +439,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
               ) : (
               <>
               <button type="button" role="menuitem" onClick={() => { hide(menu.id, menu.text); setMenu(null); }} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[#454552]">🙈 이 낱말 보지 않기</button>
+              {pins.has(menu.id) ? <button type="button" role="menuitem" onClick={() => { pin(menu.id, null); setMenu(null); }} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[#454552]">📌 고정 풀기</button> : null}
               <button type="button" role="menuitem" onClick={() => { go(menu.id); setMenu(null); }} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[#454552]">📄 이 낱말 문장 보기</button>
               {example ? null : <button type="button" role="menuitem" onClick={() => { setMenu(null); openSettings(); }} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[#454552]">⚙ 설정에서 보기</button>}
               </>
@@ -457,6 +481,10 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             label="낱말 지도"
             sphere
             ballScale={prefs.ball / 100}
+            pins={pins}
+            onPin={(id, at, from) => { const was = pins.get(id); pin(id, at, was && !was.loose ? was : { ...from, loose: true }); track("analyze2.wordmap_pin", { term: id }, { stage: "analyze" }); }}
+            onReset={resetLayout}
+            resetKey={resetKey}
             fitInset={fitInset}
             faded={faded}
             picked={compose ? pickedSet : undefined}
