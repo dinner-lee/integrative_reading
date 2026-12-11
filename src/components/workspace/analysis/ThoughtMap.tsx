@@ -45,18 +45,18 @@ const DRAG_PX = 4; // 이보다 많이 움직이면 끌기(클릭 아님)
 const MIN_LABEL_PX = 11; // 구 이름을 줄여도 이보다 작게는 안 쓴다
 const textW = (s: string, font: number) => [...s].reduce((w, ch) => w + (/[\u1100-\uffff]/.test(ch) ? 1 : ch === " " ? 0.3 : 0.58), 0) * font;
 /** 구 위 이름 놓기: 한 줄 → 띄어쓰기에서 두 줄 → 글자를 최소 크기까지 줄이기 → 그래도 넘치면 구 아래에 쓴다 */
-function fitLabel(text: string, font: number, diameter: number) {
+function fitLabel(text: string, font: number, diameter: number, minPx = MIN_LABEL_PX) {
   const room = diameter - 6, words = text.split(" ");
   let two: string[] | null = null;
   for (let i = 1; i < words.length; i++) {
     const cut = [words.slice(0, i).join(" "), words.slice(i).join(" ")];
     if (!two || Math.max(textW(cut[0], 1), textW(cut[1], 1)) < Math.max(textW(two[0], 1), textW(two[1], 1))) two = cut;
   }
-  for (const f of font > MIN_LABEL_PX ? [font, MIN_LABEL_PX] : [font]) {
+  for (const f of font > minPx ? [font, minPx] : [font]) {
     if (textW(text, f) <= room) return { lines: [text], font: f, below: false };
     if (two && Math.max(textW(two[0], f), textW(two[1], f)) <= room * 0.92) return { lines: two, font: f, below: false }; // 위아래 줄은 구가 좁아진다
   }
-  return { lines: [text], font: Math.min(font, MIN_LABEL_PX), below: true };
+  return { lines: [text], font: Math.min(font, minPx), below: true };
 }
 const LABEL_PX = 15; // 라벨 글자 크기(화면 픽셀)
 const LABEL_W = 260; // 라벨 줄 폭(화면 픽셀)
@@ -71,7 +71,7 @@ function convexHull<T extends { x: number; y: number }>(points: T[]): T[] {
   return [...half(ps), ...half([...ps].reverse())];
 }
 
-export function Graph({ data, selected, select, label = "생각 지도", sphere, dimension = 3, onBackground, ballScale = 1, onContext, faded, picked, fitInset, pins, onPin, onReset, resetKey = 0 }: { /** 끌어 놓아 고정한 점(세계 좌표). 주면 놓은 자리에 고정되고(onPin, from = 끌기 전 자리), 안 주면 놓으면 다시 풀린다(생각 지도). loose = 그 자리에 두기만 하고 고정은 안 함(⌘Z 로 원래 자리에 돌려놓을 때) */ pins?: ReadonlyMap<string, { x: number; y: number; loose?: boolean }>; onPin?: (id: string, at: { x: number; y: number }, from: { x: number; y: number }) => void; /** 「⟲ 처음으로」 단추를 보이고 누르면 부른다. resetKey 가 바뀌면 처음 배치·확대·회전으로 다시 그린다 */ onReset?: () => void; resetKey?: number; /** 맞출 때 비워 둘 아래·오른쪽 화면 픽셀(지도 위에 떠 있는 설정 띠·확대 단추 자리) */ fitInset?: { bottom: number; right: number; top?: number }; data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; dimension?: 2 | 3; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number; /** 구를 오른쪽 마우스로 누르거나(터치: 길게) 했을 때 */ onContext?: (node: Node, x: number, y: number) => void; /** 흐리게 둘 점(낱말 지도: 고른 주제가 아닌 낱말) */ faded?: Set<string>; /** 주황 고리로 표시할 점(낱말 지도 「문장 만들기」에서 고른 낱말) */ picked?: ReadonlySet<string> }) {
+export function Graph({ data, selected, select, label = "생각 지도", sphere, dimension = 3, onBackground, ballScale = 1, onContext, faded, picked, fitInset, pins, onPin, onReset, resetKey = 0, nodeDrag = true }: { /** false = 구를 끌어도 옮기지 않고 빈 곳 끌기처럼 지도를 돌리기·옮기기(누르기·오른쪽 클릭은 그대로) */ nodeDrag?: boolean; /** 끌어 놓아 고정한 점(세계 좌표). 주면 놓은 자리에 고정되고(onPin, from = 끌기 전 자리), 안 주면 놓으면 다시 풀린다(생각 지도). loose = 그 자리에 두기만 하고 고정은 안 함(⌘Z 로 원래 자리에 돌려놓을 때) */ pins?: ReadonlyMap<string, { x: number; y: number; loose?: boolean }>; onPin?: (id: string, at: { x: number; y: number }, from: { x: number; y: number }) => void; /** 「⟲ 처음으로」 단추를 보이고 누르면 부른다. resetKey 가 바뀌면 처음 배치·확대·회전으로 다시 그린다 */ onReset?: () => void; resetKey?: number; /** 맞출 때 비워 둘 아래·오른쪽 화면 픽셀(지도 위에 떠 있는 설정 띠·확대 단추 자리) */ fitInset?: { bottom: number; right: number; top?: number }; data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; dimension?: 2 | 3; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number; /** 구를 오른쪽 마우스로 누르거나(터치: 길게) 했을 때 */ onContext?: (node: Node, x: number, y: number) => void; /** 흐리게 둘 점(낱말 지도: 고른 주제가 아닌 낱말) */ faded?: Set<string>; /** 주황 고리로 표시할 점(낱말 지도 「문장 만들기」에서 고른 낱말) */ picked?: ReadonlySet<string> }) {
   const dimensionRef = useRef(dimension);
   useEffect(() => { dimensionRef.current = dimension; }, [dimension]);
   const projection = useRef(dimension === 3 ? 1 : 0);
@@ -378,8 +378,8 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     pointer.current = { clientX: e.clientX, clientY: e.clientY, inside: true };
     const g = gesture.current; if (!g) return;
     if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > DRAG_PX) g.moved = true;
-    if (g.id && g.moved) { autoFit.current = false; /* 옮기는 동안 화면 맞춤이 따라 움직이면 놓은 자리가 화면에서 밀린다 */ const p = model.current?.byId.get(g.id), point = unproject(pos(e), g.id); if (p) { p.fx = point.x; p.fy = point.y; if (!reduced.current) sim.current?.alphaTarget(0.3).alpha(Math.max(sim.current.alpha(), 0.3)); else { p.x = point.x; p.y = point.y; } } }
-    else if (!g.id && g.moved) {
+    if (g.id && g.moved && nodeDrag) { autoFit.current = false; /* 옮기는 동안 화면 맞춤이 따라 움직이면 놓은 자리가 화면에서 밀린다 */ const p = model.current?.byId.get(g.id), point = unproject(pos(e), g.id); if (p) { p.fx = point.x; p.fy = point.y; if (!reduced.current) sim.current?.alphaTarget(0.3).alpha(Math.max(sim.current.alpha(), 0.3)); else { p.x = point.x; p.y = point.y; } } }
+    else if ((!g.id || !nodeDrag) && g.moved) {
       autoFit.current = false;
       // 낱말 지도: 그냥 끌기 = 돌리기, ⇧ 누르고 끌기 = 옮기기. 생각 지도는 예전처럼 옮기기
       if (sphere && dimension === 3 && !e.shiftKey) {
@@ -440,7 +440,8 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
           sphere ? (
             // 구 위 글자: 흰 글자 + 어두운 테두리라 어떤 색 구 위에서도, 구 밖으로 넘쳐도 읽힌다
             (() => {
-              const fit = fitLabel(shortLabel(p), labelFont(p) * clamp(p.k ?? 1, 0.85, 1.15) * clamp(ballScale, 0.8, 1.6), radius * 2);
+              const minPx = MIN_LABEL_PX * clamp(ballScale, 0.82, 1), fit = fitLabel(shortLabel(p), Math.max(minPx, labelFont(p) * clamp(p.k ?? 1, 0.85, 1.15) * clamp(ballScale, 0.4, 1.6)), radius * 2, minPx); // 구가 작으면 글자도 줄이되 약 9px 아래로는 안 줄인다
+              if (fit.below && ballScale < 0.8) return null; // 구가 아주 작으면 구 아래에 쓰지 않는다(이웃과 겹침) — 마우스를 올리면 말풍선으로 보인다
               return (
                 <text data-label={p.id} data-below={fit.below || undefined} x={p.x} y={fit.below ? p.y + (radius + 3) * nodeScale : p.y} textAnchor="middle" dominantBaseline={fit.below ? "hanging" : "central"} fontSize={fit.font * nodeScale} fontWeight={700} fill="#ffffff" stroke="#16161b" strokeWidth={3.5 * nodeScale} strokeLinejoin="round" paintOrder="stroke" opacity={Math.max(0.5, p.depth === undefined ? 1 : 0.4 + 0.6 * p.depth) * (m.opacity.get(p.id) ?? 1) * fade(p.id)} pointerEvents="none">
                   {fit.lines.length > 1 ? fit.lines.map((line, i) => <tspan key={i} x={p.x} dy={i ? "1.15em" : "-0.575em"}>{line}</tspan>) : fit.lines[0]}
