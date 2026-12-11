@@ -35,9 +35,9 @@ type MiningSaved = { settings: { exclude: string[] } & Record<string, unknown> }
 
 // 색약도 구분되는 색(Okabe–Ito + Paul Tol). 낱말 순서대로 하나씩, 12개가 넘으면 처음부터 다시
 // LDA 방식: 주제마다 한 색(2~8개, 색약 구분). 같은 주제 안에서는 낱말 개성에 따라 진하기만 달라진다
-const TOPIC_COLORS = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#BBBBBB"];
+export const TOPIC_COLORS = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#BBBBBB"];
 const openSettings = () => window.dispatchEvent(new Event("analyze2:open-settings")); // 받는 쪽: Analyze2Tabs
-const SPHERE_COLORS = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#44AA99", "#DDCC77", "#AA4499", "#88CCEE", "#EE8866"];
+export const SPHERE_COLORS = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#44AA99", "#DDCC77", "#AA4499", "#88CCEE", "#EE8866"];
 const clampBall = (v: number) => (Number.isFinite(v) ? Math.round(Math.max(50, Math.min(200, v))) : 100); // 구 크기 50~200%
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 /** ? 단추 안내: [키·동작, 하는 일, 언제만(3d·2d·edit)]. ThoughtMap Graph 의 실제 손놀림과 맞춘다 */
