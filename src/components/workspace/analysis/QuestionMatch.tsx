@@ -44,12 +44,12 @@ export function QuestionMatch({ materials }: { materials: Material[] }) {
   if (state.error) return <p>{state.error}</p>;
   return <div className="space-y-3 text-sm">
     <p>이 문장이 내 질문과 가까워요. 정말 답이 되는지는 내가 읽고 판단해요.</p>
-    <div className="overflow-auto"><table className="w-full border-collapse text-left"><thead><tr><th className="p-2">질문</th>{eligible.map((m) => <th className="p-2" key={m.id}>{m.title}</th>)}<th className="p-2">확인</th></tr></thead>
-      <tbody>{questions.map((q, i) => <tr key={`${i}:${q}`}><th className="border-t p-2">{q}</th>{eligible.map((m) => {
+    <div className="overflow-auto"><table className="w-full border-collapse text-left [word-break:keep-all]"><thead><tr><th className="whitespace-nowrap p-2">질문</th>{eligible.map((m) => <th className="min-w-[9em] p-2 align-bottom" key={m.id}>{m.title}</th>)}<th className="whitespace-nowrap p-2">확인</th></tr></thead>
+      <tbody>{questions.map((q, i) => <tr key={`${i}:${q}`}><th className="min-w-[12em] border-t p-2 align-top">{q}</th>{eligible.map((m) => {
         const hit = state.results?.[i]?.materials[m.id];
         const level = !hit || hit.score < THRESHOLD ? "낮음" : hit.score < 0.35 ? "보통" : "높음";
-        return <td className="border-t p-1" key={m.id}>{hit ? <><button type="button" className={`rounded px-3 py-2 ${level === "높음" ? "bg-blue-300" : level === "보통" ? "bg-blue-200" : "bg-blue-50"}`} onClick={() => { setOpened({ material: m, hit }); track("match.open_sentence", { materialId: m.id, questionIndex: i, sentenceNumber: hit.sentenceNumber }, { stage: "analyze" }); }}>{level}</button><MatchDisplay hit={hit} view={view} /></> : "—"}</td>;
-      })}<td className="border-t p-2">{(state.results?.[i]?.top[0]?.score ?? 0) < THRESHOLD ? "이 질문에 답이 될 자료가 아직 없어요 → 찾아야 할 자료" : ""}</td></tr>)}</tbody></table></div>
+        return <td className="border-t p-1 align-top" key={m.id}>{hit ? <><button type="button" className={`rounded px-3 py-2 ${level === "높음" ? "bg-blue-300" : level === "보통" ? "bg-blue-200" : "bg-blue-50"}`} onClick={() => { setOpened({ material: m, hit }); track("match.open_sentence", { materialId: m.id, questionIndex: i, sentenceNumber: hit.sentenceNumber }, { stage: "analyze" }); }}>{level}</button><MatchDisplay hit={hit} view={view} /></> : "—"}</td>;
+      })}<td className="min-w-[12em] border-t p-2 align-top">{(state.results?.[i]?.top[0]?.score ?? 0) < THRESHOLD ? "이 질문에 답이 될 자료가 아직 없어요 → 찾아야 할 자료" : ""}</td></tr>)}</tbody></table></div>
     <MaterialDetail material={opened?.material ?? null} highlight={opened?.hit.sentence} onClose={() => setOpened(null)} stage="analyze" />
   </div>;
 }

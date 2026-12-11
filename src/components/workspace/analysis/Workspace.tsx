@@ -3,6 +3,7 @@
 import { ChevronDown, ChevronUp, Maximize2, Minimize2, X, type LucideIcon } from "lucide-react";
 import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Spinner, clsx } from "../../ui";
+import { revealSoon } from "../reveal";
 
 /*
  * CODAP처럼 한 화면을 작업대로 쓰는 틀.
@@ -155,16 +156,33 @@ export function useLayout<K extends string, P extends string>({
   }, [layout, storageKey]);
 
   const update = useCallback((fn: (l: Layout<K>) => Layout<K>) => setLayout((l) => (l ? fn(l) : l)), []);
+  // 도구를 눌러 연 창이 화면(작업대 스크롤·페이지 스크롤) 밖이면 그 창 자리로 부드럽게 스크롤한다(이미 보이면 그대로)
+  const reveal = useRef<K | null>(null);
+  useEffect(() => {
+    const t = reveal.current, canvas = canvasRef.current, win = t ? layout?.wins[t] : undefined;
+    if (!t || !canvas || !layout) return;
+    reveal.current = null;
+    if (layout.max) return revealSoon(() => canvas, 50);
+    if (!win) return;
+    // 창 자리에 보이지 않는 표지를 잠깐 두고 그걸 보이게 한다(작업대 안 좌표라 작업대와 페이지가 함께 움직인다)
+    const mark = document.createElement("div");
+    Object.assign(mark.style, { position: "absolute", left: `${win.x}px`, top: `${win.y}px`, width: `${Math.min(win.w, canvas.clientWidth)}px`, height: `${Math.min(win.collapsed ? TITLE_H : win.h, Math.max(TITLE_H, window.innerHeight - 160))}px`, pointerEvents: "none", visibility: "hidden" });
+    canvas.appendChild(mark);
+    revealSoon(() => mark, 50);
+    window.setTimeout(() => mark.remove(), 1500);
+  }, [layout]);
   const front = (order: K[], t: K) => [...order.filter((x) => x !== t), t];
 
   const api = {
-    open: (t: K) =>
+    open: (t: K) => {
+      reveal.current = t;
       update((l) => {
         const cur = l.wins[t];
         const { w, h } = sizeRef.current;
         const win = cur ? { ...cur, collapsed: false } : homeRef.current(t, w, h, l.order.length);
         return { ...l, wins: { ...l.wins, [t]: win }, order: front(l.order, t), max: l.max ? t : null };
-      }),
+      });
+    },
     ensureOpen: (tools: K[]) =>
       update((l) => {
         const { w, h } = sizeRef.current;

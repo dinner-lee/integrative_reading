@@ -29,8 +29,8 @@ type PNode = { id: string; kind: "phrase" | "predicate"; text: string; count: nu
 type PLink = { source: string; target: string; count: number; pmi: number; w: number; words: string[]; /** 딥러닝 방식: 뜻이 가까워서 이은 선 */ semantic?: boolean };
 type PhraseMap = { nodes: PNode[]; links: PLink[]; sentences: number; methodUsed?: string; /** 고른 방식을 못 써서 다른 방식으로 뽑았을 때의 한 줄 */ notice?: string | null; topics?: { id: number; name: string }[] };
 type BasketOpt = { key: string; label: string };
-/** groups: 0 = 끄기, "auto" = 모듈성이 가장 큰 묶음 수, 2~8 = 손으로 고른 수. settingsOpen = 지도 아래 「보기 설정」 펼침. v = 저장 판(2 부터 자동 묶기·작은 점이 기본) */
-type ViewPrefs = { v: 2; dimension: 2 | 3; groups: number | "auto"; settingsOpen: boolean; colorBy: "topic" | "group"; ball: number; legendOpen: boolean; bridge: boolean; dots: boolean; via: Record<string, { t: string; w: number }[]> };
+/** groups: 0 = 끄기, "auto" = 모듈성이 가장 큰 묶음 수, 2~8 = 손으로 고른 수. settingsOn = 지도 아래 「보기 설정」 펼침(기본 펼침 — 옛 키 settingsOpen 은 읽지 않아 접어 둔 브라우저도 한 번은 펼쳐 시작). v = 저장 판(2 부터 자동 묶기·작은 점이 기본) */
+type ViewPrefs = { v: 2; dimension: 2 | 3; groups: number | "auto"; settingsOn: boolean; colorBy: "topic" | "group"; ball: number; legendOpen: boolean; bridge: boolean; dots: boolean; via: Record<string, { t: string; w: number }[]> };
 type MiningSaved = { settings: { exclude: string[] } & Record<string, unknown> };
 
 // 색약도 구분되는 색(Okabe–Ito + Paul Tol). 낱말 순서대로 하나씩, 12개가 넘으면 처음부터 다시
@@ -200,7 +200,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const viewKey = `wordmapView:${ctx.viewer.id}:${ctx.groupId}`;
   // bridge = 숨긴 낱말을 거친 연결 보이기, dots = 이어 주는 선 대신 숨긴 낱말 자리에 작은 점, via = 숨길 때 기억해 둔 그 낱말의 이웃(선 굵은 순 4개)
   const [prefs, setPrefsState] = useState<ViewPrefs>(() => {
-    try { const v = JSON.parse((typeof window !== "undefined" && (localStorage.getItem(viewKey) ?? localStorage.getItem(`wordmapView:${ctx.viewer.id}`))) || "{}") as Partial<Omit<ViewPrefs, "v">> & { v?: number }; const v2 = v.v === 2; return { v: 2, dimension: v.dimension === 2 ? 2 : 3, groups: v2 && (v.groups === 0 || (Number.isInteger(v.groups) && (v.groups as number) >= 2 && (v.groups as number) <= 8)) ? v.groups! : "auto", settingsOpen: v.settingsOpen === true, colorBy: v.colorBy === "topic" ? "topic" : "group", ball: clampBall(v.ball ?? 100), legendOpen: v.legendOpen === true, bridge: v.bridge !== false, dots: v2 ? v.dots !== false : true, via: v.via && typeof v.via === "object" ? v.via : {} }; } catch { return { v: 2, dimension: 3, groups: "auto", settingsOpen: false, colorBy: "group", ball: 100, legendOpen: false, bridge: true, dots: true, via: {} }; }
+    try { const v = JSON.parse((typeof window !== "undefined" && (localStorage.getItem(viewKey) ?? localStorage.getItem(`wordmapView:${ctx.viewer.id}`))) || "{}") as Partial<Omit<ViewPrefs, "v">> & { v?: number }; const v2 = v.v === 2; return { v: 2, dimension: v.dimension === 2 ? 2 : 3, groups: v2 && (v.groups === 0 || (Number.isInteger(v.groups) && (v.groups as number) >= 2 && (v.groups as number) <= 8)) ? v.groups! : "auto", settingsOn: v.settingsOn !== false, colorBy: v.colorBy === "topic" ? "topic" : "group", ball: clampBall(v.ball ?? 100), legendOpen: v.legendOpen === true, bridge: v.bridge !== false, dots: v2 ? v.dots !== false : true, via: v.via && typeof v.via === "object" ? v.via : {} }; } catch { return { v: 2, dimension: 3, groups: "auto", settingsOn: true, colorBy: "group", ball: 100, legendOpen: false, bridge: true, dots: true, via: {} }; }
   });
   const setPrefs = (next: Partial<ViewPrefs>) => setPrefsState((cur) => { const v = { ...cur, ...next, ball: clampBall(next.ball ?? cur.ball) }; try { localStorage.setItem(viewKey, JSON.stringify(v)); } catch {} return v; });
   const [ballText, setBallText] = useState<string | null>(null); // 숫자칸에 치는 중인 글자(Enter 로 적용)
@@ -426,7 +426,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
           {/* 보기 설정(차원·묶음 수·구 크기): 「⚙ 보기 설정」을 누르면 펼친다 — 기본 접힘, 펼침 상태는 학생별로 기억 */}
           <div ref={barRef} className="absolute bottom-3 right-16 z-10 flex max-w-[calc(100%-5rem)] flex-col items-end gap-1.5 text-[11.5px] text-white">
           <AnimatePresence initial={false}>
-          {prefs.settingsOpen ? (
+          {prefs.settingsOn ? (
           <motion.div key="bar" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.2 }} data-testid="wordmap-ball" className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[14px] bg-[#292933]/90 px-3 py-1.5" title="구 크기 ( [ 줄이기 · ] 키우기 )">
             <label title="2D는 평면 이동, 3D는 회전해요. 4차원에 해당하는 데이터가 없어 제공하지 않아요." className="flex items-center gap-1">차원 2D<input type="range" min={2} max={3} step={1} value={prefs.dimension} onChange={(e) => setPrefs({ dimension: Number(e.target.value) as 2 | 3 })} aria-label="차원" className="w-12 cursor-pointer accent-[#D97757]" />3D</label>
             <label title={`함께 나온 연결이 촘촘한 낱말끼리 묶어요. 끄기 · 자동(묶음이 가장 또렷한 수) · 2~8개${grouping && !grouping.few ? ` — 또렷함(모듈성) ${grouping.q.toFixed(3)}` : ""}`} className="flex items-center gap-1">묶음 수 <input type="range" min={0} max={8} step={1} data-scale="v2" value={prefs.groups === "auto" ? 1 : prefs.groups} onChange={(e) => { const x = Number(e.target.value); setPrefs({ groups: x === 1 ? "auto" : x }); }} aria-label="묶음 수" aria-valuetext={!prefs.groups ? "끄기" : prefs.groups === "auto" ? `자동${grouping && !grouping.few ? `(${grouping.k}개)` : ""}` : `${prefs.groups}개`} className="w-16 cursor-pointer accent-[#D97757]" /><span className="tabular-nums">{!prefs.groups ? "끄기" : grouping && grouping.few ? <span data-testid="wordmap-groups-note" className="text-gray-300">낱말이 {MIN_GROUP_WORDS}개보다 적어 묶지 않아요</span> : prefs.groups === "auto" ? `자동(k=${grouping && !grouping.few ? grouping.k : "–"})` : prefs.groups}</span></label>
@@ -447,8 +447,8 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
           </motion.div>
           ) : null}
           </AnimatePresence>
-          <button type="button" data-testid="wordmap-settings-toggle" onClick={() => setPrefs({ settingsOpen: !prefs.settingsOpen })} aria-expanded={prefs.settingsOpen} title={prefs.settingsOpen ? "보기 설정 접기" : "보기 설정 펼치기 (차원 · 묶음 수 · 구 크기)"} className="flex cursor-pointer items-center gap-1 rounded-full bg-[#292933]/90 px-3 py-1.5 hover:bg-[#454552]">
-            ⚙ 보기 설정 <ChevronDown size={13} className={clsx("transition-transform duration-200", prefs.settingsOpen && "rotate-180")} />
+          <button type="button" data-testid="wordmap-settings-toggle" onClick={() => setPrefs({ settingsOn: !prefs.settingsOn })} aria-expanded={prefs.settingsOn} title={prefs.settingsOn ? "보기 설정 접기" : "보기 설정 펼치기 (차원 · 묶음 수 · 구 크기)"} className="flex cursor-pointer items-center gap-1 rounded-full bg-[#292933]/90 px-3 py-1.5 hover:bg-[#454552]">
+            ⚙ 보기 설정 <ChevronDown size={13} className={clsx("transition-transform duration-200", prefs.settingsOn && "rotate-180")} />
           </button>
           </div>
           <Graph

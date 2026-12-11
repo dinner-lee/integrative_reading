@@ -1,5 +1,6 @@
 "use client";
 
+import { revealSoon } from "../reveal";
 import { LiveObject } from "@liveblocks/client";
 import { useExampleLive, useMutation } from "../live";
 import { ChevronDown, Search, Undo2, X } from "lucide-react";
@@ -291,7 +292,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
       {/* 2. 자료 넣기 */}
       <section aria-labelledby="a2-m" className="flex flex-wrap items-center gap-3 rounded-2xl border border-line p-4">
         <h2 id="a2-m" className="text-[17px] font-bold"><StepNum n={2} stage="analyze" className="mr-1.5" />자료</h2>
-        <button type="button" onClick={() => setShowList((v) => !v)} aria-expanded={showList} className="pressable flex cursor-pointer items-center gap-1 text-sm text-ink-2 hover:text-ink">
+        <button type="button" onClick={(e) => { const sec = e.currentTarget.closest("section"); if (!showList) revealSoon(() => sec); setShowList((v) => !v); }} aria-expanded={showList} className="pressable flex cursor-pointer items-center gap-1 text-sm text-ink-2 hover:text-ink">
           모둠 자료 {list.length}개 <ChevronDown size={14} className={clsx("transition-transform duration-200", showList && "rotate-180")} />
         </button>
         {list.length < 10 ? <span className="text-sm text-warn">자료가 많을수록 잘 찾아요</span> : null}
@@ -400,7 +401,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
 
       {/* 6. 더 깊이 보기: 1.0 작업대(묶음·연결 관계·생각 지도)를 그대로 펼친다 */}
       <section className="rounded-2xl border border-line">
-        <button type="button" onClick={() => setDeep((v) => !v)} aria-expanded={deep} className="pressable flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left">
+        <button type="button" onClick={(e) => { const sec = e.currentTarget.closest("section"); if (!deep) revealSoon(() => sec); setDeep((v) => !v); }} aria-expanded={deep} className="pressable flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left">
           <ChevronDown size={16} className={clsx("transition-transform duration-200", deep && "rotate-180")} />
           <span className="font-semibold">더 깊이 보기</span>
           <span className="text-[13px] text-ink-3">자료를 묶어 보고, 말과 말의 연결·생각 지도를 살펴봐요</span>
@@ -528,7 +529,7 @@ function SentenceCard({
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5" onPointerDownCapture={(e) => e.stopPropagation()}>
         <BasketPicker options={BASKETS} value={placed} onPick={(b) => onPut(hit, b)} />
         <span className="mx-1 h-5 w-px bg-line" />
-        <button type="button" onClick={() => setCtxOpen((v) => !v)} aria-expanded={ctxOpen} className="pressable cursor-pointer rounded-full px-2.5 py-1 text-[12.5px] text-ink-2 hover:bg-paper-2 hover:text-ink">
+        <button type="button" onClick={(e) => { const card = e.currentTarget.parentElement?.parentElement; if (!ctxOpen) revealSoon(() => card); setCtxOpen((v) => !v); }} aria-expanded={ctxOpen} className="pressable cursor-pointer rounded-full px-2.5 py-1 text-[12.5px] text-ink-2 hover:bg-paper-2 hover:text-ink">
           앞뒤 문장 보기
         </button>
         {material ? (
@@ -539,7 +540,9 @@ function SentenceCard({
         {!nested ? (
           <button
             type="button"
-            onClick={() => {
+            onClick={(e) => {
+              const card = e.currentTarget.parentElement?.parentElement;
+              if (!similar) revealSoon(() => card, 700); // 비슷한 문장은 받아 온 뒤 커진다
               setSimilar((v) => !v);
               if (!similar) track("analyze2.similar", { materialId: hit.materialId, sentenceNumber: hit.sentenceNumber }, { stage: "analyze" });
             }}

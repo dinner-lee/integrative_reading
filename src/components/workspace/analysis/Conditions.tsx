@@ -1,5 +1,6 @@
 "use client";
 
+import { revealSoon } from "../reveal";
 import { ChevronDown, RotateCcw, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
@@ -147,12 +148,12 @@ export function ClusterSettings({ value, onChange, methods }: Props & { methods:
         </div>
       </div>
 
-      <div>
+      <div data-reveal-box>
         <WinHeading
           title="자세한 조건"
           desc={[value.mining.minDf > 1 ? `최소 ${value.mining.minDf}자료` : "최소 1자료", value.mining.ngram === 2 ? "두 낱말까지" : "한 낱말"].join(", ")}
           actions={
-            <button type="button" onClick={() => setAdvanced((v) => !v)} aria-expanded={advanced} className="pressable flex h-8 w-8 items-center justify-center rounded-full bg-paper-2 text-ink-2 hover:bg-paper-3" aria-label="자세한 조건 펼치기">
+            <button type="button" onClick={(e) => { const box = e.currentTarget.closest("[data-reveal-box]"); if (!advanced) revealSoon(() => box); setAdvanced((v) => !v); }} aria-expanded={advanced} className="pressable flex h-8 w-8 items-center justify-center rounded-full bg-paper-2 text-ink-2 hover:bg-paper-3" aria-label="자세한 조건 펼치기">
               <motion.span animate={{ rotate: advanced ? 180 : 0 }} transition={springs.quick} className="flex">
                 <ChevronDown size={15} />
               </motion.span>

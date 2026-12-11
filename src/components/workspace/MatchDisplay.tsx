@@ -20,7 +20,7 @@ export function useMatchSettings() {
 export function MatchDisplay({ hit, view }: { hit: MatchHit; view: "words" | "plain" }) {
   return <div className="mt-1 space-y-1">
     <p>{hit.sentence}</p>
-    <div className="flex items-center gap-2"><span>가까움</span><progress max={1} value={Math.max(0, Math.min(1, hit.score))} aria-label="문장 가까움" /></div>
+    <div className="flex items-center gap-2"><span className="whitespace-nowrap">가까움</span><progress className="min-w-0" max={1} value={Math.max(0, Math.min(1, hit.score))} aria-label="문장 가까움" /></div>
     {view === "words" ? <div className="flex flex-wrap gap-1">{hit.sharedWords?.map((word) => <span className="rounded bg-blue-100 px-2" key={word}>겹친 낱말: {word}</span>)}{hit.embeddingScore != null && hit.embeddingScore > hit.tfidfScore ? <span className="rounded bg-violet-100 px-2">뜻이 비슷함</span> : null}</div> : null}
   </div>;
 }
