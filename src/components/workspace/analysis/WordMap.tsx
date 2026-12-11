@@ -30,7 +30,7 @@ type PLink = { source: string; target: string; count: number; pmi: number; w: nu
 type PhraseMap = { nodes: PNode[]; links: PLink[]; sentences: number; methodUsed?: string; /** 고른 방식을 못 써서 다른 방식으로 뽑았을 때의 한 줄 */ notice?: string | null; topics?: { id: number; name: string }[] };
 type BasketOpt = { key: string; label: string };
 /** groups: 0 = 끄기, "auto" = 모듈성이 가장 큰 묶음 수, 2~8 = 손으로 고른 수. settingsOn = 지도 아래 「보기 설정」 펼침(기본 펼침 — 옛 키 settingsOpen 은 읽지 않아 접어 둔 브라우저도 한 번은 펼쳐 시작). v = 저장 판(2 부터 자동 묶기·작은 점이 기본) */
-type ViewPrefs = { v: 2; dimension: 2 | 3; groups: number | "auto"; settingsOn: boolean; colorBy: "topic" | "group"; ball: number; legendOpen: boolean; bridge: boolean; dots: boolean; via: Record<string, { t: string; w: number }[]> };
+type ViewPrefs = { v: 2; dimension: 2 | 3; groups: number | "auto"; settingsOn: boolean; /** 끌어 고정한 낱말 자리(세계 좌표) — 분석·조직하기 지도가 같이 쓴다 */ pins: Record<string, { x: number; y: number }>; colorBy: "topic" | "group"; ball: number; legendOpen: boolean; bridge: boolean; dots: boolean; via: Record<string, { t: string; w: number }[]> };
 type MiningSaved = { settings: { exclude: string[] } & Record<string, unknown> };
 
 // 색약도 구분되는 색(Okabe–Ito + Paul Tol). 낱말 순서대로 하나씩, 12개가 넘으면 처음부터 다시
@@ -120,7 +120,7 @@ export function wordScores(nodes: PNode[], docs: number) {
   return new Map(nodes.map((n, i) => [n.id, { distinct: raw[i].distinct, influence: clamp01(raw[i].influence / top) }]));
 }
 
-export function WordMap<B extends string>({ question, materials, baskets, placedOf, onPut, onDetail, refresh = 0 }: { question: string | null; materials: Material[]; baskets: readonly BasketOpt[]; placedOf: (h: MatchHit) => B | undefined; onPut: (h: MatchHit, b: B) => void; onDetail?: (m: Material, sentence: string) => void; refresh?: number }) {
+export function WordMap<B extends string>({ question, materials, baskets, placedOf, onPut, onDetail, refresh = 0, composeFirst = false }: { question: string | null; materials: Material[]; baskets: readonly BasketOpt[]; placedOf: (h: MatchHit) => B | undefined; onPut: (h: MatchHit, b: B) => void; onDetail?: (m: Material, sentence: string) => void; refresh?: number; /** 조직하기: 처음부터 「문장 만들기」 — 구를 누르면 그 낱말이 문장 만들기에 들어간다 */ composeFirst?: boolean }) {
   const ctx = useRoomCtx();
   const request = materials.length ? JSON.stringify({ questions: question ? [question] : [], materialIds: materials.map((m) => m.id), personal: ctx.space.kind === "personal" }) : "";
   const [state, setState] = useState<{ key: string; req: string; data?: PhraseMap; error?: string }>({ key: "", req: "" });
@@ -135,24 +135,6 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const [menu, setMenu] = useState<{ id: string; text: string; x: number; y: number; ghost?: boolean } | null>(null);
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false); // ? 단추: 조작 안내 상자
-  // 끌어 놓은 구는 그 자리에 고정(이 창이 열려 있는 동안). ⌘Z = 마지막 옮기기 되돌리기, ⟲ 처음으로 = 고정·확대·회전 모두 처음으로(숨긴 낱말은 그대로)
-  type At = { x: number; y: number; loose?: boolean };
-  const [pins, setPins] = useState<ReadonlyMap<string, At>>(() => new Map());
-  const [moves, setMoves] = useState<{ id: string; before: At }[]>([]);
-  const [resetKey, setResetKey] = useState(0);
-  /** before = 옮기기 전 값(고정돼 있었으면 그 고정, 아니면 끌기 시작한 자리를 loose 로 — ⌘Z 가 원래 자리로 돌려놓고 풀어 둔다) */
-  const pin = (id: string, at: At | null, before?: At) => {
-    if (before) setMoves((m) => [...m.slice(-49), { id, before }]);
-    setPins((cur) => { const next = new Map(cur); if (at) next.set(id, at); else next.delete(id); return next; });
-  };
-  const undoMove = () => {
-    const last = moves[moves.length - 1];
-    if (!last) return false;
-    setMoves(moves.slice(0, -1));
-    pin(last.id, last.before);
-    return true;
-  };
-  const resetLayout = () => { setPins(new Map()); setMoves([]); setResetKey((k) => k + 1); track("analyze2.wordmap_reset", {}, { stage: "analyze" }); };
   // 맞춤: 아래 「보기 설정」 띠(실제 높이를 잰다)와 오른쪽 +/− 단추 줄(폭 52px)에 구가 깔리지 않게 그 자리를 비우고 맞춘다
   const [fitInset, setFitInset] = useState({ bottom: 44, right: 52 });
   const barObserver = useRef<ResizeObserver | null>(null);
@@ -171,7 +153,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   }, [helpOpen]);
   // ✏ 문장 만들기(시험용 반만): 구를 눌러 낱말 2~4개를 고르고 예시 문장 중 하나로 짝 판 새 줄을 시작한다
   const canCompose = canHide && !example && !!ctx.me?.classroom.sandbox;
-  const [compose, setCompose] = useState(false);
+  const [compose, setCompose] = useState(composeFirst);
   const [picked, setPicked] = useState<string[]>([]);
   const [chooser, setChooser] = useState(false);
   const pickedSet = useMemo(() => new Set(picked), [picked]);
@@ -220,9 +202,28 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const viewKey = `wordmapView:${ctx.viewer.id}:${ctx.groupId}`;
   // bridge = 숨긴 낱말을 거친 연결 보이기, dots = 이어 주는 선 대신 숨긴 낱말 자리에 작은 점, via = 숨길 때 기억해 둔 그 낱말의 이웃(선 굵은 순 4개)
   const [prefs, setPrefsState] = useState<ViewPrefs>(() => {
-    try { const v = JSON.parse((typeof window !== "undefined" && (localStorage.getItem(viewKey) ?? localStorage.getItem(`wordmapView:${ctx.viewer.id}`))) || "{}") as Partial<Omit<ViewPrefs, "v">> & { v?: number }; const v2 = v.v === 2; return { v: 2, dimension: v.dimension === 2 ? 2 : 3, groups: v2 && (v.groups === 0 || (Number.isInteger(v.groups) && (v.groups as number) >= 2 && (v.groups as number) <= 8)) ? v.groups! : "auto", settingsOn: v.settingsOn !== false, colorBy: v.colorBy === "topic" ? "topic" : "group", ball: clampBall(v.ball ?? 100), legendOpen: v.legendOpen === true, bridge: v.bridge !== false, dots: v2 ? v.dots !== false : true, via: v.via && typeof v.via === "object" ? v.via : {} }; } catch { return { v: 2, dimension: 3, groups: "auto", settingsOn: true, colorBy: "group", ball: 100, legendOpen: false, bridge: true, dots: true, via: {} }; }
+    try { const v = JSON.parse((typeof window !== "undefined" && (localStorage.getItem(viewKey) ?? localStorage.getItem(`wordmapView:${ctx.viewer.id}`))) || "{}") as Partial<Omit<ViewPrefs, "v">> & { v?: number }; const v2 = v.v === 2; return { v: 2, dimension: v.dimension === 2 ? 2 : 3, groups: v2 && (v.groups === 0 || (Number.isInteger(v.groups) && (v.groups as number) >= 2 && (v.groups as number) <= 8)) ? v.groups! : "auto", settingsOn: v.settingsOn !== false, pins: v.pins && typeof v.pins === "object" ? v.pins : {}, colorBy: v.colorBy === "topic" ? "topic" : "group", ball: clampBall(v.ball ?? 100), legendOpen: v.legendOpen === true, bridge: v.bridge !== false, dots: v2 ? v.dots !== false : true, via: v.via && typeof v.via === "object" ? v.via : {} }; } catch { return { v: 2, dimension: 3, groups: "auto", settingsOn: true, pins: {}, colorBy: "group", ball: 100, legendOpen: false, bridge: true, dots: true, via: {} }; }
   });
   const setPrefs = (next: Partial<ViewPrefs>) => setPrefsState((cur) => { const v = { ...cur, ...next, ball: clampBall(next.ball ?? cur.ball) }; try { localStorage.setItem(viewKey, JSON.stringify(v)); } catch {} return v; });
+  // 끌어 놓은 구는 그 자리에 고정(이 창이 열려 있는 동안). ⌘Z = 마지막 옮기기 되돌리기, ⟲ 처음으로 = 고정·확대·회전 모두 처음으로(숨긴 낱말은 그대로)
+  type At = { x: number; y: number; loose?: boolean };
+  const [pins, setPinsState] = useState<ReadonlyMap<string, At>>(() => new Map(Object.entries(prefs.pins)));
+  const setPins = (f: (cur: ReadonlyMap<string, At>) => ReadonlyMap<string, At>) => setPinsState((cur) => { const next = f(cur); setPrefs({ pins: Object.fromEntries([...next].filter(([, a]) => !a.loose).map(([k, a]) => [k, { x: a.x, y: a.y }])) }); return next; });
+  const [moves, setMoves] = useState<{ id: string; before: At }[]>([]);
+  const [resetKey, setResetKey] = useState(0);
+  /** before = 옮기기 전 값(고정돼 있었으면 그 고정, 아니면 끌기 시작한 자리를 loose 로 — ⌘Z 가 원래 자리로 돌려놓고 풀어 둔다) */
+  const pin = (id: string, at: At | null, before?: At) => {
+    if (before) setMoves((m) => [...m.slice(-49), { id, before }]);
+    setPins((cur) => { const next = new Map(cur); if (at) next.set(id, at); else next.delete(id); return next; });
+  };
+  const undoMove = () => {
+    const last = moves[moves.length - 1];
+    if (!last) return false;
+    setMoves(moves.slice(0, -1));
+    pin(last.id, last.before);
+    return true;
+  };
+  const resetLayout = () => { setPins(() => new Map()); setMoves([]); setResetKey((k) => k + 1); track("analyze2.wordmap_reset", {}, { stage: "analyze" }); };
   const [ballText, setBallText] = useState<string | null>(null); // 숫자칸에 치는 중인 글자(Enter 로 적용)
   const detail = useDetailState();
   const docked = detail.docked;
@@ -358,7 +359,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
       onKeyDown={(e) => {
         const t = e.target as HTMLElement;
         if (t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
-        if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z") { if (undoMove()) e.preventDefault(); return; }
+        if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z") { if (undoMove()) { e.preventDefault(); e.stopPropagation(); } return; } // 바구니 ⌘Z(창 전체)까지 같이 되돌리지 않게
         if (e.metaKey || e.ctrlKey || e.altKey) return;
         if (e.key === "0") { e.preventDefault(); resetLayout(); }
         if (e.key === "[" || e.key === "]") { e.preventDefault(); setPrefs({ ball: prefs.ball + (e.key === "]" ? 10 : -10) }); }

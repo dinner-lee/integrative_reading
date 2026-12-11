@@ -153,6 +153,49 @@ function around(content: string, sentence: string) {
   return { before: before.trim(), after: after.trim() };
 }
 
+/** 바구니에 담기(같은 분류 한 번 더 = 풀기). 쓸 근거면 1.0 「선정」에도 표시. 분석 2.0 화면과 조직하기 낱말 지도가 같이 쓴다 */
+function useBasketPut(baskets: ReturnType<typeof useBaskets>, question: string | null) {
+  const ctx = useRoomCtx();
+  // 쓸 근거에 담으면 1.0의 「선정」 자리에도 표시한다 (이미 정한 판단은 덮지 않음)
+  const markSelected = useMutation(({ storage }, materialId: string, why: string) => {
+    const decisions = storage.get("decisions");
+    const cur = decisions.get(materialId);
+    if (cur && cur.get("status") !== "undecided") return;
+    decisions.set(materialId, new LiveObject({ status: "selected" as const, reason: why || "2.0 쓸 근거", updatedBy: ctx.viewer.name, updatedAt: Date.now() }));
+  }, [ctx.viewer.name]);
+
+  return useCallback(
+    (hit: MatchHit, basket: BasketKey) => {
+      const key = keyOf(hit);
+      const prev = baskets.items?.[key];
+      // 같은 분류를 한 번 더 누르면 풀린다(바구니에서 뺌)
+      if (prev?.basket === basket) {
+        baskets.write(key, null);
+        track("analyze2.unput", { materialId: hit.materialId, sentenceNumber: hit.sentenceNumber, basket }, { stage: "analyze" });
+        return;
+      }
+      baskets.write(key, { basket, materialId: hit.materialId, sentenceNumber: hit.sentenceNumber, sentence: hit.sentence, question: prev?.question ?? question ?? "", why: prev?.why ?? "", at: Date.now() });
+      if (basket === "use") markSelected(hit.materialId, prev?.why ?? "");
+      track("analyze2.put", { materialId: hit.materialId, sentenceNumber: hit.sentenceNumber, basket, from: prev?.basket ?? null }, { stage: "analyze" });
+    },
+    [baskets, question, markSelected],
+  );
+}
+
+/** 조직하기에도 분석 2.0 과 같은 낱말 지도. 숨긴 낱말·고정 자리·묶음 수·보기 설정은 같은 모둠 저장값을 이어받고, 구를 누르면 「문장 만들기」에 그 낱말이 들어간다 */
+export function StageWordMap({ composeFirst = false }: { composeFirst?: boolean }) {
+  const ctx = useRoomCtx();
+  const editable = ctx.canEdit && ctx.viewer.role === "student";
+  const { materials } = useScopedMaterials();
+  const { questions } = useMyQuestions();
+  const list = useMemo(() => materials ?? [], [materials]);
+  const question = questions[0] ?? null;
+  const baskets = useBaskets(editable);
+  const put = useBasketPut(baskets, question);
+  if (!editable) return null;
+  return <FloatingWordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} composeFirst={composeFirst} />;
+}
+
 /** refresh = 텍스트 마이닝 설정을 적용·되돌린 횟수(낱말 지도만 다시 받는다 — 고른 질문·펼친 목록은 그대로) */
 export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
   const ctx = useRoomCtx();
@@ -189,30 +232,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
     onError: setListError,
   });
 
-  // 쓸 근거에 담으면 1.0의 「선정」 자리에도 표시한다 (이미 정한 판단은 덮지 않음)
-  const markSelected = useMutation(({ storage }, materialId: string, why: string) => {
-    const decisions = storage.get("decisions");
-    const cur = decisions.get(materialId);
-    if (cur && cur.get("status") !== "undecided") return;
-    decisions.set(materialId, new LiveObject({ status: "selected" as const, reason: why || "2.0 쓸 근거", updatedBy: ctx.viewer.name, updatedAt: Date.now() }));
-  }, [ctx.viewer.name]);
-
-  const put = useCallback(
-    (hit: MatchHit, basket: BasketKey) => {
-      const key = keyOf(hit);
-      const prev = baskets.items?.[key];
-      // 같은 분류를 한 번 더 누르면 풀린다(바구니에서 뺌)
-      if (prev?.basket === basket) {
-        baskets.write(key, null);
-        track("analyze2.unput", { materialId: hit.materialId, sentenceNumber: hit.sentenceNumber, basket }, { stage: "analyze" });
-        return;
-      }
-      baskets.write(key, { basket, materialId: hit.materialId, sentenceNumber: hit.sentenceNumber, sentence: hit.sentence, question: prev?.question ?? question ?? "", why: prev?.why ?? "", at: Date.now() });
-      if (basket === "use") markSelected(hit.materialId, prev?.why ?? "");
-      track("analyze2.put", { materialId: hit.materialId, sentenceNumber: hit.sentenceNumber, basket, from: prev?.basket ?? null }, { stage: "analyze" });
-    },
-    [baskets, question, markSelected],
-  );
+  const put = useBasketPut(baskets, question);
 
   // 끌어 놓기: 카드 id = 「basket2:자료:문장」, 놓을 자리 = 바구니 key
   const [hitsByKey] = useState(() => new Map<string, MatchHit>());
