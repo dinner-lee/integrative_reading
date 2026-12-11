@@ -84,6 +84,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   const view = useRef({ x: 0, y: 0, scale: 1, target: 1, anchorX: 0, anchorY: 0, angle: 0, tilt: 0, spin: 0, tspin: 0, ext: 1, px: 0, py: 0 });
   const [turning, setTurning] = useState(false); // 바탕을 끌어 돌리는 중(커서)
   const gesture = useRef<{ id: string | null; x: number; y: number; lastX: number; lastY: number; moved: boolean; t?: number; from?: { x: number; y: number } } | null>(null);
+  const pointer = useRef({ clientX: 0, clientY: 0, inside: false });
   const reduced = useRef(false);
   const autoFit = useRef(true); // 처음 열 때 그래프 전체를 창에 맞춘다. 학생이 줌·이동하면 멈춘다.
   const sizeRef = useRef({ width: 600, height: 440 });
@@ -299,8 +300,12 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       e.preventDefault(); // 페이지가 같이 스크롤되지 않게
       autoFit.current = false;
       const vv = view.current;
-      if (e.key === "ArrowLeft" || e.key === "ArrowRight") vv.px += d * (e.shiftKey ? 120 : 40);
-      else { vv.anchorX = 0; vv.anchorY = 0; vv.target = clamp(vv.target * Math.pow(1.4, d * (e.shiftKey ? 2 : 1)), 1 / 128, 8); } // 지도 가운데를 중심으로
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") { vv.px += d * (e.shiftKey ? 120 : 40); return; }
+      const el = svg.current, rect = el?.getBoundingClientRect();
+      const p = pointer.current;
+      if (el && rect && p.inside) { vv.anchorX = p.clientX - rect.left - rect.width / 2; vv.anchorY = p.clientY - rect.top - rect.height / 2; }
+      else { vv.anchorX = 0; vv.anchorY = 0; }
+      vv.target = clamp(vv.target * Math.pow(1.4, d * (e.shiftKey ? 2 : 1)), 1 / 128, 8);
     };
     host.addEventListener("keydown", onKey);
     return () => host.removeEventListener("keydown", onKey);
@@ -369,7 +374,8 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     <button type="button" className={clsx(zoomBtn, "text-[12px]")} onClick={fitAll} aria-label="전체 맞춤" title="전체가 보이게 맞추기">맞춤</button>
     {onReset ? <button type="button" data-testid="graph-reset" className={clsx(zoomBtn, "text-[12px]")} onClick={onReset} aria-label="처음으로" title="⟲ 처음으로 (0) — 옮긴 자리·확대·회전을 처음 배치로 (숨긴 낱말은 그대로)">⟲처음</button> : null}
   </div>
-  <svg ref={svg} className={clsx("h-full min-h-[300px] w-full touch-none", turning && "cursor-grabbing")} data-angle={Math.round(v.angle * 1800 / Math.PI) / 10} data-tilt={Math.round(v.tilt * 1800 / Math.PI) / 10} aria-label={label} onPointerDown={(e) => { if (e.target !== e.currentTarget || e.button !== 0) return; view.current.spin = 0; view.current.tspin = 0; gesture.current = { id: null, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={(e) => {
+  <svg ref={svg} className={clsx("h-full min-h-[300px] w-full touch-none", turning && "cursor-grabbing")} data-angle={Math.round(v.angle * 1800 / Math.PI) / 10} data-tilt={Math.round(v.tilt * 1800 / Math.PI) / 10} aria-label={label} onPointerEnter={(e) => { pointer.current = { clientX: e.clientX, clientY: e.clientY, inside: true }; }} onPointerLeave={() => { pointer.current.inside = false; }} onPointerDown={(e) => { pointer.current = { clientX: e.clientX, clientY: e.clientY, inside: true }; if (e.target !== e.currentTarget || e.button !== 0) return; view.current.spin = 0; view.current.tspin = 0; gesture.current = { id: null, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false }; e.currentTarget.setPointerCapture(e.pointerId); }} onPointerMove={(e) => {
+    pointer.current = { clientX: e.clientX, clientY: e.clientY, inside: true };
     const g = gesture.current; if (!g) return;
     if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > DRAG_PX) g.moved = true;
     if (g.id && g.moved) { autoFit.current = false; /* 옮기는 동안 화면 맞춤이 따라 움직이면 놓은 자리가 화면에서 밀린다 */ const p = model.current?.byId.get(g.id), point = unproject(pos(e), g.id); if (p) { p.fx = point.x; p.fy = point.y; if (!reduced.current) sim.current?.alphaTarget(0.3).alpha(Math.max(sim.current.alpha(), 0.3)); else { p.x = point.x; p.y = point.y; } } }
