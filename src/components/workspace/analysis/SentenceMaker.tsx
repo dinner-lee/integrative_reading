@@ -211,7 +211,7 @@ export function MySentences() {
                 <li key={m.id} data-testid="mine-row" className="rounded-[10px] bg-[#1e1e24] px-2.5 py-1.5">
                   {editing?.id === m.id ? (
                     <textarea
-                      autoFocus
+                      ref={(el) => el?.focus({ preventScroll: true })} // autoFocus 는 페이지를 스크롤시킨다
                       onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
                       value={editing.text}
                       maxLength={300}
