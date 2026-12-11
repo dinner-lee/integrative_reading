@@ -1,7 +1,7 @@
 "use client";
 
 import { useUpdateMyPresence } from "./live";
-import { ArrowLeft, Check, ChevronDown, Lock } from "lucide-react";
+import { ArrowLeft, Atom, Check, ChevronDown, Lock, MessageCircle, Pencil, RotateCcw, Search, StickyNote, type LucideIcon } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -172,6 +172,9 @@ export function StageShell({
 
 export { Badge as HeaderBadge };
 
+/** 단계 탭의 선 아이콘(한 가지 색 = 글자색, 지금 단계만 테마색) */
+const STAGE_ICONS: Record<StageKey, LucideIcon> = { plan: MessageCircle, collect: Search, analyze: Atom, organize: StickyNote, write: Pencil, reflect: RotateCcw };
+
 /** 상단 둥근 막대의 단계 탭. 학생 화면과 「예시 보기」 창이 같은 것을 쓴다. */
 export function StageTabs({ stages, openStages, stage, onGo, groupKey }: { stages: readonly (typeof STAGES)[number][]; openStages: readonly string[]; stage: StageKey; onGo: (k: StageKey) => void; groupKey: string }) {
   const [version, setVersion] = useAnalyzeVersion();
@@ -207,6 +210,7 @@ export function StageTabs({ stages, openStages, stage, onGo, groupKey }: { stage
                 <span aria-hidden className={clsx("relative", !active && (open ? "opacity-60" : "opacity-30 grayscale"))}>
                   <StepNum n={i + 1} stage={s.key} />
                 </span>
+                {(() => { const Icon = STAGE_ICONS[s.key]; return <Icon aria-hidden size={14} strokeWidth={1.75} className={clsx("relative shrink-0", active && "text-[#D97757]")} />; })()}
                 <span className="relative hidden lg:inline">{s.label}{v(s.key)}</span>
                 <span className="relative lg:hidden">{s.short}{v(s.key)}</span>
                 {s.key === "analyze" && open ? <span data-ver className="relative -mr-2 flex h-6 w-5 items-center justify-center rounded-full hover:bg-paper-3" title="1.0 / 2.0 고르기"><ChevronDown size={14} className={clsx("transition-transform duration-200", menu && "rotate-180")} /></span> : null}
