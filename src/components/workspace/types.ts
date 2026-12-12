@@ -1,4 +1,4 @@
-import type { StageModes } from "@/lib/stages";
+import type { Features, StageModes } from "@/lib/stages";
 
 export type Material = {
   id: string;
@@ -37,6 +37,8 @@ export type Me = {
     /** 시험용 반(초대 코드 88888): 학생이 모둠을 스스로 만들고 지울 수 있다 */
     sandbox?: boolean;
     enabledMethods: string[];
+    /** 선생님이 켠 기능(AI 예시 문장·마이닝 딥러닝). 기본 꺼짐 */
+    features?: Features;
   };
   /** seed: 시험용 반의 「예시 채우기」 상태(가장 최근 것) */
   groups: { id: string; name: string; roomId: string; students: number; materials: number; seed?: { status: "running" | "done" | "failed" | "cleared"; step: number; total: number; label: string; set?: number; scope?: "plan" | "collect" | "analyze" | "all"; mode?: "replace" | "fill"; error?: string; skipped?: string[] } }[];

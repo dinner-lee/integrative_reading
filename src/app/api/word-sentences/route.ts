@@ -4,14 +4,18 @@ import { redactCoachText } from "@/lib/coach";
 import { db } from "@/lib/db";
 import { logEvent } from "@/lib/log";
 import { isSandbox } from "@/lib/sandbox";
+import { FEATURE_LOCKED, normalizeFeatures } from "@/lib/stages";
 import { aiPolish, aiSentences, POLISH_FAILURE, POLISH_TOO_FAR, SENTENCE_FAILURE, SENTENCE_PER_MINUTE } from "@/lib/word-sentences";
 
 const Word = z.object({ text: z.string().trim().min(1).max(40), forms: z.array(z.string().max(40)).max(12).optional(), kind: z.enum(["phrase", "predicate"]).optional() });
 const Body = z.object({ words: z.array(Word).min(2).max(4), topic: z.string().max(200), question: z.string().max(300), evidence: z.array(z.string().max(400)).max(3), avoid: z.array(z.string().max(200)).max(40).optional() });
-const Polish = z.object({ polish: z.string().trim().min(2).max(300) });
+const Polish = z.object({ polish: z.string().trim().min(2).max(300), level: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(1) });
 const failure = () => Response.json({ ok: false, message: SENTENCE_FAILURE });
 
-/** 낱말 지도 「✏ 문장 만들기」: AI 예시 문장(시험용 반만). 실패는 늘 200 + 안내 문구(화면이 자료 문장·직접 쓰기로 이어 가게) */
+/**
+ * 낱말 지도 「✏ 문장 만들기」: AI 예시 문장(시험용 반만). 실패는 늘 200 + 안내 문구(화면이 자료 문장·직접 쓰기로 이어 가게).
+ * AI 예시 문장은 선생님이 반 설정에서 켠 반만(기본 꺼짐 → 403, AI 를 부르지 않는다). 「내 문장 다듬기」는 늘 켜짐.
+ */
 export async function POST(req: Request) {
   try {
     const st = await requireGroupedStudent();
@@ -26,13 +30,14 @@ export async function POST(req: Request) {
       const recent = await db.eventLog.count({ where: { classroomId: st.classroomId, actorId: st.id, type: "wordsentence.polish", createdAt: { gte: new Date(Date.now() - 60_000) } } });
       if (recent >= 10) return Response.json({ ok: false, message: "조금 뒤에 다시 눌러 주세요 (1분에 10번까지)" });
       const t = Date.now();
-      const r = await aiPolish((await identityCleaner(st.classroomId, st.classroom.name))(polish.data.polish));
-      await logEvent({ ...base, type: "wordsentence.polish", payload: { state: r?.state ?? "failed", ms: Date.now() - t } });
+      const r = await aiPolish((await identityCleaner(st.classroomId, st.classroom.name))(polish.data.polish), { level: polish.data.level });
+      await logEvent({ ...base, type: "wordsentence.polish", payload: { state: r?.state ?? "failed", level: polish.data.level, ms: Date.now() - t } });
       if (!r) return Response.json({ ok: false, message: POLISH_FAILURE });
       if (r.state === "far") return Response.json({ ok: false, message: POLISH_TOO_FAR });
       return Response.json(r.state === "same" ? { ok: true, same: true } : { ok: true, fixed: r.text, model: r.model });
     }
     if (!body.success) return failure();
+    if (!normalizeFeatures(st.classroom.features).aiSentences) return Response.json({ ok: false, locked: true, message: FEATURE_LOCKED }, { status: 403 });
     const minute = await db.eventLog.count({ where: { classroomId: st.classroomId, actorId: st.id, type: "wordsentence.request", createdAt: { gte: new Date(Date.now() - 60_000) } } });
     if (minute >= SENTENCE_PER_MINUTE) return Response.json({ ok: false, message: "조금 뒤에 다시 눌러 주세요 (1분에 6번까지)" });
     const words = body.data.words.map((w) => w.text);

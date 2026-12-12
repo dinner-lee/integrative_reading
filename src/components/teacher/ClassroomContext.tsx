@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/client/api";
-import type { StageModes, WritingMode } from "@/lib/stages";
+import type { Features, StageModes, WritingMode } from "@/lib/stages";
 import { Notice, Spinner } from "../ui";
 import { useTeacherShell } from "./TeacherShell";
 
@@ -21,6 +21,8 @@ export type Classroom = {
   allowPeerView: boolean;
   selfSelectGroup: boolean;
   enabledMethods: string[];
+  /** 반마다 켜는 기능. 바꿀 땐 두 값을 다 보낸다(patch 는 얕게 합침) */
+  features: Features;
   archived: boolean;
 };
 export type Group = { id: string; name: string; order: number };

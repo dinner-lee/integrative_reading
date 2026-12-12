@@ -45,5 +45,10 @@ assert.deepEqual(diffWords("나는 학교을 갔다", "나는 학교에 갔다")
   assert.deepEqual(await aiPolish("나는 학교을 갔다.", { fetcher: ollama("나는 학교에 갔다.") }), { state: "ok", text: "나는 학교에 갔다.", model: "qwen2.5:7b" });
   assert.deepEqual(await aiPolish("나는 학교에 갔다.", { fetcher: ollama("나는 학교에 갔다.") }), { state: "same" });
   assert.deepEqual(await aiPolish("나는 학교을 갔다.", { fetcher: ollama("오늘 아침 나는 친구와 함께 즐겁게 학교에 갔다. 날씨가 좋았다.") }), { state: "far" }); // 새 내용·문장 수 바뀜 → 버림
+  // 3단계(세련되게)는 낱말을 바꿔도 받는다. 1단계면 너무 많이 바꿨다고 버린다. 말투(~다→~습니다)는 모든 단계에서 버린다
+  const smart = "인공지능 활용이 확대되면 일자리가 크게 감소할 것이다.";
+  assert.deepEqual(await aiPolish("AI를 많이 쓰면 일자리가 엄청 줄어들 것이다.", { fetcher: ollama(smart), level: 3 }), { state: "ok", text: smart, model: "qwen2.5:7b" });
+  assert.deepEqual(await aiPolish("AI를 많이 쓰면 일자리가 엄청 줄어들 것이다.", { fetcher: ollama(smart) }), { state: "far" });
+  assert.deepEqual(await aiPolish("AI를 많이 쓰면 일자리가 줄어든다.", { fetcher: ollama("인공지능 활용이 늘면 일자리가 줄어듭니다."), level: 3 }), { state: "far" });
   console.log("check-word-sentences OK");
 })();

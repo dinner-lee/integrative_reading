@@ -3,7 +3,7 @@ import { z } from "zod";
 import { handle, requireOwnClassroom } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { logEvent } from "@/lib/log";
-import { STAGE_KEYS, normalizeStageModes } from "@/lib/stages";
+import { STAGE_KEYS, normalizeFeatures, normalizeStageModes } from "@/lib/stages";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -18,7 +18,7 @@ export const GET = handle(async (_req: Request, { params }: Ctx) => {
       select: { id: true, name: true, groupId: true, createdAt: true, lastSeenAt: true },
     }),
   ]);
-  return NextResponse.json({ classroom: { ...classroom, stageModes: normalizeStageModes(classroom.stageModes) }, groups, students });
+  return NextResponse.json({ classroom: { ...classroom, stageModes: normalizeStageModes(classroom.stageModes), features: normalizeFeatures(classroom.features) }, groups, students });
 });
 
 const Patch = z.object({
@@ -47,15 +47,21 @@ const Patch = z.object({
     .transform((v) => v.filter((m) => m === "tfidf_kmeans" || m === "lda"))
     .optional(),
   archived: z.boolean().optional(),
+  /** 반마다 켜는 기능. 바꾼 것만 보내도 된다 */
+  features: z.object({ aiSentences: z.boolean(), deepMining: z.boolean() }).partial().optional(),
 });
 
 export const PATCH = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const { teacher, classroom: before } = await requireOwnClassroom(id);
-  const { stageModes, ...rest } = Patch.parse(await req.json());
-  const data = stageModes ? { ...rest, stageModes: { ...normalizeStageModes(before.stageModes), ...stageModes } } : rest;
+  const { stageModes, features, ...rest } = Patch.parse(await req.json());
+  const data = {
+    ...rest,
+    ...(stageModes ? { stageModes: { ...normalizeStageModes(before.stageModes), ...stageModes } } : {}),
+    ...(features ? { features: { ...normalizeFeatures(before.features), ...features } } : {}),
+  };
   const updated = await db.classroom.update({ where: { id }, data });
-  const classroom = { ...updated, stageModes: normalizeStageModes(updated.stageModes) };
+  const classroom = { ...updated, stageModes: normalizeStageModes(updated.stageModes), features: normalizeFeatures(updated.features) };
   await logEvent({
     classroomId: id,
     actorType: "teacher",

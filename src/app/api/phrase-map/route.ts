@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ApiError, handle, requireGroupedStudent } from "@/lib/auth";
 import { analysisPost } from "@/lib/analysis";
 import { db } from "@/lib/db";
-import { loadMining } from "@/lib/mining-settings";
+import { allowMethod, deepOk, loadMining } from "@/lib/mining-settings";
 
 const Body = z.object({
   questions: z.array(z.string().trim().min(1).max(1000)).max(100),
@@ -21,7 +21,8 @@ export const POST = handle(async (req: Request) => {
     select: { id: true, title: true, content: true },
   });
   // 모둠이 정한 텍스트 마이닝 설정(기준 횟수·영향력 계수·뺀 낱말)을 함께 보낸다
-  const { settings } = await loadMining(st.groupId);
+  // 딥러닝 방식은 선생님이 켠 반만 — 꺼진 반에 저장된 deep 은 TF-IDF 로
+  const settings = allowMethod((await loadMining(st.groupId)).settings, deepOk(st.classroom));
   const result = await analysisPost("/phrase-map", { questions, settings, docs: materials.map((m) => ({ id: m.id, title: m.title, text: m.content })) });
   return NextResponse.json(result);
 });

@@ -36,6 +36,8 @@ model Classroom {
   selfSelectGroup Boolean  @default(false)
   /// 분석 방법 중 학생에게 보이는 것
   enabledMethods  String[] @default(["tfidf_kmeans", "lda"])
+  /// 반마다 켜는 기능 { aiSentences: 문장 만들기 AI 예시, deepMining: 텍스트 마이닝 딥러닝 }. 빠진 값 = 꺼짐(src/lib/stages.ts normalizeFeatures)
+  features        Json     @default("{}")
   archived        Boolean  @default(false)
   createdAt       DateTime @default(now())
 
