@@ -3,7 +3,7 @@
 import type { Editor } from "@tiptap/react";
 import { PanelLeftOpen } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, type PanInfo } from "motion/react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { WriteCheck } from "../write/WriteCheck";
 import { EvidenceCoach } from "../write/EvidenceCoach";
@@ -18,27 +18,35 @@ import { DocTitle } from "../write/DocTitle";
 import { DraftEditor } from "../write/DraftEditor";
 import { KoToolbar } from "../write/KoToolbar";
 import { RefSidebar } from "../write/RefSidebar";
+import { WrapTool } from "../write/WrapTool";
 
 type DocTab = { key: string; label: string; field: string; editable: boolean };
 const SIDEBAR_W = 300;
 
 export function WriteStage() {
-  const { groupId, canEdit, viewer, members, writingMode, stageModes } = useRoomCtx();
+  const { groupId, canEdit, viewer, members, writingMode, stageModes, me } = useRoomCtx();
   const { materials } = useMaterials(groupId);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [sidebar, setSidebar] = useState(true);
   const onEditor = useCallback((e: Editor | null) => setEditor(e), []);
+  // 화면 폭이 아니라 글 카드의 실제 폭으로 정한다: 양옆 안내 칸이 열려 카드가 좁으면 참고 칸을 시트로 빼서 글 쓰는 칸을 넓게
+  const cardRef = useRef<HTMLDivElement>(null);
+  const loaded = !!materials;
   const [mobile, setMobile] = useState(false);
   useEffect(() => {
-    const mq = window.matchMedia("(max-width: 767px)");
-    const on = () => {
-      setMobile(mq.matches);
-      if (mq.matches) setSidebar(false);
-    };
-    on();
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
+    const el = cardRef.current;
+    if (!el) return;
+    let was: boolean | null = null;
+    const ro = new ResizeObserver(() => {
+      const narrow = el.clientWidth < SIDEBAR_W + 460;
+      if (narrow === was) return;
+      was = narrow;
+      setMobile(narrow);
+      if (narrow) setSidebar(false);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [loaded]);
 
   const isStudentInGroup = viewer.role === "student" && canEdit;
   const tabs: DocTab[] = [];
@@ -75,7 +83,7 @@ export function WriteStage() {
   }
 
   return (
-    <div className="card overflow-clip">
+    <div ref={cardRef} className="card overflow-clip">
       <div className="flex min-h-[calc(100dvh-140px)]">
         {!mobile ? (
           <motion.aside
@@ -143,6 +151,7 @@ export function WriteStage() {
               </button>
             ) : null}
             {tab?.editable ? <KoToolbar editor={editor} /> : <span className="text-[13px] text-ink-3">읽기 전용. 글자를 골라 댓글을 남길 수 있어요.</span>}
+            {tab && me?.classroom.sandbox ? <WrapTool key={tab.field} editor={editor} field={tab.field} canInsert={tab.editable && viewer.role === "student"} /> : null}
             <div className="ml-auto flex items-center gap-2">
               {tabs.length > 1 ? (
                 <LayoutGroup id={`docs-${groupId}`}>
