@@ -56,7 +56,7 @@ export function StepGuide() {
     };
     measure();
     const observer = new IntersectionObserver((entries) => {
-      const visible = entries.filter((entry) => entry.isIntersecting && entry.target instanceof HTMLElement);
+      const visible = entries.filter((entry) => entry.isIntersecting && entry.target instanceof HTMLElement && entry.target.isConnected);
       if (!visible.length) return;
       const center = window.innerHeight / 2;
       visible.sort((a, b) => Math.abs((a.boundingClientRect.top + a.boundingClientRect.bottom) / 2 - center) - Math.abs((b.boundingClientRect.top + b.boundingClientRect.bottom) / 2 - center));
@@ -66,6 +66,14 @@ export function StepGuide() {
     }, { rootMargin: "-45% 0px -45% 0px" });
     const observe = () => {
       observer.disconnect();
+      const survey = document.querySelector<HTMLElement>('[data-guide="presurvey"], [data-guide="postsurvey"]');
+      if (survey) {
+        active = survey;
+        lastKey = survey.dataset.guide!;
+        setKey(lastKey);
+        measure();
+        return;
+      }
       document.querySelectorAll("[data-guide]").forEach((element) => observer.observe(element));
     };
     const changes = new MutationObserver(observe);
