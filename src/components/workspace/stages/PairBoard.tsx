@@ -29,6 +29,8 @@ const NEW = "_pair_new";
 const squash = (t: string) => t.replace(/\s+/g, "").toLowerCase();
 const toEvidence = (it: Item): PairEvidence => ({ materialId: it.materialId, sentenceNo: it.sentenceNumber, basket: it.basket, sentence: it.sentence });
 const basketOf = (key: BasketKey) => BASKETS.find((b) => b.key === key)!;
+/** 재료 칸·짝 판을 나란히 놓는 최소 폭(그보다 좁으면 위아래로) */
+const TWO_COL = 700;
 const ICON_BTN = "pressable flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-paper-2 hover:text-ink disabled:cursor-default disabled:opacity-30";
 
 /**
@@ -167,8 +169,10 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
   }, [cards, addRow, put]);
   const dnd = useDragToDrop(onDrop);
   // 재료 칸은 안에서 따로 스크롤하지 않는다(끄는 카드가 잘리지 않게). 한 화면에 다 들어올 때만 옆에 붙여 두고(sticky), 길면 쪽과 함께 흐른다.
-  // 좁은 화면·터치 화면에서는 끌기를 끄고(목록을 손가락으로 밀 수 있게) 카드의 「줄에 넣기」 단추를 쓴다.
+  // 좁은 칸·터치 화면에서는 끌기를 끄고(목록을 손가락으로 밀 수 있게) 카드의 「줄에 넣기」 단추를 쓴다.
+  // 두 칸/한 칸은 화면 폭이 아니라 실제 폭으로(양옆 안내 칸이 열리면 1200px 화면에서도 짝 판이 176px 로 눌렸다)
   const asideRef = useRef<HTMLElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
   const loaded = !!materials;
   const [fits, setFits] = useState(true);
   const [canDrag, setCanDrag] = useState(true);
@@ -176,10 +180,11 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
     const el = asideRef.current;
     if (!el) return;
     const mq = window.matchMedia("(min-width: 1024px) and (pointer: fine)");
-    const measure = () => { setFits(el.offsetHeight <= window.innerHeight - 120); setCanDrag(mq.matches); };
+    const measure = () => { setFits(el.offsetHeight <= window.innerHeight - 120); setCanDrag(mq.matches && (gridRef.current?.clientWidth ?? 0) >= TWO_COL); };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
+    if (gridRef.current) ro.observe(gridRef.current);
     window.addEventListener("resize", measure);
     return () => { ro.disconnect(); window.removeEventListener("resize", measure); };
   }, [loaded]);
@@ -220,7 +225,7 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
   const goAnalyze = () => window.dispatchEvent(new CustomEvent(GO_STAGE, { detail: "analyze" }));
 
   return (
-    <div>
+    <div className="@container">
       <SectionTitle title="주장–근거 짝 맞추기" desc="한 줄이 글의 한 문단이 돼요. 줄마다 ① 내 주장을 쓰고 ② 왼쪽 문장 카드를 근거로 끌어다 놓고 ③ 둘을 잇는 이음말을 써요. 다 채운 줄은 「개요로 보내기」를 누르면 개요 칸이 돼요." />
       {myQuestion ? (
         <p data-pair-question className="mb-6 rounded-xl bg-accent-soft px-4 py-3 text-sm leading-relaxed text-ink">
@@ -228,14 +233,14 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
           <span className="mt-0.5 block text-[13px] text-ink-2">이 질문에 대한 내 답이 곧 「주장」이에요.</span>
         </p>
       ) : null}
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[320px_minmax(0,1fr)]">
+      <div ref={gridRef} className="grid grid-cols-1 gap-8 @[700px]:grid-cols-[minmax(240px,300px)_minmax(0,1fr)]">
         {/* 재료 칸: 끄는 카드가 오른쪽 줄 밑으로 숨지 않게, 끄는 동안 위로 올린다 */}
-        <aside ref={asideRef} data-pair-materials className={clsx("panel min-w-0 p-5 lg:self-start", fits && "lg:sticky lg:top-24", dnd.dragging && "relative z-30")}>
+        <aside ref={asideRef} data-pair-materials className={clsx("panel min-w-0 p-5 @[700px]:self-start", fits && "@[700px]:sticky @[700px]:top-24", dnd.dragging && "relative z-30")}>
           <h2 className="text-lg font-bold tracking-tight">재료 칸</h2>
           <p className="mb-3 mt-0.5 text-[13px] text-ink-3">분석하기에서 바구니에 담은 문장이에요.</p>
           {cards.length === 0 ? (
             <Empty title="아직 담은 문장이 없어요">
-              분석하기에서 문장을 바구니에 담으면 여기에 나와요.
+              {basket.length ? <>예전에 담은 문장 {basket.length}개는 다른 모둠·예전 자료의 문장이라 여기에 나오지 않아요. 지금 모둠 자료에서 다시 담아 주세요.</> : "분석하기에서 문장을 바구니에 담으면 여기에 나와요."}
               <button type="button" onClick={goAnalyze} className="mt-3 block w-full cursor-pointer rounded-full bg-paper-2 px-4 py-2 text-sm font-semibold text-ink hover:bg-paper-3">→ 분석으로 가기</button>
             </Empty>
           ) : (
@@ -252,7 +257,7 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
                   );
                 })}
               </div>
-              <div className="pt-2 max-lg:max-h-[46vh] max-lg:overflow-y-auto max-lg:pr-1">
+              <div className="pt-2 @max-[700px]:max-h-[46vh] @max-[700px]:overflow-y-auto @max-[700px]:pr-1">
                 {shown.length ? (
                   <ul className="space-y-3">
                     {shown.map(([key, it]) => {

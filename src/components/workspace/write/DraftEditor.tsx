@@ -15,6 +15,8 @@ import { KoFloatingToolbar } from "./KoToolbar";
  * Liveblocks Yjs 공동 편집기 하나 (field로 같은 방 안의 여러 글을 구분).
  * 주석 댓글은 본문 옆 여백(넓은 화면) 또는 떠 있는 창(좁은 화면)에 보인다.
  */
+/** 댓글 여백(300) + 사이(24) + 글 쓰는 칸 최소 420 */
+const WIDE_MIN = 744;
 type Props = { field: string; editable: boolean; placeholder: string; onEditor?: (e: Editor | null) => void };
 
 export function DraftEditor(props: Props) {
@@ -52,13 +54,15 @@ function ExampleDraftEditor({ editable, placeholder, onEditor, html, blocked }: 
     return () => onEditor?.(null);
   }, [editor, onEditor]);
   return (
-    <div className="flex gap-6">
-      <div className="min-w-0 flex-1">
-        <EditorContent editor={editor} />
-        <KoFloatingToolbar editor={editor} editable={editable} />
+    <div className="@container">
+      <div className="flex gap-6">
+        <div className="min-w-0 flex-1">
+          <EditorContent editor={editor} />
+          <KoFloatingToolbar editor={editor} editable={editable} />
+        </div>
+        {/* 학생 화면의 댓글 여백과 같은 자리(칸이 넓을 때만) */}
+        <div className="hidden w-[300px] shrink-0 @[744px]:block" />
       </div>
-      {/* 학생 화면의 댓글 여백(1280px 이상)과 같은 자리 */}
-      <div className="hidden w-[300px] shrink-0 xl:block" />
     </div>
   );
 }
@@ -98,17 +102,19 @@ function LiveDraftEditor({
   useDraftLogging(editor, field);
 
   const { threads } = useThreads({ query: { resolved: false, metadata: { stage: "write", target: field } } });
+  // 댓글 여백은 화면 폭이 아니라 이 칸의 실제 폭으로: 글 쓰는 칸이 420px 아래로 좁아지면 떠 있는 댓글 창으로
+  const boxRef = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
   useEffect(() => {
-    const mq = window.matchMedia("(min-width: 1280px)");
-    const on = () => setWide(mq.matches);
-    on();
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWide(el.clientWidth >= WIDE_MIN));
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
 
   return (
-    <div className="flex gap-6">
+    <div ref={boxRef} className="flex gap-6">
       <div className="min-w-0 flex-1">
         <EditorContent editor={editor} />
         <KoFloatingToolbar editor={editor} editable={editable} />
