@@ -27,6 +27,7 @@ export const POST = handle(async (req: Request) => {
     data: {
       teacherId: t.id,
       name: parsed.data.name,
+      openStages: ["presurvey", "plan", "collect"],
       inviteCode: await newInviteCode(),
       groups: {
         create: Array.from({ length: parsed.data.groupCount }, (_, i) => ({ name: `${i + 1}모둠`, order: i })),

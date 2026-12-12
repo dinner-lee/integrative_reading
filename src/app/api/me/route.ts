@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { groupRoomId } from "@/lib/rooms";
 import { isSandbox } from "@/lib/sandbox";
 import { seedStates } from "@/lib/sandbox-seed";
-import { normalizeStageModes } from "@/lib/stages";
+import { normalizeStageModes, normalizeOpenStages } from "@/lib/stages";
 
 /** 학생 화면이 주기적으로 불러오는 내 정보 + 학급 설정(열린 단계 등) */
 export const GET = handle(async () => {
@@ -32,7 +32,7 @@ export const GET = handle(async () => {
     classroom: {
       id: c.id,
       name: c.name,
-      openStages: c.openStages,
+      openStages: normalizeOpenStages(c.openStages),
       writingMode: c.writingMode,
       stageModes: normalizeStageModes(c.stageModes),
       allowPeerView: c.allowPeerView,

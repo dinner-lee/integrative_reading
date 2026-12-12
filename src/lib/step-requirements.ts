@@ -1,4 +1,4 @@
-import type { StageKey } from "./stages";
+import { STAGES, type StageKey } from "./stages";
 
 /** 화면 상태에서 계산한 「한 일」. 체크리스트·빠진 곳 안내가 같은 값을 본다. */
 export type Facts = {
@@ -27,35 +27,33 @@ const R = (id: string, stage: StageKey, label: string, where: string, target: st
 
 /** 단계별 필수 조건(required) + 권장 항목. 순서 = 하는 순서 */
 export const REQS: Req[] = [
-  R("focus", "plan", "1-1 질문 초점 정하기", "1-1 질문 초점", [g("focus")], (f) => f.focus),
-  R("questions", "plan", "1-2 질문 1개 이상 만들기", "1-2 질문 쏟아내기", [g("questions")], (f) => f.questions >= 1),
-  R("questions10", "plan", "질문 10개 이상 만들기", "1-2 질문 쏟아내기", [g("questions")], (f) => f.questions >= 10, false),
-  R("sorted", "plan", "1-3 닫힌·열린 칸으로 나누기", "1-3 질문 분류", [g("classify")], (f) => f.sorted >= 1),
-  R("picked", "plan", "1-4 순위 1개 이상 정하기", "1-4 우선순위", [g("priority")], (f) => f.picked >= 1),
-  R("picked3", "plan", "1~3위 모두 채우기", "1-4 우선순위", [g("priority")], (f) => f.picked >= 3, false),
-  R("reason", "plan", "고른 이유 쓰기", "1-4 우선순위", [g("priority")], (f) => f.reason, false),
-  R("applied", "plan", "1-5 고른 질문을 내 계획에 추가", "1-5 계획에 넣기", [g("apply")], (f) => f.applied),
+  R("focus", "plan", `${STAGES.findIndex((s) => s.key === "plan") + 1}-1 질문 초점 정하기`, `${STAGES.findIndex((s) => s.key === "plan") + 1}-1 질문 초점`, [g("focus")], (f) => f.focus),
+  R("questions", "plan", `${STAGES.findIndex((s) => s.key === "plan") + 1}-2 질문 1개 이상 만들기`, `${STAGES.findIndex((s) => s.key === "plan") + 1}-2 질문 쏟아내기`, [g("questions")], (f) => f.questions >= 1),
+  R("questions10", "plan", "질문 10개 이상 만들기", `${STAGES.findIndex((s) => s.key === "plan") + 1}-2 질문 쏟아내기`, [g("questions")], (f) => f.questions >= 10, false),
+  R("sorted", "plan", `${STAGES.findIndex((s) => s.key === "plan") + 1}-3 닫힌·열린 칸으로 나누기`, `${STAGES.findIndex((s) => s.key === "plan") + 1}-3 질문 분류`, [g("classify")], (f) => f.sorted >= 1),
+  R("picked", "plan", `${STAGES.findIndex((s) => s.key === "plan") + 1}-4 순위 1개 이상 정하기`, `${STAGES.findIndex((s) => s.key === "plan") + 1}-4 우선순위`, [g("priority")], (f) => f.picked >= 1),
+  R("picked3", "plan", "1~3위 모두 채우기", `${STAGES.findIndex((s) => s.key === "plan") + 1}-4 우선순위`, [g("priority")], (f) => f.picked >= 3, false),
+  R("reason", "plan", "고른 이유 쓰기", `${STAGES.findIndex((s) => s.key === "plan") + 1}-4 우선순위`, [g("priority")], (f) => f.reason, false),
+  R("applied", "plan", `${STAGES.findIndex((s) => s.key === "plan") + 1}-5 고른 질문을 내 계획에 추가`, `${STAGES.findIndex((s) => s.key === "plan") + 1}-5 계획에 넣기`, [g("apply")], (f) => f.applied),
 
-  R("materials", "collect", "자료 1개 이상 등록하기", "2 자료 모으기", [g("collect")], (f) => f.materials >= 1),
-  R("materials4", "collect", "자료 4개 이상 모으기", "2 자료 모으기", [g("collect")], (f) => f.materials >= 4, false),
+  R("materials", "collect", "자료 1개 이상 등록하기", `${STAGES.findIndex((s) => s.key === "collect") + 1} 자료 모으기`, [g("collect")], (f) => f.materials >= 1),
+  R("materials4", "collect", "자료 4개 이상 모으기", `${STAGES.findIndex((s) => s.key === "collect") + 1} 자료 모으기`, [g("collect")], (f) => f.materials >= 4, false),
 
-  R("evidence", "analyze", "「쓸 근거」에 1개 이상 담기", "3 자료 분석하기", ['[data-drop="use"]', g("analyze")], (f) => f.evidence >= 1),
-  R("evidence3", "analyze", "쓸 근거 3개 이상 담기", "3 자료 분석하기", ['[data-drop="use"]', g("analyze")], (f) => f.evidence >= 3, false),
+  R("evidence", "analyze", "「쓸 근거」에 1개 이상 담기", `${STAGES.findIndex((s) => s.key === "analyze") + 1} 자료 분석하기`, ['[data-drop="use"]', g("analyze")], (f) => f.evidence >= 1),
+  R("evidence3", "analyze", "쓸 근거 3개 이상 담기", `${STAGES.findIndex((s) => s.key === "analyze") + 1} 자료 분석하기`, ['[data-drop="use"]', g("analyze")], (f) => f.evidence >= 3, false),
 
-  R("placed", "organize", "근거를 개요 칸에 1개 이상 넣기", "4 조직하기", [g("organize")], (f) => f.placed >= 1),
-  R("points", "organize", "칸마다 중심 내용 쓰기", "4 조직하기", [g("organize")], (f) => f.sections > 0 && f.points >= f.sections, false),
+  R("placed", "organize", "근거를 개요 칸에 1개 이상 넣기", `${STAGES.findIndex((s) => s.key === "organize") + 1} 조직하기`, [g("organize")], (f) => f.placed >= 1),
+  R("points", "organize", "칸마다 중심 내용 쓰기", `${STAGES.findIndex((s) => s.key === "organize") + 1} 조직하기`, [g("organize")], (f) => f.sections > 0 && f.points >= f.sections, false),
 
-  R("title", "write", "글 제목 쓰기", "5 표현하기", [g("write")], (f) => f.title, false),
-  R("write450", "write", "글 450자 이상 쓰기", "5 표현하기", [g("write")], (f) => f.writeChars >= 450),
-  R("write600", "write", "권장 분량(600자 이상) 채우기", "5 표현하기", [g("write")], (f) => f.writeChars >= 600, false),
+  R("title", "write", "글 제목 쓰기", `${STAGES.findIndex((s) => s.key === "write") + 1} 표현하기`, [g("write")], (f) => f.title, false),
+  R("write450", "write", "글 450자 이상 쓰기", `${STAGES.findIndex((s) => s.key === "write") + 1} 표현하기`, [g("write")], (f) => f.writeChars >= 450),
+  R("write600", "write", "권장 분량(600자 이상) 채우기", `${STAGES.findIndex((s) => s.key === "write") + 1} 표현하기`, [g("write")], (f) => f.writeChars >= 600, false),
 
-  R("reflect", "reflect", "성찰 문항 1개 이상 답하기", "6 성찰", [g("reflect")], (f) => f.reflect >= 1),
-  R("reflectAll", "reflect", "성찰 문항 모두 답하기", "6 성찰", [g("reflect")], (f) => f.reflectTotal > 0 && f.reflect >= f.reflectTotal, false),
 ];
 const byId = new Map(REQS.map((r) => [r.id, r]));
 
 /** 그 단계에 들어오기 전에 앞 단계에서 해 두어야 하는 것 */
-const BEFORE: Record<StageKey, string[]> = { plan: [], collect: [], analyze: ["picked", "materials"], organize: ["evidence"], write: ["placed"], reflect: [] };
+const BEFORE: Record<StageKey, string[]> = { presurvey: [], postsurvey: [], plan: [], collect: [], analyze: ["picked", "materials"], organize: ["evidence"], write: ["placed"] };
 
 /** 체크리스트 창에 보일 그 단계의 줄(앞 단계에서 넘어와야 하는 것 + 이 단계 것) */
 export const checklistOf = (stage: StageKey): Req[] => [...BEFORE[stage].map((id) => byId.get(id)!), ...REQS.filter((r) => r.stage === stage)];

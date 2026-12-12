@@ -719,7 +719,7 @@ function StepBar({
                   i === 0 ? "left-0" : "left-1/2 -translate-x-1/2",
                 )}
               >
-                {isLocked ? "먼저 2단계 묶기에서 분석하기를 눌러요." : x.guide}
+                {isLocked ? "먼저 묶기에서 분석하기를 눌러요." : x.guide}
               </span>
             </li>
           );

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { handle, requireOwnClassroom } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { logEvent } from "@/lib/log";
-import { STAGE_KEYS, normalizeStageModes } from "@/lib/stages";
+import { STAGE_KEYS, normalizeOpenStages, normalizeStageModes } from "@/lib/stages";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -15,10 +15,10 @@ export const GET = handle(async (_req: Request, { params }: Ctx) => {
     db.student.findMany({
       where: { classroomId: id },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, groupId: true, createdAt: true, lastSeenAt: true },
+      select: { id: true, name: true, groupId: true, createdAt: true, lastSeenAt: true, reflection: { select: { answers: true } } },
     }),
   ]);
-  return NextResponse.json({ classroom: { ...classroom, stageModes: normalizeStageModes(classroom.stageModes) }, groups, students });
+  return NextResponse.json({ classroom: { ...classroom, openStages: normalizeOpenStages(classroom.openStages), stageModes: normalizeStageModes(classroom.stageModes) }, groups, students: students.map(({ reflection, ...student }) => { const a = (reflection?.answers ?? {}) as Record<string, string>; return { ...student, surveys: { pre: a["survey:presurvey"] === "done", post: a["survey:postsurvey"] === "done" } }; }) });
 });
 
 const Patch = z.object({
@@ -26,7 +26,7 @@ const Patch = z.object({
   // 예전 학급의 'generate'(분석에 합쳐짐)는 받아서 걸러낸다
   openStages: z
     .array(z.string())
-    .transform((v) => v.filter((k) => (STAGE_KEYS as string[]).includes(k)))
+    .transform((v) => normalizeOpenStages(v).filter((k) => (STAGE_KEYS as string[]).includes(k)))
     .optional(),
   writingMode: z.enum(["group", "individual", "both"]).optional(),
   /** 단계별 활동 방식. 바꾼 과정만 보내도 된다 */
@@ -36,6 +36,7 @@ const Patch = z.object({
       generate: z.enum(["group", "individual"]),
       organize: z.enum(["group", "individual"]),
       reflect: z.enum(["group", "individual"]),
+      surveys: z.object({ pre: z.string().max(500).regex(/^https:\/\//).url().or(z.literal("")).optional(), post: z.string().max(500).regex(/^https:\/\//).url().or(z.literal("")).optional() }).optional(),
     })
     .partial()
     .optional(),

@@ -62,8 +62,8 @@ export function PeerViewer({ groupId, initialStage }: { groupId: string; initial
         }}
       >
         <StageShell
-          openStages={me.classroom.openStages.filter((s) => s !== "reflect")}
-          hideStages={["reflect"]}
+          openStages={me.classroom.openStages.filter((s) => s !== "postsurvey" && s !== "presurvey")}
+          hideStages={["presurvey", "postsurvey"]}
           initialStage={initialStage}
           title={info.classroom.name}
           badge={
@@ -121,7 +121,7 @@ export function TeacherGroupViewer({ groupId, teacher, initialStage }: { groupId
       >
         <StageShell
           openStages={STAGE_KEYS}
-          hideStages={["reflect"]}
+          hideStages={["presurvey", "postsurvey"]}
           initialStage={initialStage}
           title={info.classroom.name}
           badge={

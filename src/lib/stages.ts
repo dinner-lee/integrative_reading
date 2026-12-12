@@ -1,11 +1,12 @@
 /** 과정 중심 쓰기 모형(계획하기-생성하기-조직하기-표현하기-고쳐쓰기)에 맞춘 활동 단계 */
 export const STAGES = [
+  { key: "presurvey", label: "사전 설문", short: "사전", process: "설문", desc: "활동 전 설문에 참여해요." },
   { key: "plan", label: "계획하기", short: "계획", process: "계획하기", desc: "화제, 글의 목적, 예상 독자를 정해요." },
   { key: "collect", label: "자료 모으기", short: "수집", process: "생성하기", desc: "자료를 찾아 등록하고 출처를 적어요." },
   { key: "analyze", label: "자료 분석하기", short: "분석", process: "생성하기", desc: "텍스트 마이닝으로 자료를 묶어 보고, 묶음에 이름을 붙이고 선정·보류·제외를 정해요." },
   { key: "organize", label: "조직하기", short: "조직", process: "조직하기", desc: "개요를 짜고 자료를 어디에 쓸지 정해요." },
   { key: "write", label: "표현하기", short: "표현", process: "표현하기", desc: "개요와 자료를 보며 함께 글을 쓰고 댓글을 남겨요." },
-  { key: "reflect", label: "고쳐쓰기·성찰", short: "성찰", process: "고쳐쓰기", desc: "다른 모둠 글을 읽고 자료 선별 과정을 돌아봐요." },
+  { key: "postsurvey", label: "사후 설문", short: "사후", process: "설문", desc: "활동 후 설문에 참여해요." },
 ] as const;
 
 export type StageKey = (typeof STAGES)[number]["key"];
@@ -54,7 +55,7 @@ export const MODE_PROCESSES = [
   { key: "reflect", label: "고쳐쓰기", detail: "고쳐쓰기·성찰", stages: ["reflect"] },
 ] as const;
 export type ModeProcess = (typeof MODE_PROCESSES)[number]["key"];
-export type StageModes = Record<ModeProcess, ActivityMode>;
+export type StageModes = Record<ModeProcess, ActivityMode> & { surveys?: { pre?: string; post?: string } };
 
 /** 지금까지의 동작과 같은 기본값: 계획·생성·조직은 모둠, 성찰은 각자 */
 export const DEFAULT_STAGE_MODES: StageModes = { plan: "group", generate: "group", organize: "group", reflect: "individual" };
@@ -64,9 +65,14 @@ export const ACTIVITY_MODE_LABEL: Record<ActivityMode, string> = { group: "모�
 /** DB의 JSON 값을 빠짐없는 설정으로 */
 export function normalizeStageModes(v: unknown): StageModes {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
-  const out = { ...DEFAULT_STAGE_MODES };
+  const out: StageModes = { ...DEFAULT_STAGE_MODES };
   for (const p of MODE_PROCESSES) {
     if (o[p.key] === "group" || o[p.key] === "individual") out[p.key] = o[p.key] as ActivityMode;
+  }
+  const surveys = o.surveys;
+  if (surveys && typeof surveys === "object") {
+    const v = surveys as Record<string, unknown>;
+    out.surveys = Object.fromEntries(["pre", "post"].filter((k) => typeof v[k] === "string" && (v[k] as string).length <= 500 && /^https:\/\//.test(v[k] as string)).map((k) => [k, v[k]]));
   }
   return out;
 }
@@ -80,4 +86,8 @@ export function processOf(stage: StageKey): ModeProcess | null {
 export function isIndividualStage(stage: StageKey, modes: StageModes) {
   const p = processOf(stage);
   return p ? modes[p] === "individual" : false;
+}
+
+export function normalizeOpenStages(stages: string[]): string[] {
+  return [...new Set(stages.map((s) => s === "reflect" ? "postsurvey" : s))];
 }
