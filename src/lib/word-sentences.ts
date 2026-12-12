@@ -138,7 +138,44 @@ export function editRatio(a: string, b: string) {
   return prev[y.length] / Math.max(x.length, y.length);
 }
 
-export function polishPrompt(text: string) {
+/** 다듬기 단계: 1 살짝(맞춤법·띄어쓰기·조사) · 2 중간(흐름·연결·중복) · 3 세련되게(정확하고 학술적인 낱말) */
+export type PolishLevel = 1 | 2 | 3;
+/**
+ * 단계별로 얼마나 바꿔도 되나(띄어쓰기 뺀 글자 편집 거리 비율)와 문장 수를 지켜야 하나. 숫자·말투(~다/~요)는 모든 단계에서 지킨다.
+ * 3단계는 낱말을 통째로 바꾸므로(AI→인공지능, 걱정→우려) 편집 거리로는 못 잰다 — 대신 길이(새 내용 덧붙이기)만 본다.
+ * ponytail: 뜻이 그대로인지는 AI 를 믿는다(프롬프트로만 막음). 뜻 비교가 필요하면 임베딩 유사도로 거른다
+ */
+const POLISH_RULES: Record<PolishLevel, { maxRatio: number; keepCount: boolean; role: string }> = {
+  1: { maxRatio: POLISH_MAX_RATIO, keepCount: true, role: "너는 고등학생 글의 맞춤법 교정기다." },
+  2: { maxRatio: 0.5, keepCount: false, role: "너는 고등학생 글을 매끄럽게 다듬는 글쓰기 도우미다." },
+  3: { maxRatio: 1, keepCount: false, role: "너는 고등학생 글을 정확하고 세련된 학술적 표현으로 다듬는 글쓰기 도우미다." },
+};
+
+export function polishPrompt(text: string, level: PolishLevel = 1) {
+  const keep = [
+    "- 새 내용 추가 금지. 뜻·주장·숫자는 그대로 둔다. 말투(~다, ~요 등)도 그대로 둔다(「~다」를 「~습니다」로 바꾸지 않는다).",
+    "- 설명 없이 고친 글만 쓴다.",
+  ];
+  if (level === 2) return [
+    "아래 학생 글을 문장 흐름이 자연스럽게 다듬어라. 맞춤법·띄어쓰기도 함께 고친다.",
+    "- 어색한 연결(접속어·어미)을 매끄럽게 고치고, 같은 말이 겹치면 한 번으로 정리한다.",
+    "- 낱말은 되도록 학생이 쓴 것을 살린다. 어려운 말로 바꾸지 않는다.",
+    ...keep,
+    "",
+    "보기) 학생 글: 기술이 발전 하고 있다. 그래서 기술이 발전하면서 일자리가 줄어든다. → {\"fixed\": \"기술이 발전하면서 일자리가 줄어든다.\"}",
+    "",
+    `학생 글: ${text}`,
+  ].join("\n");
+  if (level === 3) return [
+    "아래 학생 글을 더 정확하고 세련된 낱말과 학술적인 표현으로 바꿔 써라. 맞춤법·띄어쓰기·흐름도 함께 고친다.",
+    "- 막연하거나 입말 같은 낱말(많이, 엄청, 좋다, 나쁘다, 생각한다 등)을 뜻이 같은 더 정확한 낱말로 바꾼다.",
+    "- 뜻은 절대 바꾸지 않는다. 학생 주장보다 세게 또는 약하게 쓰지 않는다.",
+    ...keep,
+    "",
+    "보기) 학생 글: AI를 많이 쓰면 일자리가 엄청 줄어들 것이다. → {\"fixed\": \"인공지능 활용이 확대되면 일자리가 크게 감소할 것이다.\"}",
+    "",
+    `학생 글: ${text}`,
+  ].join("\n");
   return [
     "아래 학생 글에서 맞춤법·띄어쓰기·어색한 조사와 어순만 아주 조금 고쳐라.",
     "- 새 내용 추가 금지. 뜻·낱말·말투(~다, ~요 등)는 그대로 둔다.",
@@ -157,26 +194,29 @@ export function polishPrompt(text: string) {
 
 export type PolishResult = { state: "ok"; text: string; model: string } | { state: "same" } | { state: "far" };
 /** 다듬은 글. 원문과 같으면 same, 너무 많이 바꾸면(문장 수·숫자 달라짐 포함) 한 번 더 부르고 그래도면 far. AI를 못 쓰면 null */
-export async function aiPolish(text: string, opts: { fetcher?: typeof fetch } = {}): Promise<PolishResult | null> {
+export async function aiPolish(text: string, opts: { fetcher?: typeof fetch; level?: PolishLevel } = {}): Promise<PolishResult | null> {
   const src = text.replace(/\s+/g, " ").trim();
+  const level = opts.level ?? 1;
+  const rule = POLISH_RULES[level];
   const nums = (s: string) => (s.match(/\d+(?:\.\d+)?/g) ?? []).sort().join(",");
   let far = false;
   for (let tries = 0; tries < 2; tries++) {
     const r = await aiChain([
-      { role: "system", content: "너는 고등학생 글의 맞춤법 교정기다. 한국어로만 쓴다. JSON {\"fixed\": \"고친 글\"} 로만 답한다." },
-      { role: "user", content: polishPrompt(src) },
+      { role: "system", content: `${rule.role} 한국어로만 쓴다. JSON {"fixed": "고친 글"} 로만 답한다.` },
+      { role: "user", content: polishPrompt(src, level) },
     ], (data) => {
       const f = data && typeof data === "object" ? (data as { fixed?: unknown }).fixed : undefined;
       return typeof f === "string" && f.trim() ? f.replace(/\s+/g, " ").trim() : null;
     }, {
-      task: "word-polish", fetcher: opts.fetcher, maxTokens: 600, temperature: tries ? 0.2 : 0,
+      task: "word-polish", fetcher: opts.fetcher, maxTokens: 600, temperature: (tries ? 0.2 : 0) + (level - 1) * 0.15,
       localModel: process.env.POLISH_AI_MODEL || "qwen2.5:7b", // 12/11 견줘 봄: gemma3:1b·exaone3.5:2.4b 는 낱말·말투를 바꿨고 qwen2.5:7b 가 가장 덜 바꿨다(첫 호출만 7초)
       schema: { type: "object", properties: { fixed: { type: "string" } }, required: ["fixed"] },
     });
     if (!r) return far ? { state: "far" } : null;
     const fixed = r.value;
     if (fixed === src || fixed === `${src}.`) return { state: "same" }; // 마침표 하나만 붙인 것은 고친 것이 아니다
-    if (editRatio(src, fixed) > POLISH_MAX_RATIO || sentenceCount(fixed) !== sentenceCount(src) || nums(fixed) !== nums(src) || politeEnd(fixed) !== politeEnd(src)) { far = true; continue; }
+    const grow = [...fixed.replace(/\s+/g, "")].length / Math.max(1, [...src.replace(/\s+/g, "")].length);
+    if (editRatio(src, fixed) > rule.maxRatio || grow > 1.6 || grow < 0.5 || (rule.keepCount && sentenceCount(fixed) !== sentenceCount(src)) || nums(fixed) !== nums(src) || politeEnd(fixed) !== politeEnd(src)) { far = true; continue; }
     return { state: "ok", text: fixed, model: r.model };
   }
   return { state: "far" };

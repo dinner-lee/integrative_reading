@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client/api";
-import { ACTIVITY_MODE_LABEL, METHODS, MODE_PROCESSES, STAGES, WRITING_MODES, type ActivityMode, type WritingMode } from "@/lib/stages";
+import { ACTIVITY_MODE_LABEL, FEATURE_LIST, METHODS, MODE_PROCESSES, STAGES, WRITING_MODES, type ActivityMode, type WritingMode } from "@/lib/stages";
 import { useDialog } from "../dialogs";
 import { Badge, Button, Card, Notice, STAGE_ICONS, Section, Sections, Segmented, clsx } from "../ui";
 import { MaterialsImport, StudentsImport } from "./BulkImport";
@@ -155,6 +155,34 @@ export function BasicSettings() {
                   </label>
                 ))}
               </div>
+            </div>
+            <div data-testid="feature-switches">
+              <h3 className="mb-2 text-[15px] font-semibold">AI 기능 <span className="text-xs font-normal text-ink-3">· 처음엔 모두 꺼져 있어요</span></h3>
+              <ul className="space-y-2">
+                {FEATURE_LIST.map((f) => {
+                  const on = c.features[f.key];
+                  return (
+                    <li key={f.key} className="flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2.5">
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold">{f.label}</span>
+                        <span className="block text-xs leading-snug text-ink-3">{f.desc}</span>
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={on}
+                        aria-label={f.label}
+                        data-testid={`feature-${f.key}`}
+                        title={on ? "켜짐 — 누르면 꺼요" : "꺼짐 — 누르면 켜요"}
+                        onClick={() => patch({ features: { ...c.features, [f.key]: !on } })}
+                        className={clsx("relative h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors duration-200", on ? "bg-[#D97757]" : "bg-line-strong")}
+                      >
+                        <span className={clsx("absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200", on && "translate-x-5")} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
             <div>
               <h3 className="mb-2 text-[15px] font-semibold">다른 모둠 보기</h3>

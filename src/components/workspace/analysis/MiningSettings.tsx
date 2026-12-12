@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { createPortal } from "react-dom";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
+import { FEATURE_LOCKED } from "@/lib/stages";
 import { useToast } from "../../toast";
 import { Button, Collapse, Modal, Notice, Spinner, clsx } from "../../ui";
 import { useRoomCtx } from "../context";
@@ -21,7 +22,8 @@ import { Canvas, LAYOUT_GAP as G, ToolPalette, WindowFrame, extentOf, useLayout,
  * 값을 바꾸면 곧바로 표가 다시 정렬되고 흐려진다(저장 전 미리보기). 「적용」을 눌러야 모둠에 저장된다.
  */
 type Settings = { method: "tfidf" | "lda" | "deep"; ratio: number; min: number; a: number; b: number; exclude: string[]; merge: boolean; noise: boolean; top: number; phraseShare: number; phraseBoost: number; topics: number; seed: number; byQuestion: boolean; longPhrase: number };
-type Saved = { settings: Settings; prev: Settings | null; defaults: Settings };
+/** deepAllowed: 선생님이 반 설정에서 「텍스트 마이닝 딥러닝」을 켰나(기본 꺼짐 — 꺼지면 딥러닝 카드 🔒) */
+type Saved = { settings: Settings; prev: Settings | null; defaults: Settings; deepAllowed?: boolean };
 type Status = "map" | "rank" | "below" | "excluded" | "folded" | "noise";
 type Row = { text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number; status: Status; rank: number | null; into: string | null; topic?: number | null; words?: number };
 type Side = { nodes: { id?: string; text: string }[]; links?: { source: string; target: string; w: number; semantic?: boolean }[]; table: Row[]; top: number; phraseStages?: { all: number; twoPlus: number; kept: number; afterNoise: number; afterFold: number; onMap: number; longAll: number; longTwoPlus: number; longAfterFold: number; longOnMap: number }; threshold: number; docs: number; method: string; methodUsed?: string; notice?: string | null; sentences?: number; ldaBlocked?: string | null; topics?: { id: number; name: string; size: number; words: { text: string }[]; sentences: { sentence: string }[] }[]; backgroundDocs: number };
@@ -258,6 +260,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const preview = view.data;
   // LDA 는 자료가 기준보다 적으면 못 고른다(기준·안내 글은 분석 서버가 정해서 준다). 이미 LDA 로 돼 있으면 TF-IDF 로 돌리고 알린다(적용을 눌러야 저장).
   const ldaBlocked = preview?.after.ldaBlocked ?? null;
+  const deepLocked = !saved.deepAllowed;
   const need = Math.max(draft.min, Math.ceil(ids.length * draft.ratio - 1e-9));
   const table = useMemo(() => {
     const rows = preview?.after.table ?? [];
@@ -577,15 +580,15 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
         <div role="radiogroup" aria-label="낱말 뽑는 방식" className="flex flex-wrap items-center gap-1.5" data-testid="ms-methods">
           <span className="text-[12.5px] font-semibold">방식</span>
           {METHODS.map((m) => {
-            const on = draft.method === m.key, locked = m.key === "lda" && !!ldaBlocked;
+            const on = draft.method === m.key, teacherLock = m.key === "deep" && deepLocked, locked = (m.key === "lda" && !!ldaBlocked) || teacherLock;
             return (
-              <Hint key={m.key} wrap tip={locked ? <>{m.tip}<span className="mt-2 block font-semibold text-warn">🔒 {ldaBlocked}. 자료를 더 모으면 고를 수 있어요.</span></> : m.tip}>
+              <Hint key={m.key} wrap tip={teacherLock ? <>{m.tip}<span data-testid="ms-deep-locked-tip" className="mt-2 block font-semibold text-warn">🔒 {FEATURE_LOCKED}</span></> : locked ? <>{m.tip}<span className="mt-2 block font-semibold text-warn">🔒 {ldaBlocked}. 자료를 더 모으면 고를 수 있어요.</span></> : m.tip}>
                 <button type="button" role="radio" aria-checked={on} aria-disabled={!editable || locked} data-testid={`ms-method-${m.key}`} onClick={() => { if (editable && !locked) set({ method: m.key }); }}
                   className={clsx("flex w-[205px] items-center gap-2 rounded-xl border-2 px-2.5 py-1.5 text-left transition-colors duration-200", on ? "border-[#D97757] bg-[#D97757]/12 shadow-sm" : "border-line bg-surface hover:border-[#D97757]/55 hover:bg-[#D97757]/5", editable && !locked ? "cursor-pointer" : "cursor-not-allowed", locked && "opacity-60")}>
                   <span className={clsx("flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-200", on ? "bg-[#D97757] text-white" : "bg-[#D97757]/12 text-[#C8643F]")}><m.icon size={17} aria-hidden /></span>
                   <span className="min-w-0">
                     <b className={clsx("block text-[13.5px] leading-tight", on ? "text-[#C8643F]" : "text-ink")}>{m.name}{on ? " ✓" : ""}</b>
-                    {locked ? <span data-testid="ms-lda-blocked" role="note" className="block truncate text-[11px] leading-snug text-ink-3">🔒 문장 {preview?.after.sentences ?? 0}개라 아직 못 골라요</span> : <span className="block truncate text-[11.5px] leading-snug text-ink-2">{m.line}</span>}
+                    {teacherLock ? <span data-testid="ms-deep-locked" role="note" className="block truncate text-[11px] leading-snug text-ink-3">🔒 {FEATURE_LOCKED}</span> : locked ? <span data-testid="ms-lda-blocked" role="note" className="block truncate text-[11px] leading-snug text-ink-3">🔒 문장 {preview?.after.sentences ?? 0}개라 아직 못 골라요</span> : <span className="block truncate text-[11.5px] leading-snug text-ink-2">{m.line}</span>}
                   </span>
                 </button>
               </Hint>

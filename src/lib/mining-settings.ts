@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { db } from "./db";
+import { normalizeFeatures } from "./stages";
 
 /**
  * 텍스트 마이닝 설정(모둠별). 분석 서버 /phrase-map 의 settings 와 같은 모양.
@@ -27,6 +28,9 @@ export const MiningSettings = z.object({
 export type MiningSettings = z.infer<typeof MiningSettings>;
 export const DEFAULT_MINING: MiningSettings = { method: "tfidf", ratio: 1 / 30, min: 2, a: 0.6, b: 0.4, exclude: [], merge: true, noise: true, top: 30, phraseShare: 0.5, phraseBoost: 1.3, topics: 0, seed: 42, byQuestion: true, longPhrase: 0.3 };
 export const MINING_KEY = "mining2";
+/** 딥러닝(뜻 임베딩) 방식은 선생님이 반 설정 「텍스트 마이닝 딥러닝」을 켠 반만. 꺼진 반에 저장된 deep 은 TF-IDF 로 돌린다(저장값은 그대로 둔다) */
+export const deepOk = (classroom: { features: unknown }) => normalizeFeatures(classroom.features).deepMining;
+export const allowMethod = (s: MiningSettings, deep: boolean): MiningSettings => (s.method === "deep" && !deep ? { ...s, method: "tfidf" } : s);
 
 type Saved = { settings: MiningSettings; prev: MiningSettings | null };
 

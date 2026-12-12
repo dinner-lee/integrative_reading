@@ -9,7 +9,9 @@ import { diffWords } from "@/lib/word-diff";
 import { api } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import type { MySentence, PairEvidence, PairRow } from "@/lib/pairs";
+import { FEATURE_LOCKED } from "@/lib/stages";
 import { Button, Modal, Spinner, Textarea, clsx } from "../../ui";
+import { useRoomCtx } from "../context";
 import { useMutation, useStorage } from "../live";
 import { GO_STAGE } from "../Missing";
 import type { Material } from "../types";
@@ -18,11 +20,12 @@ import type { Material } from "../types";
  * 낱말 지도 「✏ 문장 만들기」(시험용 반 88888 에서만): 이어진 낱말 2~4개를 고르면
  * ① 자료에서 그 낱말이 모두 든 실제 문장(AI 아님) ② AI(외부 → 로컬 순서)가 만든 예시 문장 5개 이상 ③ 직접 쓰기 중 하나를 골라
  * 「주장–근거 짝 맞추기」 판의 새 줄 ① 주장으로 보낸다. 자료 문장을 고르면 그 문장은 근거 카드로도 붙는다.
+ * ② AI 예시는 선생님이 반 설정 「AI 예시 문장」을 켠 반만(기본 꺼짐 → 🔒 안내). ③ 직접 쓰기·「내 문장 다듬기」(1·2·3단계)는 늘 쓸 수 있다.
  */
 type Hit = { materialId: string; sentenceNumber: number; sentence: string };
 export type PickWord = { id: string; text: string; kind: "phrase" | "predicate"; forms: string[]; hits: Hit[] };
 type Choice = { kind: "data"; hit: Hit } | { kind: "ai"; text: string } | { kind: "own" };
-type Ai = { state: "loading" } | { state: "ok"; batches: string[][]; at: number; model: string } | { state: "fail"; message: string };
+type Ai = { state: "locked" } | { state: "loading" } | { state: "ok"; batches: string[][]; at: number; model: string } | { state: "fail"; message: string };
 type Polish = { state: "idle" } | { state: "loading" } | { state: "ok"; from: string; fixed: string } | { state: "same" } | { state: "fail"; message: string };
 type SentenceRes = { ok: boolean; sentences?: string[]; model?: string; message?: string };
 const AI_FAIL = "AI 예시를 불러올 수 없어요 — 자료 문장이나 직접 쓰기를 골라 주세요";
@@ -72,6 +75,15 @@ const regenStats = () => {
   return { avg: Math.max(1, Math.round(ms.reduce((a, b) => a + b, 0) / ms.length / 1000)), max: Math.max(1, Math.ceil(Math.max(...ms) / 1000)) };
 };
 const saveRegenMs = (ms: number) => { try { localStorage.setItem(REGEN_KEY, JSON.stringify([...JSON.parse(localStorage.getItem(REGEN_KEY) || "[]"), ms].slice(-10))); } catch { /* 저장 못 해도 기본값으로 */ } };
+/** 「✨ 내 문장 다듬기」 단계(1 살짝 · 2 중간 · 3 세련되게). 마지막에 고른 값을 이 브라우저에 기억 */
+const POLISH_LEVEL_KEY = "wordsentence.polishLevel";
+const POLISH_LEVELS = [
+  { n: 1, label: "살짝", tip: "맞춤법·띄어쓰기·어색한 조사만 조금 고쳐요" },
+  { n: 2, label: "중간", tip: "문장 흐름·연결을 매끄럽게, 겹치는 말을 정리해요" },
+  { n: 3, label: "세련되게", tip: "뜻은 그대로, 더 정확하고 세련된 낱말·표현으로 바꿔요" },
+] as const;
+type PolishLevel = 1 | 2 | 3;
+const readPolishLevel = (): PolishLevel => { try { const n = Number(localStorage.getItem(POLISH_LEVEL_KEY)); return n === 2 || n === 3 ? n : 1; } catch { return 1; } };
 /** 이만큼(초) 넘게 걸리면 「계속 기다리기 / 그만」을 묻는다 */
 const LONG_WAIT = 20;
 
@@ -245,7 +257,9 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
   const made = usePairWordCounts();
   const topic = useStorage((root) => (root.plan as unknown as { topic?: string } | undefined)?.topic ?? "");
   const data = sharedHits(words).slice(0, 3);
-  const [ai, setAi] = useState<Ai>({ state: "loading" });
+  // AI 예시 문장은 선생님이 반 설정에서 켠 반만(기본 꺼짐). 꺼져 있으면 서버에 묻지도 않는다(서버도 403 으로 막는다)
+  const aiOn = !!useRoomCtx().me?.classroom.features?.aiSentences;
+  const [ai, setAi] = useState<Ai>(aiOn ? { state: "loading" } : { state: "locked" });
   const [picks, setPicks] = useState<string[]>([]);
   const [own, setOwn] = useState("");
   const togglePick = (id: string) => setPicks((ps) => (ps.includes(id) ? ps.filter((x) => x !== id) : [...ps, id]));
@@ -261,15 +275,20 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
   }, [regen.busy]);
   useEffect(() => () => regenAbort.current?.abort(), []);
   const [polish, setPolish] = useState<Polish>({ state: "idle" });
+  const [level, setLevelState] = useState<PolishLevel>(1);
+  useEffect(() => setLevelState(readPolishLevel()), []);
+  const setLevel = (n: PolishLevel) => { setLevelState(n); try { localStorage.setItem(POLISH_LEVEL_KEY, String(n)); } catch { /* 기억 못 해도 지금 값으로 */ } if (polish.state !== "loading") setPolish({ state: "idle" }); };
   const polishRef = useRef<HTMLDivElement>(null); // 다듬은 결과가 바닥 단추 줄에 가리지 않게 펼쳐지면 그 자리로
   useEffect(() => {
+    if (!aiOn) return setAi({ state: "locked" });
     if (!open) return;
+    setAi({ state: "loading" });
     const controller = new AbortController();
     api<SentenceRes>("/api/word-sentences", { method: "POST", json: JSON.parse(req), signal: controller.signal })
       .then((r) => setAi(r.ok && r.sentences?.length ? { state: "ok", batches: [r.sentences], at: 0, model: r.model ?? "" } : { state: "fail", message: r.message || AI_FAIL }))
       .catch(() => { if (!controller.signal.aborted) setAi({ state: "fail", message: AI_FAIL }); });
     return () => controller.abort();
-  }, [open, req]);
+  }, [open, req, aiOn]);
   const shown = ai.state === "ok" ? ai.batches[ai.at] : [];
   /** 「🔄 다른 표현 다시 생성」: 지금까지 보여 준 문장을 모두 피해서 새 묶음. 실패하면 지금 묶음은 그대로 두고 이유만 */
   const regenerate = () => {
@@ -295,7 +314,7 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
     const from = own.trim();
     if (from.length < 2 || polish.state === "loading") return;
     setPolish({ state: "loading" });
-    api<{ ok: boolean; fixed?: string; same?: boolean; message?: string }>("/api/word-sentences", { method: "POST", json: { polish: from } })
+    api<{ ok: boolean; fixed?: string; same?: boolean; message?: string }>("/api/word-sentences", { method: "POST", json: { polish: from, level } })
       .then((r) => setPolish(r.ok && r.same ? { state: "same" } : r.ok && r.fixed ? { state: "ok", from, fixed: r.fixed } : { state: "fail", message: r.message || "AI 다듬기를 불러올 수 없어요 — 지금 문장 그대로 써도 돼요" }))
       .catch(() => setPolish({ state: "fail", message: "AI 다듬기를 불러올 수 없어요 — 지금 문장 그대로 써도 돼요" }));
   };
@@ -371,9 +390,13 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
           ) : <p className="rounded-[12px] bg-paper-2 px-3.5 py-2.5 text-[13px] text-ink-3">이 낱말이 한 문장에 모두 나온 자료 문장은 없어요.</p>}
         </fieldset>
         <fieldset>
-          <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">② AI 예시 문장 <span className="font-normal text-ink-3">· 그대로 쓰지 말고 골라서 내 말로 고쳐 써요</span></legend>
+          <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">② AI 예시 문장 {ai.state === "locked" ? null : <span className="font-normal text-ink-3">· 그대로 쓰지 말고 골라서 내 말로 고쳐 써요</span>}</legend>
           <AnimatePresence mode="wait" initial={false}>
-            {ai.state === "loading" ? (
+            {ai.state === "locked" ? (
+              <motion.p key="x" data-testid="sentence-ai-locked" role="note" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="rounded-[12px] border border-dashed border-line-strong bg-paper-2 px-3.5 py-3 text-[13px] text-ink-3">
+                🔒 {FEATURE_LOCKED} <span className="text-[12px]">· 자료 문장을 고르거나 아래에 직접 써 보세요. 「내 문장 다듬기」는 쓸 수 있어요.</span>
+              </motion.p>
+            ) : ai.state === "loading" ? (
               <motion.div key="l" data-testid="sentence-loading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="flex flex-col items-center justify-center gap-2 rounded-[12px] bg-paper-2 py-8 text-ink-2" role="status">
                 <Spinner /> ⏳ 문장 만드는 중… <span className="text-[12px] text-ink-3">AI가 만들어요 (몇 초)</span>
               </motion.div>
@@ -426,7 +449,14 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
             <Textarea rows={2} value={own} maxLength={300} onFocus={() => setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"]))} onChange={(e) => { setOwn(e.target.value); setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"])); if (polish.state !== "loading") setPolish({ state: "idle" }); }} placeholder="고른 낱말을 넣어 내 문장을 직접 써요" className="block min-h-[3.25rem] flex-1 [field-sizing:content]" />
           </label>
           <div className="mt-1.5 flex flex-wrap items-center gap-2 pl-[2.375rem]">
-            <Button variant="ghost" data-testid="polish-run" disabled={own.trim().length < 2 || polish.state === "loading"} onClick={runPolish} title={own.trim().length < 2 ? "먼저 문장을 써요" : "뜻·낱말·말투는 그대로 두고 맞춤법·띄어쓰기·어색한 조사만 조금 고쳐요"}>
+            <div role="group" aria-label="다듬기 정도" data-testid="polish-level" className="flex items-center gap-2 rounded-full bg-paper-2 py-1 pl-3 pr-1 text-[12.5px]">
+              <span className="text-ink-2">다듬기 정도</span>
+              <input type="range" min={1} max={3} step={1} value={level} onChange={(e) => setLevel(Number(e.target.value) as PolishLevel)} aria-label="다듬기 정도 (1 살짝 · 2 중간 · 3 세련되게)" aria-valuetext={`${level} ${POLISH_LEVELS[level - 1].label}`} className="w-20 cursor-pointer accent-[#D97757]" />
+              {POLISH_LEVELS.map((l) => (
+                <button key={l.n} type="button" role="radio" aria-checked={level === l.n} data-testid={`polish-level-${l.n}`} onClick={() => setLevel(l.n)} title={l.tip} className={clsx("cursor-pointer rounded-full px-2 py-0.5 transition-colors duration-200", level === l.n ? "bg-[#D97757] font-semibold text-white" : "text-ink-3 hover:bg-black/5")}>{l.n} {l.label}</button>
+              ))}
+            </div>
+            <Button variant="ghost" data-testid="polish-run" disabled={own.trim().length < 2 || polish.state === "loading"} onClick={runPolish} title={own.trim().length < 2 ? "먼저 문장을 써요" : POLISH_LEVELS[level - 1].tip}>
               {polish.state === "loading" ? <><Spinner /> 다듬는 중…</> : "✨ 내 문장 다듬기"}
             </Button>
             {polish.state === "same" ? <span role="status" data-testid="polish-same" className="rounded-full bg-[#e7f4ec] px-2.5 py-0.5 text-[12.5px] text-[#2f6b45]">고칠 곳이 없어요 👍</span> : null}
