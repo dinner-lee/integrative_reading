@@ -253,7 +253,6 @@ function ActivityModes() {
   const rows = [
     ...MODE_PROCESSES.filter((p) => p.key !== "reflect").map((p) => ({ key: p.key, label: p.label, detail: "detail" in p ? p.detail : undefined })),
     { key: "write" as const, label: "표현하기", detail: undefined },
-    { key: "reflect" as const, label: "고쳐쓰기", detail: "고쳐쓰기·성찰" },
   ];
   return (
     <div className="divide-y divide-line [&_[role=radio]]:whitespace-nowrap" role="list" aria-label="단계별 활동 방식">
@@ -417,6 +416,26 @@ function StudentChip({ s, groups, action }: { s: Student; groups: Group[]; actio
   );
 }
 
+function SurveySettings() {
+  const { c, classroomId, load } = useClassroom();
+  const [pre, setPre] = useState(c.stageModes.surveys?.pre ?? "");
+  const [post, setPost] = useState(c.stageModes.surveys?.post ?? "");
+  const [status, setStatus] = useState("");
+  return <Section title="설문 주소">
+    <form className="space-y-3" onSubmit={async (e) => {
+      e.preventDefault();
+      for (const value of [pre, post]) {
+        if (value && (value.length > 500 || !/^https:\/\//.test(value) || !URL.canParse(value))) { setStatus("https 주소를 500자 이내로 입력해 주세요."); return; }
+      }
+      setStatus("저장 중...");
+      try { await api(`/api/teacher/classrooms/${classroomId}`, { method: "PATCH", json: { stageModes: { surveys: { pre, post } } } }); await load(); setStatus("저장됨"); } catch { setStatus("저장하지 못했어요."); }
+    }}>
+      {([ ["사전 설문 주소", pre, setPre], ["사후 설문 주소", post, setPost] ] as const).map(([label, value, change]) => <label key={label} className="block text-sm">{label}<input type="url" maxLength={500} value={value} onChange={(e) => { change(e.target.value); setStatus(""); }} className="mt-1 block w-full rounded-lg border border-line bg-surface p-2" placeholder="https://" /></label>)}
+      <Button type="submit" size="sm">저장</Button> <span role="status">{status}</span>
+    </form>
+  </Section>;
+}
+
 /* ───────── 활동 설정: 단계 열기, 자료 일괄 등록 ───────── */
 
 export function ActivitySettings() {
@@ -451,6 +470,8 @@ export function ActivitySettings() {
             </Button>
           </div>
         </Section>
+
+        <SurveySettings />
 
         <Section title="자료 일괄 등록">
           <div>
@@ -527,6 +548,12 @@ export function GroupProgress() {
           <RefreshCw size={14} /> 새로 고침
         </Button>
       </div>
+      <Card className="mb-4 overflow-x-auto p-4">
+        <h3 className="font-semibold">설문 완료 현황</h3>
+        <table className="mt-2 w-full text-sm"><thead><tr><th className="text-left">학생</th><th>사전 설문</th><th>사후 설문</th></tr></thead><tbody>
+          {students.map((s) => <tr key={s.id} className="border-t border-line"><td>{s.name}</td><td className="text-center">{s.surveys?.pre ? "했음" : "안 했음"}</td><td className="text-center">{s.surveys?.post ? "했음" : "안 했음"}</td></tr>)}
+        </tbody></table>
+      </Card>
       <Card className="overflow-x-auto">
         <table className="w-full min-w-[860px] text-sm">
           <thead className="bg-surface-2 text-left text-[13px] text-ink-3">

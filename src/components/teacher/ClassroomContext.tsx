@@ -26,7 +26,7 @@ export type Classroom = {
   archived: boolean;
 };
 export type Group = { id: string; name: string; order: number };
-export type Student = { id: string; name: string; groupId: string | null; lastSeenAt: string };
+export type Student = { id: string; name: string; groupId: string | null; lastSeenAt: string; surveys: { pre: boolean; post: boolean } };
 /** 한 공간(모둠 또는 학생 개인)의 산출물 요약 */
 export type SpaceProgress = {
   topic: string;

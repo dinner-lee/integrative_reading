@@ -95,7 +95,7 @@ function ChosenScenario({ focus }: { focus: string }) {
   const [open, setOpen] = useState(false);
   const [hasImg, setHasImg] = useState(true);
   const toFocus = () => { const el = document.querySelector<HTMLElement>('[data-guide="focus"]'); el?.scrollIntoView({ behavior: "smooth", block: "start" }); if (el) pointAt(el); };
-  if (!focus.trim()) return <button type="button" data-chosen-scenario="none" onClick={toFocus} className="block w-full cursor-pointer rounded-xl border border-dashed border-line bg-paper-2 px-4 py-2.5 text-left text-ink-3">아직 상황을 고르지 않았어요 — <span className="font-semibold text-accent underline underline-offset-2">1-1 에서 고르기 ↑</span></button>;
+  if (!focus.trim()) return <button type="button" data-chosen-scenario="none" onClick={toFocus} className="block w-full cursor-pointer rounded-xl border border-dashed border-line bg-paper-2 px-4 py-2.5 text-left text-ink-3">아직 상황을 고르지 않았어요 — <span className="font-semibold text-accent underline underline-offset-2">{STEP_GUIDE_CONTENT.focus.step} 에서 고르기 ↑</span></button>;
   const x = QFT_CONTENT.find((c) => c.text === focus);
   const detail = x ? SCENARIO_DETAILS[x.id] : undefined;
   const front = detail?.card ?? focus.replace("[가상 상황] ", "");
@@ -370,14 +370,14 @@ export function QftPanel() {
         </div>}
       </div>
     </>, "질문 만들기 · 질문 초점")}
-    {flow("질문 초점을 보고 1-2에서 질문을 쏟아내요")}
+    {flow(`질문 초점을 보고 ${STEP_GUIDE_CONTENT.questions.step}에서 질문을 쏟아내요`)}
     {block("questions", <>
       <ChosenScenario focus={focus} />
       <div><p className="font-semibold">지금 {questions.length}개 · 10개 이상을 권장해요. 10개 미만이어도 괜찮아요.</p><div className="mt-2 h-2 rounded bg-paper-3"><div className="h-2 rounded bg-primary" style={{ width: `${Math.min(questions.length * 10, 100)}%` }} /></div></div>
       <ul className="grid gap-2 sm:grid-cols-2"><li><StepNum n={1} className="mr-1.5" />최대한 많이 만들기</li><li><StepNum n={2} className="mr-1.5" />토론·판단·정답 말하기 금지</li><li><StepNum n={3} className="mr-1.5" />말한 그대로 적기</li><li><StepNum n={4} className="mr-1.5" />진술문은 질문으로 바꾸기</li></ul>
       <div className="relative flex gap-2"><Input ref={draftRef} aria-label="새 질문" value={draft} disabled={!editable} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.nativeEvent.isComposing || e.key !== "Enter" || e.shiftKey) return; e.preventDefault(); if (draft.trim()) { mutate("add", draft); setDraft(""); } }} />{/* 막막할 때: 질문을 대신 쓰지 않는 실마리. 머리 칩은 머리 글자만 넣는다 */}<TipButton tip={passageTip} onHead={editable ? (h) => { setDraft((d) => h + d.replace(/^\s+/, "")); draftRef.current?.focus(); track("qft.tip_head", { head: h.trim() }, { stage: "plan" }); } : undefined} /><button type="button" disabled={!editable || !draft.trim()} onClick={() => { mutate("add", draft); setDraft(""); }} className="shrink-0 whitespace-nowrap rounded-xl border border-line px-3">질문 추가</button></div>
       <div data-qboard className="rounded-xl border border-line bg-surface px-4 py-3">
-        <p className="mb-1 flex flex-wrap items-baseline justify-between gap-2 font-semibold">질문 목록 <span className="text-xs font-normal text-ink-3">{questions.length ? "여기 쌓인 질문이 1-3 질문 모음으로 가요" : "아직 비어 있어요. 흐린 글 「(예시 문장)」은 보기일 뿐, 저장되지 않아요."}</span></p>
+        <p className="mb-1 flex flex-wrap items-baseline justify-between gap-2 font-semibold">질문 목록 <span className="text-xs font-normal text-ink-3">{questions.length ? `여기 쌓인 질문이 ${STEP_GUIDE_CONTENT.classify.step} 질문 모음으로 가요` : "아직 비어 있어요. 흐린 글 「(예시 문장)」은 보기일 뿐, 저장되지 않아요."}</span></p>
         <ol className="q-board">
           {all.filter((q) => !q.deleted || gone.some((g) => g.id === q.id)).map((q) => {
             const g = gone.find((x) => x.id === q.id);
@@ -410,8 +410,8 @@ export function QftPanel() {
           <ul className="mt-1 space-y-0.5 pl-4">{all.filter((q) => q.deleted).map((q) => <li key={q.id}><span className="line-through">{q.text}</span> — 쓴 사람 {q.authorName} · 지운 사람 {q.deleted?.byName} · {new Date(q.deleted?.at ?? 0).toLocaleString("ko-KR")}</li>)}</ul>
         </details> : null}
       </div>
-    </>, undefined, `만든 질문 ${questions.length}개 → 다음: 1-3 분류`)}
-    {flow("1-2에서 만든 질문이 여기 1-3 질문 모음으로 와요")}
+    </>, undefined, `만든 질문 ${questions.length}개 → 다음: ${STEP_GUIDE_CONTENT.classify.step} 분류`)}
+    {flow(`${STEP_GUIDE_CONTENT.questions.step}에서 만든 질문이 여기 ${STEP_GUIDE_CONTENT.classify.step} 질문 모음으로 와요`)}
     {block("classify", <>
       <div><p>질문 카드를 끌거나 버튼을 눌러 분류해요. 카드마다 있는 「💡 Tip」을 누르면 그 질문이 어느 쪽에 가까운지와 이유를 볼 수 있어요.</p>
         <details data-kind-help className="mt-1.5"><summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-0.5 text-xs font-semibold"><span aria-hidden className="flex h-4 w-4 items-center justify-center rounded-full bg-ink-3 text-[11px] text-white">?</span>닫힌 질문·열린 질문이 뭐예요</summary>
@@ -428,8 +428,8 @@ export function QftPanel() {
         <div className="grid gap-3 sm:grid-cols-2 @[800px]:contents">{zone("closed", "닫힌 질문")}{zone("open", "열린 질문")}</div>
       </div>
       {pending && <div className="rounded-xl bg-paper-2 p-3"><label className="block font-semibold">열린 질문으로 바꿔 써 보세요 <span className="block font-normal">{questions.find((q) => q.id === pending)?.text}</span><Input value={rewrite} onChange={(e) => setRewrite(e.target.value)} /></label><button type="button" disabled={!rewrite.trim()} onClick={() => { mutate("rewrite", rewrite, pending); setPending(null); }} className="mr-3 mt-2 underline">변환본 만들기</button><button type="button" onClick={() => setPending(null)} className="underline">취소</button></div>}
-    </>, undefined, `들어온 질문 ${questions.length}개 · 분류 ${sorted}개 → 다음: 1-4`)}
-    {flow("1-3에서 닫힌·열린 칸으로 나눈 질문이 1-4 순위 칸으로 와요")}
+    </>, undefined, `들어온 질문 ${questions.length}개 · 분류 ${sorted}개 → 다음: ${STEP_GUIDE_CONTENT.priority.step}`)}
+    {flow(`${STEP_GUIDE_CONTENT.classify.step}에서 닫힌·열린 칸으로 나눈 질문이 ${STEP_GUIDE_CONTENT.priority.step} 순위 칸으로 와요`)}
     {block("priority", <>
       <p className="font-semibold"><Hint fit tip={KIND_HINT.closed}>닫힌</Hint>·<Hint fit tip={KIND_HINT.open}>열린</Hint> 질문의 우선순위 1~3위</p>
       <p data-priority-guide className="text-xs leading-relaxed text-ink-2">💡 ① 검색으로 바로 답이 안 나오고 ② 오늘 꼭 풀어야 다음으로 갈 수 있는 질문 3개를 골라요. 꼭 필요한 닫힌 질문도 OK!</p>
@@ -440,8 +440,8 @@ export function QftPanel() {
         </div>
       </details><div data-ranks className="grid gap-3 @[800px]:grid-cols-3">{[0, 1, 2].map((i) => { const q = questions.find((item) => item.id === selected[i]); return <div key={i} data-drop={`rank${i}`} className={`min-h-24 rounded-xl border border-dashed border-line p-3 ${zoneClass(!!dragged?.mark, `rank${i}`)}`}><strong>{i + 1}위</strong>{q ? <><ul>{card(q)}</ul>{editable && <button type="button" className="underline" onClick={() => mutate("unpick", q.id)}>순위에서 빼기</button>}</> : !dragged ? emptySlot(`rank${i}`, "plan.rank", ['[data-drop="closed"]', '[data-drop="open"]'], `위 닫힌·열린 칸의 카드를 여기로 끌거나 '${i + 1}위' 단추를 눌러요`) : null}</div>; })}</div>
       <p aria-live="polite">{rankMessage?.text}</p><div className="relative flex items-end gap-2"><label className="block min-w-0 flex-1 font-semibold">고른 이유<Input aria-label="고른 이유" value={qft?.reason ?? ""} disabled={!editable} onChange={(e) => mutate("reason", e.target.value)} /></label><TipButton className="mb-1" tip={reasonTip} onHead={editable ? (h) => mutate("reason", h + (qft?.reason ?? "").replace(/^\s+/, "")) : undefined} /></div>
-    </>, undefined, `분류된 질문 ${sorted}개 · 고름 ${picked}/3 → 다음: 1-5`)}
-    {flow("1-4에서 고른 1~3위 질문이 1-5로 와요")}
+    </>, undefined, `분류된 질문 ${sorted}개 · 고름 ${picked}/3 → 다음: ${STEP_GUIDE_CONTENT.apply.step}`)}
+    {flow(`${STEP_GUIDE_CONTENT.priority.step}에서 고른 1~3위 질문이 ${STEP_GUIDE_CONTENT.apply.step}로 와요`)}
     {block("apply", <>
       <span className="relative inline-block"><button type="button" disabled={!editable} data-blocked={!selected.some(Boolean)} onClick={() => { if (missing.check("plan.apply")) return; const previous = memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? ""; const addition = selected.map((id) => questions.find((q) => q.id === id)?.text ?? "").filter(Boolean); if ([previous.trimEnd(), ...addition].filter(Boolean).join("\n").length > 1000) { setMessage("질문 칸의 1000자 한도를 넘어 추가하지 못했어요. 기존 내용을 확인해 주세요."); return; } mutate("apply", ""); setMessage("고른 질문을 내 계획에 추가했어요."); }} className="cursor-pointer rounded-xl bg-primary px-4 py-2 text-on-primary disabled:opacity-50 data-[blocked=true]:opacity-50">고른 질문을 내 계획에 추가</button>{missing.bubble("plan.apply")}</span><p role="status">{message}</p>
       {myQuestions.length || cut ? <div data-my-plan className="rounded-xl bg-paper-2 px-4 py-3"><p className="mb-1 font-semibold">내 계획에 들어간 질문 {myQuestions.length}개</p>

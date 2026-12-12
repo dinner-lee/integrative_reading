@@ -10,6 +10,8 @@ export function clusterColor(i: number) {
 
 /** 교사 대시보드: 단계별 색 (Tableau 10에서 단계 순서대로) */
 export const STAGE_COLORS: Record<string, string> = {
+  presurvey: "#6b8e80",
+  postsurvey: "#b07aa1",
   plan: "#4e79a7",
   collect: "#f28e2b",
   analyze: "#e15759",
