@@ -3,6 +3,7 @@ import { ApiError, handle, requireOwnClassroom } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { isSandbox } from "@/lib/sandbox";
 import { latestDrafts, readBoard, readPersonalBoard } from "@/lib/teacher-data";
+import { SURVEY_ITEMS } from "@/lib/survey-items";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -24,15 +25,34 @@ function file(body: string, name: string, type: string) {
   });
 }
 
-/** GET ?type=events|materials|runs|boards|drafts|reflections */
+/** GET ?type=events|materials|runs|boards|drafts|reflections|surveys */
 export const GET = handle(async (req: Request, { params }: Ctx) => {
   const { id } = await params;
   const { classroom } = await requireOwnClassroom(id);
-  if (isSandbox(classroom)) throw new ApiError(403, "시험용 반(88888)의 모둠·자료는 연구 데이터 내보내기에서 빠져요.");
   const type = new URL(req.url).searchParams.get("type") ?? "events";
+  const stamp = new Date().toISOString().slice(0, 10);
+
+  // 앱 안 설문 답: 학생 한 명·설문 한 번이 한 줄. 시험용 반에서도 받을 수 있다(교사가 설문을 미리 해 보도록)
+  if (type === "surveys") {
+    const rows = await db.surveyResponse.findMany({
+      where: { classroomId: id },
+      include: { student: { select: { name: true } } },
+      orderBy: [{ kind: "desc" }, { student: { name: "asc" } }],
+    });
+    const ids = SURVEY_ITEMS.map((i) => i.id);
+    return file(
+      csv([
+        ["student", "kind", "submitted_at", "updated_at", ...ids],
+        ...rows.map((r) => [r.student.name, r.kind, r.submittedAt?.toISOString(), r.updatedAt.toISOString(), ...ids.map((k) => (r.answers as Record<string, number>)[k])]),
+      ]),
+      `${classroom.name}_${stamp}_설문.csv`,
+      "text/csv",
+    );
+  }
+
+  if (isSandbox(classroom)) throw new ApiError(403, "시험용 반(88888)의 모둠·자료는 연구 데이터 내보내기에서 빠져요.");
   const groups = await db.group.findMany({ where: { classroomId: id }, select: { id: true, name: true } });
   const gname = new Map(groups.map((g) => [g.id, g.name]));
-  const stamp = new Date().toISOString().slice(0, 10);
   const base = `${classroom.name}_${stamp}`;
 
   if (type === "events") {

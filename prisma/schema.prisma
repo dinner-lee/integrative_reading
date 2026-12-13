@@ -45,6 +45,7 @@ model Classroom {
   students  Student[]
   materials Material[]
   events    EventLog[]
+  surveys   SurveyResponse[]
 }
 
 model Group {
@@ -74,6 +75,7 @@ model Student {
   materials   Material[]
   runs        AnalysisRun[]
   reflection  Reflection?
+  surveys     SurveyResponse[]
 
   @@unique([classroomId, name])
   @@index([groupId])
@@ -149,6 +151,23 @@ model Reflection {
   student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
   answers   Json
   updatedAt DateTime @updatedAt
+}
+
+/// 앱 안 사전·사후 설문 답 (문항은 src/lib/survey-items.ts). answers = { A1: 4, C3: 7, ... }
+model SurveyResponse {
+  id          String    @id @default(cuid())
+  studentId   String
+  student     Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  classroomId String
+  classroom   Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  /// "pre" | "post"
+  kind        String
+  answers     Json      @default("{}")
+  submittedAt DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([studentId, kind])
+  @@index([classroomId, kind])
 }
 
 /// 연구용 활동 로그

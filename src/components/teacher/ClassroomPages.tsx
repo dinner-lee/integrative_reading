@@ -21,6 +21,7 @@ const EXPORTS = [
   { type: "boards", label: "모둠 보드", ext: "JSON" },
   { type: "drafts", label: "초고", ext: "CSV" },
   { type: "reflections", label: "성찰", ext: "CSV" },
+  { type: "surveys", label: "설문 결과", ext: "CSV" },
 ];
 
 function ago(iso: string | null) {

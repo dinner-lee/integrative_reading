@@ -11,6 +11,6 @@ export const STEP_GUIDE_CONTENT: Record<string, { step: string; stage: string; t
   analyze: { step: number("analyze"), stage: "analyze", title: "자료 분석하기", how: "자료를 분석하고 묶음을 살펴본 뒤 글에 쓸 자료를 골라요." },
   organize: { step: number("organize"), stage: "organize", title: "조직하기", how: "선정한 자료를 개요의 알맞은 칸으로 옮기고 글의 흐름을 정해요." },
   write: { step: number("write"), stage: "write", title: "글쓰기", how: "개요와 자료를 참고해 직접 글을 쓰고 근거를 확인해요." },
-  presurvey: { step: number("presurvey"), stage: "presurvey", title: "사전 설문", how: "글쓰기 활동 전에 설문에 답해요. 선생님이 준 설문을 열고, 다 했으면 『다 했어요 ✓』를 눌러요." },
+  presurvey: { step: number("presurvey"), stage: "presurvey", title: "사전 설문", how: "글쓰기 활동 전에 설문에 답해요. 문항마다 답을 고르고(자동 저장), 다 답했으면 『제출하기』를 눌러요." },
   postsurvey: { step: number("postsurvey"), stage: "postsurvey", title: "사후 설문", how: "활동을 마치고 설문에 답해요. 돌아보며 솔직하게 써요." },
 };

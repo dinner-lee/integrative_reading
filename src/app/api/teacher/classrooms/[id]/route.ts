@@ -15,10 +15,10 @@ export const GET = handle(async (_req: Request, { params }: Ctx) => {
     db.student.findMany({
       where: { classroomId: id },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, groupId: true, createdAt: true, lastSeenAt: true, reflection: { select: { answers: true } } },
+      select: { id: true, name: true, groupId: true, createdAt: true, lastSeenAt: true, reflection: { select: { answers: true } }, surveys: { where: { submittedAt: { not: null } }, select: { kind: true } } },
     }),
   ]);
-  return NextResponse.json({ classroom: { ...classroom, openStages: normalizeOpenStages(classroom.openStages), stageModes: normalizeStageModes(classroom.stageModes), features: normalizeFeatures(classroom.features) }, groups, students: students.map(({ reflection, ...student }) => { const a = (reflection?.answers ?? {}) as Record<string, string>; return { ...student, surveys: { pre: a["survey:presurvey"] === "done", post: a["survey:postsurvey"] === "done" } }; }) });
+  return NextResponse.json({ classroom: { ...classroom, openStages: normalizeOpenStages(classroom.openStages), stageModes: normalizeStageModes(classroom.stageModes), features: normalizeFeatures(classroom.features) }, groups, students: students.map(({ reflection, surveys, ...student }) => { const a = (reflection?.answers ?? {}) as Record<string, string>; const sent = (k: string) => surveys.some((s) => s.kind === k); return { ...student, surveys: { pre: a["survey:presurvey"] === "done" || sent("pre"), post: a["survey:postsurvey"] === "done" || sent("post") } }; }) });
 });
 
 const Patch = z.object({
