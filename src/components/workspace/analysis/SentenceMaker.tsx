@@ -43,6 +43,25 @@ export function connected(ids: string[], links: { source: string; target: string
 }
 /** 고른 낱말이 모두 든 실제 자료 문장(지도의 선이 바로 이 문장들에서 나온다) */
 export const sharedHits = (words: PickWord[]) => (words.length ? words[0].hits.filter((h) => words.every((w) => w.hits.some((x) => key(x) === key(h)))) : []);
+/** 고른 낱말 중 일부만 든 자료 문장: 든 낱말 수(많은 순)로 묶음. 모두 든 문장은 뺀다 */
+export function partialHits(words: PickWord[]) {
+  const by = new Map<string, { hit: Hit; words: PickWord[] }>();
+  for (const w of words) for (const h of w.hits) {
+    const e = by.get(key(h)) ?? { hit: h, words: [] };
+    if (!e.words.includes(w)) e.words.push(w);
+    by.set(key(h), e);
+  }
+  const groups = new Map<number, { hit: Hit; words: PickWord[] }[]>();
+  for (const e of by.values()) if (e.words.length < words.length) groups.set(e.words.length, [...(groups.get(e.words.length) ?? []), e]);
+  return [...groups.entries()].sort((a, b) => b[0] - a[0]).map(([n, items]) => ({ n, items }));
+}
+/** 문장 안의 낱말(형태 포함)을 굵게 */
+function Marked({ text, words }: { text: string; words: PickWord[] }) {
+  const forms = [...new Set(words.flatMap((w) => [w.text, ...w.forms]).filter(Boolean))].sort((a, b) => b.length - a.length);
+  if (!forms.length) return <>{text}</>;
+  const re = new RegExp(`(${forms.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
+  return <>{text.split(re).map((part, i) => (i % 2 ? <mark key={i} className="rounded bg-accent-soft px-0.5 font-semibold text-ink">{part}</mark> : part))}</>;
+}
 
 /** 띄어쓰기·대소문자 무시 비교용 */
 export const norm = (s: string) => s.replace(/\s+/g, "").toLowerCase();
@@ -262,6 +281,9 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
   const made = usePairWordCounts();
   const topic = useStorage((root) => (root.plan as unknown as { topic?: string } | undefined)?.topic ?? "");
   const data = sharedHits(words).slice(0, 3);
+  // 12/14 사장님 「모두 나온 문장 없어도 부분적으로라도 등장한 문장들은 나와야지 · folded」
+  const partial = useMemo(() => (data.length ? [] : partialHits(words)), [data.length, words]);
+  const [unfoldN, setUnfoldN] = useState<number[]>([]);
   // AI 예시 문장은 선생님이 반 설정에서 켠 반만(기본 꺼짐). 꺼져 있으면 서버에 묻지도 않는다(서버도 403 으로 막는다)
   const aiOn = !!useRoomCtx().me?.classroom.features?.aiSentences;
   const [ai, setAi] = useState<Ai>(aiOn ? { state: "loading" } : { state: "locked" });
@@ -327,6 +349,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
   };
   const choices: Record<string, Choice> = {
     ...Object.fromEntries(data.map((h) => [`d:${key(h)}`, { kind: "data", hit: h } as Choice])),
+    ...Object.fromEntries(partial.flatMap((g) => g.items).map((e) => [`d:${key(e.hit)}`, { kind: "data", hit: e.hit } as Choice])),
     ...(ai.state === "ok" ? Object.fromEntries(shown.map((s, i) => [`a:${ai.at}:${i}`, { kind: "ai", text: s } as Choice])) : {}),
     own: { kind: "own" },
   };
@@ -379,13 +402,46 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
         <p className="flex flex-wrap items-center gap-1 text-ink-2">
           고른 낱말 {words.map((w) => <span key={w.id} className="rounded-full bg-accent-soft px-2 py-0.5 text-[12.5px] font-semibold text-ink">{w.text}<Made n={made.get(w.text)} /></span>)}<span className="-ml-1">{iGa(words[words.length - 1]?.text ?? "")}</span> 모두 든 문장 중 하나를 골라요. 고른 문장은 짝 판의 새 줄 「① 내 주장」으로 들어가요.
         </p>
-        {!data.length ? (
+        {!data.length && !partial.length ? (
           <div data-testid="sentence-data-folded">
             <button type="button" onClick={() => setUnfold((u) => ({ ...u, data: !u.data }))} aria-expanded={unfold.data} className="flex w-full cursor-pointer items-center gap-1.5 rounded-[10px] bg-paper-2 px-3 py-1.5 text-left text-[13px] text-ink-3 hover:text-ink-2">
               <b className="font-semibold text-ink-2">① 자료에서 찾은 문장</b> · 없음 <ChevronDown size={14} className={clsx("ml-auto transition-transform duration-200", unfold.data && "rotate-180")} />
             </button>
             <Collapse open={unfold.data}><p className="px-3 pt-1.5 text-[12.5px] text-ink-3">이 낱말이 한 문장에 모두 나온 자료 문장은 없어요. 지도의 선이 바로 이런 문장에서 나와요(AI 아님).</p></Collapse>
           </div>
+        ) : null}
+        {!data.length && partial.length ? (
+          <fieldset data-testid="sentence-partial">
+            <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">① 자료에서 찾은 문장 <span className="font-normal text-ink-3">(AI 아님)</span></legend>
+            <p className="mb-1.5 rounded-[10px] bg-paper-2 px-3 py-1.5 text-[12.5px] text-ink-3">이 낱말이 한 문장에 모두 나온 자료 문장은 없어요. 대신 일부 낱말이 나온 문장이에요.</p>
+            <div className="space-y-1.5">
+              {partial.map((g) => {
+                const on = unfoldN.includes(g.n);
+                return (
+                  <div key={g.n} data-testid="sentence-partial-group" data-n={g.n}>
+                    <button type="button" onClick={() => setUnfoldN((u) => (on ? u.filter((x) => x !== g.n) : [...u, g.n]))} aria-expanded={on} className="flex w-full cursor-pointer items-center gap-1.5 rounded-[10px] border border-line px-3 py-1.5 text-left text-[13px] text-ink-2 hover:bg-paper-2">
+                      <span className={clsx("inline-block transition-transform duration-200", on && "rotate-90")}>▸</span>
+                      <b className="font-semibold">{g.n}개 낱말이 나온 문장</b> <span className="tabular-nums text-ink-3">{g.items.length}</span>
+                    </button>
+                    <Collapse open={on}>
+                      <div className="space-y-1.5 pt-1.5">
+                        {g.items.map((e) => {
+                          const id = `d:${key(e.hit)}`;
+                          const sel = picks.includes(id);
+                          return (
+                            <label key={id} className={clsx(PICK, sel ? pickedCls : idleCls)} data-choice="data" data-selected={sel || undefined}>
+                              <input type="checkbox" checked={sel} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
+                              <span className="min-w-0"><span className="block"><Marked text={e.hit.sentence} words={e.words} /></span><span className="text-[12px] text-ink-3">📄 {byId.get(e.hit.materialId)?.title ?? "자료"} · {e.hit.sentenceNumber}번째 문장 · 나온 낱말: {e.words.map((w) => w.text).join(", ")}</span></span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </Collapse>
+                  </div>
+                );
+              })}
+            </div>
+          </fieldset>
         ) : null}
         {data.length ? <fieldset>
           <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">① 자료에서 찾은 문장 <span className="font-normal text-ink-3">· 지도의 선이 바로 이 문장에서 나왔어요 (AI 아님)</span></legend>
@@ -461,8 +517,10 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
             )}
           </AnimatePresence>
         </fieldset> : null}
+        {/* 12/14 사장님 「직접 쓰기는 하단 고정 · 위에 그림자 살짝」: ③ 과 단추 줄을 한 덩어리로 창 바닥에 붙인다(흐름 안이라 마지막 항목을 가리지 않음) */}
+        <div data-testid="own-sticky" className="sticky -bottom-5 z-10 -mx-5 -mb-5 border-t border-line bg-surface px-5 pb-5 pt-3 shadow-[0_-8px_16px_-8px_rgba(0,0,0,0.18)]">
         <fieldset>
-          <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">③ 기타 — 직접 쓰기</legend>
+          <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">③ 직접 쓰기</legend>
           {/* 12/14 사장님 「문장 직접만들기 할때 어떤 키워드 누른상태인지 보여줘야지」: 고른 낱말 배지, 내 글에 넣은 낱말은 ✓ */}
           <div data-testid="own-words" className="mb-1.5 flex flex-wrap items-center gap-1.5 pl-[2.375rem] text-[12.5px]">
             <span className="font-semibold text-ink-2">고른 낱말</span>
@@ -514,10 +572,10 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
             ) : null}
           </AnimatePresence>
         </fieldset>
-        {/* 목록이 길어 스크롤해도 늘 보이게: 창 오른쪽 아래에 붙여 둔다 */}
-        <div data-testid="sentence-footer" className="sticky -bottom-5 z-10 -mx-5 -mb-5 flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface/95 px-5 pb-5 pt-3 backdrop-blur">
+        <div data-testid="sentence-footer" className="mt-3 flex flex-wrap items-center justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>닫기</Button>
           <Button variant="primary" data-testid="sentence-start" disabled={!text} onClick={start} title={!text ? "문장을 하나 이상 골라요" : picked.length > 1 ? `고른 ${picked.length}개 문장을 이어 붙여 짝 판 ① 내 주장에 넣어요` : "짝 판에 새 줄을 만들고 이 문장을 ① 내 주장에 넣어요"}>글에 넣기{picked.length > 1 ? ` (${picked.length})` : ""}</Button>
+        </div>
         </div>
       </div>
     </Modal>
