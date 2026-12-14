@@ -10,7 +10,7 @@ import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { useToast } from "../../toast";
 import { Button, Collapse, Modal, Notice, Segmented, Spinner, StepNum, clsx } from "../../ui";
-import { userKey, useRoomCtx } from "../context";
+import { userKey, useRoomCtx, useGroupWord } from "../context";
 import { DraggableItem, useDragToDrop } from "../dnd";
 import { KeywordImport } from "../KeywordImport";
 import { NewsSearch, NewsThumb } from "../NewsSearch";
@@ -211,6 +211,7 @@ export function StageWordMap({ composeFirst = false }: { composeFirst?: boolean 
 /** refresh = 텍스트 마이닝 설정을 적용·되돌린 횟수(낱말 지도만 다시 받는다 — 고른 질문·펼친 목록은 그대로) */
 export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
   const ctx = useRoomCtx();
+  const gw = useGroupWord();
   const editable = ctx.canEdit && ctx.viewer.role === "student";
   const { materials, notify } = useScopedMaterials();
   const { questions, ready } = useMyQuestions();
@@ -328,7 +329,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
       <section aria-labelledby="a2-m" className="flex flex-wrap items-center gap-3 rounded-2xl border border-line p-4">
         <h2 id="a2-m" className="text-[17px] font-bold"><StepNum n={2} stage="analyze" className="mr-1.5" />자료</h2>
         <button type="button" onClick={(e) => { const sec = e.currentTarget.closest("section"); if (!showList) revealSoon(() => sec); setShowList((v) => !v); }} aria-expanded={showList} className="pressable flex cursor-pointer items-center gap-1 text-sm text-ink-2 hover:text-ink">
-          모둠 자료 {list.length}개 <ChevronDown size={14} className={clsx("transition-transform duration-200", showList && "rotate-180")} />
+          {gw} 자료 {list.length}개 <ChevronDown size={14} className={clsx("transition-transform duration-200", showList && "rotate-180")} />
         </button>
         {list.length < 10 ? <span className="text-sm text-warn">자료가 많을수록 잘 찾아요</span> : null}
         {editable ? (

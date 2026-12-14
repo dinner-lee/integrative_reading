@@ -18,7 +18,7 @@ import { track, trackDebounced } from "@/lib/client/logger";
 import { springs } from "../../motion";
 import { MenuItem, MenuSection, PopMenu } from "../../SettingsMenu";
 import { Button, Collapse, Empty, SectionTitle, Segmented, Spinner, StepNum, Textarea, clsx, clusterColor } from "../../ui";
-import { useRoomCtx } from "../context";
+import { useRoomCtx, useGroupWord } from "../context";
 import { Discussion } from "../Discussion";
 import { OutlineEvidence } from "../write/OutlineEvidence";
 import { BasketCards, useBasketItems } from "./BasketEvidence";
@@ -121,6 +121,7 @@ export function OrganizeStage() {
 /** 개요: 왼쪽은 선정한 자료 목록, 오른쪽은 처음·가운데·끝 개요 칸 */
 function OutlineStage() {
   const { canEdit, viewer } = useRoomCtx();
+  const gw = useGroupWord();
   // 선정한 자료·묶음은 생성 단계를 한 곳에서 이어 받는다 (개별 생성 → 모둠 조직이면 모둠원 것을 모음)
   const { materials } = useScopedMaterials();
   const gen = useSource("generate");
@@ -255,7 +256,7 @@ function OutlineStage() {
     <div className="@container mx-auto max-w-6xl">
       <SectionTitle title="조직하기" desc="선정한 자료를 개요의 어느 칸에 쓸지 정해요. 왼쪽 자료를 오른쪽 칸으로 끌어다 놓아요." />
       <PlanSummary className={gen.merged ? "mb-3" : "mb-8"} />
-      {gen.merged ? <p className="mb-8 text-[13px] text-ink-3">자료 모으기·분석하기를 각자 했어요. 모둠원 각자가 선정한 자료를 모아 보여 줘요.</p> : null}
+      {gen.merged ? <p className="mb-8 text-[13px] text-ink-3">{gw === "모둠" ? "자료 모으기·분석하기를 각자 했어요. 모둠원 각자가 선정한 자료를 모아 보여 줘요." : "내가 선정한 자료를 모아 보여 줘요."}</p> : null}
       <div className="grid gap-10 @[760px]:grid-cols-[300px_minmax(0,1fr)]">
         {/* 끄는 카드가 오른쪽 개요 칸 밑으로 숨지 않게, 끄는 동안 이 칸을 위로 올린다 */}
         <aside className={clsx("panel p-5 @[760px]:sticky @[760px]:top-24 @[760px]:self-start", dnd.dragging && "z-30")}>
@@ -403,6 +404,7 @@ function SectionCard({
   onRemove: () => void;
   draftHas: (sentence: string) => boolean;
 }) {
+  const gw = useGroupWord();
   const [talk, setTalk] = useState(false);
 
   const update = useMutation(({ storage }, field: "title" | "point" | "role", value: string) => {
@@ -562,7 +564,7 @@ function SectionCard({
         <PopMenu icon={Ellipsis} label="칸 메뉴">
           <MenuSection>
             <MenuItem onClick={() => setTalk((v) => !v)}>
-              <MessageCircle size={15} /> {talk ? "논의 닫기" : "모둠 논의"}
+              <MessageCircle size={15} /> {talk ? "논의 닫기" : `${gw} 논의`}
             </MenuItem>
           </MenuSection>
           {canEdit ? (

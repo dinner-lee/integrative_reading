@@ -12,7 +12,7 @@ import { GROUP_DRAFT_FIELD, studentDraftField } from "@/lib/rooms";
 import { track } from "@/lib/client/logger";
 import { project, springs } from "../../motion";
 import { Spinner, clsx } from "../../ui";
-import { useRoomCtx } from "../context";
+import { useRoomCtx, useGroupWord } from "../context";
 import { useMaterials } from "../hooks";
 import { DocTitle } from "../write/DocTitle";
 import { DraftEditor } from "../write/DraftEditor";
@@ -25,6 +25,7 @@ const SIDEBAR_W = 300;
 
 export function WriteStage() {
   const { groupId, canEdit, viewer, members, writingMode, stageModes, me } = useRoomCtx();
+  const gw = useGroupWord();
   const { materials } = useMaterials(groupId);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [sidebar, setSidebar] = useState(true);
@@ -51,7 +52,7 @@ export function WriteStage() {
   const isStudentInGroup = viewer.role === "student" && canEdit;
   const tabs: DocTab[] = [];
   if (writingMode !== "individual") {
-    tabs.push({ key: "group", label: "모둠 글", field: GROUP_DRAFT_FIELD, editable: canEdit });
+    tabs.push({ key: "group", label: `${gw} 글`, field: GROUP_DRAFT_FIELD, editable: canEdit });
   }
   if (writingMode !== "group") {
     if (isStudentInGroup) tabs.push({ key: "mine", label: "내 글", field: studentDraftField(viewer.id), editable: true });
@@ -191,7 +192,7 @@ export function WriteStage() {
                 onEditor={onEditor}
                 placeholder={
                   tab.key === "group"
-                    ? "모둠이 함께 쓰는 글이에요. 왼쪽 개요를 넣고 시작해 보세요."
+                    ? (gw === "모둠" ? "모둠이 함께 쓰는 글이에요." : "내 프로젝트 글이에요.") + " 왼쪽 개요를 넣고 시작해 보세요."
                     : "개요와 자료를 참고해서 글을 써요."
                 }
               />

@@ -40,6 +40,7 @@ const ICON_BTN = "pressable flex h-8 w-8 cursor-pointer items-center justify-cen
  */
 export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
   const ctx = useRoomCtx();
+  const gw = ctx.me?.projects ? "프로젝트" : "모둠";
   const { canEdit, viewer } = ctx;
   const { materials } = useScopedMaterials();
   const byId = useMemo(() => new Map((materials ?? []).map((m) => [m.id, m])), [materials]);
@@ -240,7 +241,7 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
           <p className="mb-3 mt-0.5 text-[13px] text-ink-3">분석하기에서 바구니에 담은 문장이에요.</p>
           {cards.length === 0 ? (
             <Empty title="아직 담은 문장이 없어요">
-              {basket.length ? <>예전에 담은 문장 {basket.length}개는 다른 모둠·예전 자료의 문장이라 여기에 나오지 않아요. 지금 모둠 자료에서 다시 담아 주세요.</> : "분석하기에서 문장을 바구니에 담으면 여기에 나와요."}
+              {basket.length ? <>예전에 담은 문장 {basket.length}개는 다른 {gw}·예전 자료의 문장이라 여기에 나오지 않아요. 지금 {gw} 자료에서 다시 담아 주세요.</> : "분석하기에서 문장을 바구니에 담으면 여기에 나와요."}
               <button type="button" onClick={goAnalyze} className="mt-3 block w-full cursor-pointer rounded-full bg-paper-2 px-4 py-2 text-sm font-semibold text-ink hover:bg-paper-3">→ 분석으로 가기</button>
             </Empty>
           ) : (

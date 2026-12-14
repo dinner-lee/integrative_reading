@@ -13,7 +13,7 @@ import type { Decision } from "../../../../liveblocks.config";
 import { springs } from "../../motion";
 import { Badge, Button, Collapse, Empty, Input, Notice, Spinner, Textarea, clsx, clusterColor } from "../../ui";
 import type { Sel } from "../analysis/ResultView";
-import { userKey, useRoomCtx } from "../context";
+import { userKey, useRoomCtx, useGroupWord } from "../context";
 import { Discussion, DiscussionCount } from "../Discussion";
 import { DraggableItem, dropClass, useDragToDrop } from "../dnd";
 import { useScopedMaterials } from "../Space";
@@ -273,6 +273,7 @@ function ClusterCard({
   onReorderEnd: () => void;
   onFocus: () => void;
 }) {
+  const gw = useGroupWord();
   const [talk, setTalk] = useState(false);
   const color = clusterColor(index);
   const controls = useDragControls();
@@ -350,7 +351,7 @@ function ClusterCard({
               ))}
             </p>
           ) : (
-            <p className="text-[13px] text-ink-3">{c.origin === "human" ? "모둠이 직접 만든 묶음" : ""}</p>
+            <p className="text-[13px] text-ink-3">{c.origin === "human" ? `${gw === "모둠" ? "모둠이" : "내가"} 직접 만든 묶음` : ""}</p>
           )}
           <Textarea
             rows={1}
@@ -363,7 +364,7 @@ function ClusterCard({
           />
         </div>
         <div className="flex items-center gap-0.5">
-          <Button size="sm" variant="ghost" onClick={() => setTalk((v) => !v)} aria-expanded={talk} title="모둠 논의">
+          <Button size="sm" variant="ghost" onClick={() => setTalk((v) => !v)} aria-expanded={talk} title={`${gw} 논의`}>
             <DiscussionCount stage="generate" target={c.id} />
           </Button>
           {canEdit ? (

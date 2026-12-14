@@ -9,7 +9,7 @@ import { setLogSpace } from "@/lib/client/logger";
 import { colorFor, groupRoomId, personalRoomId } from "@/lib/rooms";
 import { isIndividualStage, processOf, type ModeProcess, type StageKey } from "@/lib/stages";
 import { Notice, Spinner, clsx } from "../ui";
-import { RoomCtxProvider, useRoomCtx } from "./context";
+import { RoomCtxProvider, useRoomCtx, useGroupWord } from "./context";
 import { useMaterials } from "./hooks";
 import { initialStorage } from "./storage";
 import type { Material } from "./types";
@@ -31,6 +31,7 @@ const ROOM_STAGES: StageKey[] = ["plan", "collect", "analyze", "organize"];
 
 export function StageSpace({ stage, children }: { stage: StageKey; children: ReactNode }) {
   const ctx = useRoomCtx();
+  const gw = useGroupWord();
   const individual = ROOM_STAGES.includes(stage) && isIndividualStage(stage, ctx.stageModes);
   const isMember = ctx.viewer.role === "student" && ctx.isOwnGroup;
   const [picked, setPicked] = useState<string | null>(null);
@@ -45,7 +46,7 @@ export function StageSpace({ stage, children }: { stage: StageKey; children: Rea
   }, [individual, mine, owner]);
 
   if (!individual) return <>{children}</>;
-  if (!owner) return <Notice>이 모둠에는 아직 학생이 없어요.</Notice>;
+  if (!owner) return <Notice>이 {gw}에는 아직 학생이 없어요.</Notice>;
 
   const roomId = personalRoomId(ctx.classroomId, ctx.groupId, owner.id);
   const process = processOf(stage);

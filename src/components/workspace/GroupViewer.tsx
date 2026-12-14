@@ -72,10 +72,10 @@ export function PeerViewer({ groupId, initialStage }: { groupId: string; initial
               <Badge>읽기 전용</Badge>
             </>
           }
-          back={{ href: "/workspace", label: "우리 모둠으로" }}
+          back={{ href: "/workspace", label: me.projects ? "내 프로젝트로" : "우리 모둠으로" }}
           settings={
             <>
-              <MenuSection title="보고 있는 모둠">
+              <MenuSection title={me.projects ? "보고 있는 프로젝트" : "보고 있는 모둠"}>
                 <p className="px-1 py-1 text-sm">
                   {info.group.name} <span className="text-ink-3">({info.members.map((m) => m.name).join(", ") || "학생 없음"})</span>
                 </p>

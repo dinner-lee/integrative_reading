@@ -1,5 +1,7 @@
 "use client";
 
+import { useGroupWord } from "../context";
+
 import { useStorage } from "../live";
 import { ArrowRight, FileText, GitCompare } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -32,13 +34,14 @@ export function describeParams(r: Pick<RunSummary, "method" | "params" | "materi
 
 /** 결과가 없을 때 결과 창들이 같이 보여 주는 안내 */
 export function NoRun({ loading, canEdit }: { loading: boolean; canEdit: boolean }) {
+  const gw = useGroupWord();
   if (loading)
     return (
       <div className="flex items-center gap-2 py-6 text-sm text-ink-3">
         <Spinner /> 결과를 불러오는 중…
       </div>
     );
-  return <Empty title="아직 분석한 적이 없어요">{canEdit ? "위 막대의 ▶ 분석하기를 눌러요." : "모둠이 아직 분석하지 않았어요."}</Empty>;
+  return <Empty title="아직 분석한 적이 없어요">{canEdit ? "위 막대의 ▶ 분석하기를 눌러요." : `${gw === "모둠" ? "모둠이" : "이 프로젝트는"} 아직 분석하지 않았어요.`}</Empty>;
 }
 
 type Filter = "all" | Decision;

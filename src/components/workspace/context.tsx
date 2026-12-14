@@ -36,5 +36,10 @@ export function useRoomCtx() {
   return v;
 }
 
+/** 학생 화면의 「모둠」 낱말: 개인 프로젝트 반이면 「프로젝트」(2026-12-14 사장님 「모둠 구분 빼」). 선생님·시험용 반은 「모둠」 */
+export function useGroupWord() {
+  return useContext(Ctx)?.me?.projects ? "프로젝트" : "모둠";
+}
+
 /** Liveblocks 사용자 id 규칙 */
 export const userKey = (role: "student" | "teacher", id: string) => `${role === "student" ? "s" : "t"}:${id}`;

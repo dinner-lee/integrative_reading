@@ -73,7 +73,7 @@ export function GroupRoom({ roomId, ctx, children }: { roomId: string; ctx: Room
         <ClientSideSuspense
           fallback={
             <div className="flex h-[60vh] items-center justify-center gap-2 text-sm text-ink-3">
-              <Spinner /> 모둠 공간에 연결하는 중…
+              <Spinner /> {ctx.me?.projects ? "프로젝트" : "모둠"} 공간에 연결하는 중…
             </div>
           }
         >

@@ -8,7 +8,7 @@ import { trackDebounced } from "@/lib/client/logger";
 import { colorFor } from "@/lib/rooms";
 import { Field, Input, Section, SectionTitle, Textarea, clsx } from "../../ui";
 import { QftPanel } from "./QftPanel";
-import { userKey, useRoomCtx } from "../context";
+import { userKey, useRoomCtx, useGroupWord } from "../context";
 
 const FORMATS = ["설명문", "안내문", "기사문", "보고서", "카드뉴스", "기타"];
 
@@ -43,6 +43,7 @@ function LimitHint({ value, max, children }: { value: string; max: number; child
 export function PlanStage() {
   const [major, setMajor] = useState("");
   const { canEdit, viewer, members, space } = useRoomCtx();
+  const gw = useGroupWord();
   const personal = space.kind === "personal" ? space.owner : null;
   const plan = useStorage((root) => root.plan);
   const memberPlans = useStorage((root) => root.memberPlans);
@@ -120,7 +121,7 @@ export function PlanStage() {
         {/* 「나의 생각」 칸은 화면에서 뺐다(사장님 12/10). 저장된 memberPlans 값은 그대로 두고 1-5·모둠원의 생각·분석 단계가 계속 읽는다. */}
         {/* 「모둠원의 생각」 칸도 화면에서만 뺐다(사장님 12/10 14:5x). 되살리려면 SHOW_MEMBER_THOUGHTS 를 true 로. 데이터·API 는 그대로. */}
         {personal || !SHOW_MEMBER_THOUGHTS ? null : (
-        <Section panel title="모둠원의 생각">
+        <Section panel title={gw === "모둠" ? "모둠원의 생각" : "함께 쓰는 친구의 생각"}>
           <ul className="divide-y divide-line">
             {members
               .filter((m) => !(isMember && m.id === viewer.id))
@@ -162,7 +163,7 @@ export function PlanStage() {
                   </li>
                 );
               })}
-            {members.filter((m) => !(isMember && m.id === viewer.id)).length === 0 ? <li className="py-2 text-sm text-ink-3">아직 다른 모둠원이 없어요.</li> : null}
+            {members.filter((m) => !(isMember && m.id === viewer.id)).length === 0 ? <li className="py-2 text-sm text-ink-3">{gw === "모둠" ? "아직 다른 모둠원이 없어요." : "혼자 하는 프로젝트예요."}</li> : null}
           </ul>
         </Section>
         )}

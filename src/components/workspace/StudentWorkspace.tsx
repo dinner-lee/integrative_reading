@@ -143,12 +143,15 @@ export function StudentWorkspace({ solo = false }: { solo?: boolean } = {}) {
                   </div>
                 </div>
               </MenuSection>
-              <MenuSection title="지금 함께 있는 사람">
-                <div className="flex items-center gap-2 px-1 py-1">
-                  <PresenceBar />
-                  <span className="text-[13px] text-ink-3">{me.members.map((m) => m.name).join(", ")}</span>
-                </div>
-              </MenuSection>
+              {/* 개인 프로젝트에서는 「함께 있는 사람」(모둠원) 칸을 뺀다 — 12/14 사장님 「모둠 구분 나사모양에서도 빼」 */}
+              {project ? null : (
+                <MenuSection title="지금 함께 있는 사람">
+                  <div className="flex items-center gap-2 px-1 py-1">
+                    <PresenceBar />
+                    <span className="text-[13px] text-ink-3">{me.members.map((m) => m.name).join(", ")}</span>
+                  </div>
+                </MenuSection>
+              )}
               {me.projects ? (
                 <MenuSection title="내 프로젝트">
                   <ProjectPicker me={me} onChosen={reload} />

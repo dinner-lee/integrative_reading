@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
 import { Field, Notice, Section, SectionTitle, Sections, Spinner, Textarea } from "../../ui";
-import { useRoomCtx } from "../context";
+import { useRoomCtx, useGroupWord } from "../context";
 import { reportFacts } from "../Missing";
 
 export const REFLECTION_QUESTIONS = [
@@ -21,6 +21,7 @@ export const REFLECTION_QUESTIONS = [
  */
 export function ReflectStage() {
   const { me, canEdit, viewer, stageModes } = useRoomCtx();
+  const gw = useGroupWord();
   const group = stageModes.reflect === "group";
   const url = group ? "/api/reflection?scope=group" : "/api/reflection";
   const [answers, setAnswers] = useState<Record<string, string> | null>(null);
@@ -79,10 +80,10 @@ export function ReflectStage() {
 
   return (
     <div className="mx-auto max-w-4xl">
-      <SectionTitle title="고쳐쓰기와 성찰" desc="다른 모둠 글을 읽고, 자료를 고른 과정을 돌아봐요." />
+      <SectionTitle title="고쳐쓰기와 성찰" desc={`다른 ${gw} 글을 읽고, 자료를 고른 과정을 돌아봐요.`} />
       <Sections>
       {me?.classroom.allowPeerView && others.length ? (
-        <Section title="다른 모둠 글 읽기" desc="읽기 전용으로 열려요.">
+        <Section title={`다른 ${gw} 글 읽기`} desc="읽기 전용으로 열려요.">
           <div className="flex flex-wrap gap-2">
             {others.map((g) => (
               <Link
@@ -97,8 +98,8 @@ export function ReflectStage() {
         </Section>
       ) : null}
       <Section
-        title={group ? "모둠 성찰" : "성찰"}
-        desc={group ? "모둠이 함께 답해요. 칸을 벗어나면 저장되고, 다른 모둠원이 쓴 답은 잠시 뒤 보여요." : "자료를 고른 과정을 돌아보며 답해요. 칸을 벗어나면 저장돼요."}
+        title={group ? `${gw} 성찰` : "성찰"}
+        desc={group && gw === "모둠" ? "모둠이 함께 답해요. 칸을 벗어나면 저장되고, 다른 모둠원이 쓴 답은 잠시 뒤 보여요." : "자료를 고른 과정을 돌아보며 답해요. 칸을 벗어나면 저장돼요."}
       >
       {!answers ? (
         <div className="flex items-center gap-2 py-8 text-sm text-ink-3">
@@ -107,7 +108,7 @@ export function ReflectStage() {
       ) : (
         <div className="space-y-7">
           {REFLECTION_QUESTIONS.map((x, i) => (
-            <Field key={x.key} label={`${i + 1}. ${x.q}`}>
+            <Field key={x.key} label={`${i + 1}. ${x.q.replaceAll("모둠", gw)}`}>
               <Textarea
                 rows={4}
                 value={answers[x.key] ?? ""}
