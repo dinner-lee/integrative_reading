@@ -501,6 +501,20 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     track("analyze2.wordmap_focus", { term: p.id, size: set.size }, { stage: "analyze" });
   };
   useEffect(() => { if (!focusMode) unfocus(); }, [focusMode]);
+  // 12/14 사장님 「고른 낱말 배지를 클릭하면 맞춤상태로 화살표로 보여지도록」: 「문장 만드는 중」 배지가 보내는 wordmap:locate 를 듣고 맞춤으로 돌린 뒤 그 구를 화살표로 가리킨다(3.5초)
+  const [locate, setLocate] = useState<{ id: string; at: number } | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const id = (e as CustomEvent<{ id?: string }>).detail?.id;
+      if (!id || !model.current?.byId.has(id)) return;
+      focusRef.current = null; setFocusView(null); autoFit.current = true;
+      Object.assign(view.current, { angle: 0, tilt: 0, spin: 0, tspin: 0 });
+      setLocate({ id, at: Date.now() });
+    };
+    window.addEventListener("wordmap:locate", on);
+    return () => window.removeEventListener("wordmap:locate", on);
+  }, []);
+  useEffect(() => { if (!locate) return; const t = window.setTimeout(() => setLocate(null), 3500); return () => window.clearTimeout(t); }, [locate]);
   const fitAll = () => { focusRef.current = null; setFocusView(null); autoFit.current = true; view.current.angle = 0; view.current.tilt = 0; view.current.spin = 0; view.current.tspin = 0; };
   const zoomBtn = "flex h-10 min-w-10 cursor-pointer items-center justify-center rounded-full bg-[#343440] px-2 font-semibold text-white shadow-lg hover:bg-[#454552] focus-visible:outline-2 focus-visible:outline-orange-300";
   return <>
@@ -601,6 +615,16 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
           )
         ) : null}
       </g>; })}
+      {/* 배지로 가리킨 구: 맥박 고리 + 화살표(구가 화면 위쪽 끝이면 아래에서 위로) */}
+      {locate && m?.byId.get(locate.id) ? (() => {
+        const p = m.byId.get(locate.id)!, u = nodeScale, r = rpx(p) * u, below = p.y * v.scale + v.y + size.height / 2 < 90;
+        return <g key={locate.at} data-locate={locate.id} pointerEvents="none">
+          <circle cx={p.x} cy={p.y} r={r + 7 * u} fill="none" stroke="#D97757" strokeWidth={4 * u}><animate attributeName="r" values={`${r + 5 * u};${r + 14 * u};${r + 5 * u}`} dur="1s" repeatCount="indefinite" /></circle>
+          <g transform={`translate(${p.x} ${below ? p.y + r + 14 * u : p.y - r - 14 * u}) scale(${u}${below ? " -" : " "}${u})`}>
+            <polygon points="0,0 -17,-22 -7,-22 -7,-50 7,-50 7,-22 17,-22" fill="#D97757" stroke="#fff" strokeWidth={2.5} strokeLinejoin="round" />
+          </g>
+        </g>;
+      })() : null}
       {/* 마우스를 올리거나 누른 점: 전체 문장 말풍선(맨 위에 그린다) */}
       {bubble ? (() => {
         const lines = labelLines(bubble), font = labelFont(bubble), pad = 10;

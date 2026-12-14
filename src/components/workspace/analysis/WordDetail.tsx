@@ -162,18 +162,19 @@ function PairsBadge({ pairs, onGo }: { pairs: { other: string; count: number }[]
 function MultiBody({ words, ctx }: { words: NonNullable<DetailData["words"]>; ctx: DetailLive | null }) {
   const groups = groupByWords(words);
   const all = groups[0]?.n === words.length;
-  const [open, setOpen] = useState<number[]>(all ? [words.length] : []);
+  const [toggled, setOpen] = useState<number[]>([]); // 눌러 바꾼 묶음 — 기본: 낱말 2개 이상 든 문장 묶음은 펼침, 1개는 접힘(12/14 사장님)
   return (
     <div data-testid="detail-multi">
       {!all ? <p data-testid="detail-multi-none" className="mt-1 rounded-lg bg-[#343440] px-2.5 py-1.5 text-[12.5px] text-gray-200">{words.map((w) => w.text).join(", ")} 단어를 모두 다 포함하는 문장은 없어요.</p> : null}
       <div className="mt-2 flex flex-col gap-1.5">
         {groups.map((g) => {
-          const on = open.includes(g.n);
+          const on = (g.n >= 2) !== toggled.includes(g.n);
           return (
             <div key={g.n} data-testid="detail-multi-group" data-n={g.n}>
-              <button type="button" aria-expanded={on} onClick={() => setOpen((o) => (on ? o.filter((x) => x !== g.n) : [...o, g.n]))} className="flex w-full cursor-pointer items-center gap-1.5 rounded-lg bg-[#343440] px-2.5 py-1.5 text-left text-[12.5px] hover:bg-[#454552]">
+              <button type="button" aria-expanded={on} onClick={() => setOpen((o) => (o.includes(g.n) ? o.filter((x) => x !== g.n) : [...o, g.n]))} title={on ? "눌러서 접기" : "눌러서 펼치기"} className="flex w-full cursor-pointer items-center gap-1.5 rounded-lg bg-[#343440] px-2.5 py-1.5 text-left text-[12.5px] hover:bg-[#454552]">
                 <span className={clsx("inline-block transition-transform duration-200", on && "rotate-90")}>▸</span>
                 <b className="font-semibold">{g.n === words.length ? `${g.n}개 낱말이 모두 나온 문장` : `${g.n}개 낱말이 나온 문장`}</b> <span className="tabular-nums text-gray-300">{g.items.length}</span>
+                <span className="ml-auto text-[11.5px] text-gray-400">{on ? "접기" : "눌러서 펼치기"} {on ? "▴" : "▾"}</span>
               </button>
               <Collapse open={on}>
                 <ol className="flex flex-col gap-2 pt-2">

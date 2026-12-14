@@ -15,6 +15,7 @@ import { Button, Collapse, Spinner, Textarea, clsx } from "../../ui";
 import { useRoomCtx } from "../context";
 import { useMutation, useStorage } from "../live";
 import { GO_STAGE } from "../Missing";
+import { SourceLink } from "../SourceLink";
 import type { Material } from "../types";
 import { groupByWords } from "./shared";
 import { CopyButton, besideMap } from "./WordDetail";
@@ -53,7 +54,7 @@ function Marked({ text, words }: { text: string; words: PickWord[] }) {
   const forms = [...new Set(words.flatMap((w) => [w.text, ...w.forms]).filter(Boolean))].sort((a, b) => b.length - a.length);
   if (!forms.length) return <>{text}</>;
   const re = new RegExp(`(${forms.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
-  return <>{text.split(re).map((part, i) => (i % 2 ? <mark key={i} className="rounded bg-accent-soft px-0.5 font-semibold text-ink">{part}</mark> : part))}</>;
+  return <>{text.split(re).map((part, i) => (i % 2 ? <mark key={i} className="rounded-full bg-[#fcd34d]/80 px-1 font-semibold text-ink">{part}</mark> : part))}</>;
 }
 
 /** 띄어쓰기·대소문자·문장 부호·특수 기호(「」『』"'·-/()… 등) 무시 비교용 — 12/14 사장님 「검색어 특수기호도 무시한 결과도 같이」 */
@@ -104,6 +105,12 @@ const LONG_WAIT = 20;
 const iGa = (w: string) => { const c = w.trim().charCodeAt(w.trim().length - 1) - 0xac00; return c < 0 || c > 11171 ? "이(가)" : c % 28 ? "이" : "가"; };
 /** 만든 문장 수 작은 숫자(0 이면 안 보임) */
 const Made = ({ n }: { n?: number }) => (n ? <sup data-testid="word-made" title={`이 낱말로 만든 문장 ${n}개`} className="ml-0.5 text-[10px] font-semibold tabular-nums opacity-80">{n}</sup> : null);
+
+/** 지도 구 색(color-mix 포함) 배지 스타일 — 12/14 사장님 「고른낱말 배지 색은 낱말지도 구체 색이랑 맞추고」. 밝은 색이면 글자를 어둡게 */
+export type ColorOf = (id: string) => { bg: string; dark: boolean } | undefined;
+const badgeStyle = (c?: { bg: string; dark: boolean }) => (c ? { backgroundColor: c.bg, color: c.dark ? "#1d1d24" : "#fff" } : undefined);
+/** 배지 누르기 = 지도를 「맞춤」으로 돌리고 그 구를 화살표로 가리킨다(ThoughtMap Graph 가 듣는다). 지도에 없는 말(#)은 가리킬 곳이 없다 */
+const locateOnMap = (id: string) => { if (!id.startsWith("c:")) window.dispatchEvent(new CustomEvent("wordmap:locate", { detail: { id } })); };
 
 /**
  * 「직접 문장 쓰기」 쓰던 글: Liveblocks 방 저장소 sentenceDrafts[학생 id] 에 칠 때마다(0.4초 모아서) 저장.
@@ -172,7 +179,7 @@ function useSendToPairs() {
 }
 
 /** 고른 낱말 칩 줄(지도 위). 끝에 해시태그식 입력칸: 치면 지도 낱말 자동완성, 목록에 없는 말·문장도 Enter 로 칩 */
-export function PickBar({ words, linked, all, onRemove, onClear, onRelated, onAdd, onAddText, below, hidden, onClose }: { /** 고른 낱말 줄 바로 밑(지도 쪽)에 띄울 안내 */ below?: ReactNode; words: PickWord[]; linked: boolean; all: PickWord[]; onRemove: (id: string) => void; onClear: () => void; /** 「관련 문장 보기」: 예시 문장 창(① 자료 ② AI 예시 ③ 직접 쓰기)을 지도 옆 창으로 */ onRelated: () => void; onAdd: (id: string) => void; onAddText: (text: string) => void; /** 지도가 다른 단계로 숨겨진 동안 */ hidden?: boolean; /** ✕: 문장 만들기 닫기 */ onClose?: () => void }) {
+export function PickBar({ words, all, colorOf, onRemove, onClear, onRelated, onAdd, onAddText, below, hidden, onClose }: { /** 고른 낱말 줄 바로 밑(지도 쪽)에 띄울 안내 */ below?: ReactNode; words: PickWord[]; /** 지도 구 색(배지 색) */ colorOf?: ColorOf; /** (안 씀) */ linked?: boolean; all: PickWord[]; onRemove: (id: string) => void; onClear: () => void; /** 「관련 문장 보기」: 예시 문장 창(① 자료 ② AI 예시 ③ 직접 쓰기)을 지도 옆 창으로 */ onRelated: () => void; onAdd: (id: string) => void; onAddText: (text: string) => void; /** 지도가 다른 단계로 숨겨진 동안 */ hidden?: boolean; /** ✕: 문장 만들기 닫기 */ onClose?: () => void }) {
   const made = usePairWordCounts();
   // 12/14 사장님 「문장 만드는 중 — 지도 왼쪽에 새끼창으로」: 지도 창 안이 아니라 지도 바로 옆(왼쪽, 자리가 없으면 오른쪽)에 붙는 따로 창. 지도를 옮기거나 키우면 따라간다
   const [, relayout] = useState(0);
@@ -230,8 +237,8 @@ export function PickBar({ words, linked, all, onRemove, onClear, onRelated, onAd
       <div className="flex flex-wrap items-center gap-1.5" title="구를 다시 누르면 빼요 · 4개까지">
         <span className="mr-0.5 text-[11px] font-semibold text-ink-3">고른 낱말</span>
         {words.map((w, i) => (
-          <span key={w.id} data-testid="sentence-chip" className="flex items-center gap-0.5 rounded-full bg-[#D97757] py-0.5 pl-2 pr-0.5 font-semibold text-white">
-            <span className="tabular-nums opacity-80">{i + 1}</span> {w.id.startsWith("c:") ? <span title="지도에 없는 말 — 직접 쳤어요">#{w.text}</span> : w.text}<Made n={made.get(w.text)} />
+          <span key={w.id} data-testid="sentence-chip" style={badgeStyle(colorOf?.(w.id))} className="flex items-center gap-0.5 rounded-full bg-[#D97757] py-0.5 pl-2 pr-0.5 font-semibold text-white">
+            <button type="button" data-testid="sentence-chip-locate" onClick={() => locateOnMap(w.id)} disabled={w.id.startsWith("c:")} title={w.id.startsWith("c:") ? "지도에 없는 말 — 직접 쳤어요" : "누르면 지도를 전체 맞춤으로 돌리고 이 낱말을 화살표로 가리켜요"} className="flex cursor-pointer items-center gap-1 rounded-full disabled:cursor-default"><span className="tabular-nums opacity-80">{i + 1}</span> {w.id.startsWith("c:") ? <span>#{w.text}</span> : w.text}<Made n={made.get(w.text)} /></button>
             <button type="button" onClick={() => onRemove(w.id)} aria-label={`${w.text} 빼기`} title="빼기" className="flex h-5 w-5 cursor-pointer items-center justify-center rounded-full hover:bg-black/20"><X size={11} /></button>
           </span>
         ))}
@@ -273,16 +280,10 @@ export function PickBar({ words, linked, all, onRemove, onClear, onRelated, onAd
             ) : null}
           </AnimatePresence>
         </span>
+        {words.length ? <button type="button" data-testid="sentence-clear" onClick={onClear} title="고른 낱말 모두 빼기" className="cursor-pointer rounded-full px-2 py-0.5 text-ink-3 hover:bg-paper-2 hover:text-ink">모두 빼기</button> : null}
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-line pt-1.5">
-        {words.length >= 2 ? <span className="mr-0.5 text-[11px] font-semibold text-ink-3">자료에서</span> : null}
-        {words.length >= 2 ? (
-          <span data-testid="sentence-linked" className={clsx("rounded-full px-2 py-0.5", linked ? "bg-ok-soft text-ok" : "bg-warn-soft text-ink")} title={linked ? "지도에서 선으로 이어진 낱말 = 자료의 같은 문장에 함께 나온 말이에요" : "자료의 한 문장에 함께 나온 적이 없는 낱말이에요(지도에서 선으로 이어지지 않아요). 그래도 문장을 만들어 볼 수 있어요"}>
-            {linked ? "🔗 같은 문장에 함께 나온 낱말" : "함께 나온 적 없는 낱말이에요"}
-          </span>
-        ) : null}
         <span className="flex-1" />
-        {words.length ? <button type="button" onClick={onClear} className="cursor-pointer rounded-full px-2 py-0.5 text-ink-3 hover:bg-paper-2 hover:text-ink">모두 빼기</button> : null}
         {/* 12/14 사장님 「관련 문장 보기 = 예전 예시 문장 창 형태」: 창은 하나(🔒 예시 문장 단추는 없앰) */}
         <button type="button" data-testid="sentence-related" disabled={!words.length} onClick={onRelated} title={words.length ? "고른 낱말의 자료 문장·AI 예시·직접 쓰기를 지도 옆 창에 열어요 — 📋 로 문장을 복사할 수 있어요" : "낱말을 먼저 골라요"} className={clsx("flex cursor-pointer items-center gap-1.5 rounded-full bg-[#D97757] px-4 py-1.5 text-[13.5px] font-bold text-white shadow-[0_2px_10px_rgba(217,119,87,0.55)] ring-2 ring-[#D97757]/40 transition-[background-color,box-shadow] duration-200 hover:bg-[#C8643F] hover:shadow-[0_2px_14px_rgba(217,119,87,0.8)] disabled:cursor-default disabled:opacity-40 disabled:shadow-none disabled:ring-0", words.length >= 1 && "animate-[pulse_2s_ease-in-out_2]")}><Sparkles size={15} /> 관련 문장 보기</button>
       </div>
@@ -371,13 +372,13 @@ export function MySentences() {
 }
 
 /** 객관식 창: ① 자료 문장 ② AI 예시 ③ 직접 쓰기 → 고른 문장으로 짝 판 새 줄 */
-export function SentenceChooser({ open, onClose, words, byId, question, onRemoveWord }: { open: boolean; onClose: () => void; words: PickWord[]; byId: Map<string, Material>; question: string; /** 직접 쓰기 위 「고른 낱말」 배지의 ✕ */ onRemoveWord?: (id: string) => void }) {
+export function SentenceChooser({ open, onClose, words, byId, question, onRemoveWord, colorOf }: { open: boolean; onClose: () => void; words: PickWord[]; byId: Map<string, Material>; question: string; /** 직접 쓰기 위 「고른 낱말」 배지의 ✕ */ onRemoveWord?: (id: string) => void; colorOf?: ColorOf }) {
   const made = usePairWordCounts();
   const topic = useStorage((root) => (root.plan as unknown as { topic?: string } | undefined)?.topic ?? "");
   const data = sharedHits(words).slice(0, 3);
   // 12/14 사장님 「모두 나온 문장 없어도 부분적으로라도 등장한 문장들은 나와야지 · folded」
   const partial = useMemo(() => (data.length ? [] : partialHits(words)), [data.length, words]);
-  const [unfoldN, setUnfoldN] = useState<number[]>([]);
+  const [toggled, setToggled] = useState<number[]>([]); // 눌러 바꾼 묶음(기본: 2개 이상 낱말 묶음은 펼침, 1개는 접힘)
   // AI 예시 문장은 선생님이 반 설정에서 켠 반만(기본 꺼짐). 꺼져 있으면 서버에 묻지도 않는다(서버도 403 으로 막는다)
   const aiOn = !!useRoomCtx().me?.classroom.features?.aiSentences;
   const [ai, setAi] = useState<Ai>(aiOn ? { state: "loading" } : { state: "locked" });
@@ -466,9 +467,9 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
     onClose();
   };
 
-  const PICK = "flex cursor-pointer items-start gap-2.5 rounded-[12px] border px-3.5 py-2.5 transition-colors duration-200 hover:bg-paper-2";
-  const pickedCls = "border-[#D97757] bg-accent-soft shadow-[0_0_0_1px_#D97757]";
-  const idleCls = "border-line";
+  const PICK = "flex cursor-pointer items-start gap-2.5 rounded-[12px] border border-l-4 p-2.5 transition-colors duration-200";
+  const pickedCls = "border-[#D97757] bg-accent-soft";
+  const idleCls = "border-line border-l-[#D97757] bg-paper-2 hover:bg-[#eeeeea]";
   return (
     <SidePanel open={open} onClose={onClose} title="낱말로 문장 만들기 · 예시 문장">
       <div data-testid="sentence-chooser" className="space-y-4 text-[14px]">
@@ -489,12 +490,13 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
             <p className="mb-1.5 rounded-[10px] bg-paper-2 px-3 py-1.5 text-[12.5px] text-ink-3">이 낱말이 한 문장에 모두 나온 자료 문장은 없어요. 대신 일부 낱말이 나온 문장이에요.</p>
             <div className="space-y-1.5">
               {partial.map((g) => {
-                const on = unfoldN.includes(g.n);
+                const on = (g.n >= 2) !== toggled.includes(g.n);
                 return (
                   <div key={g.n} data-testid="sentence-partial-group" data-n={g.n}>
-                    <button type="button" onClick={() => setUnfoldN((u) => (on ? u.filter((x) => x !== g.n) : [...u, g.n]))} aria-expanded={on} className="flex w-full cursor-pointer items-center gap-1.5 rounded-[10px] border border-line px-3 py-1.5 text-left text-[13px] text-ink-2 hover:bg-paper-2">
+                    <button type="button" onClick={() => setToggled((u) => (u.includes(g.n) ? u.filter((x) => x !== g.n) : [...u, g.n]))} aria-expanded={on} title={on ? "눌러서 접기" : "눌러서 펼치기"} className="flex w-full cursor-pointer items-center gap-1.5 rounded-[10px] border border-line px-3 py-1.5 text-left text-[13px] text-ink-2 hover:bg-paper-2">
                       <span className={clsx("inline-block transition-transform duration-200", on && "rotate-90")}>▸</span>
                       <b className="font-semibold">{g.n}개 낱말이 나온 문장</b> <span className="tabular-nums text-ink-3">{g.items.length}</span>
+                      <span className="ml-auto flex items-center gap-1 text-[12px] text-ink-3">{on ? "접기" : "눌러서 펼치기"}<ChevronDown size={14} className={clsx("transition-transform duration-200", on && "rotate-180")} /></span>
                     </button>
                     <Collapse open={on}>
                       <div className="space-y-1.5 pt-1.5">
@@ -504,8 +506,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
                           return (
                             <label key={id} className={clsx(PICK, sel ? pickedCls : idleCls)} data-choice="data" data-selected={sel || undefined}>
                               <input type="checkbox" checked={sel} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
-                              <span className="min-w-0"><span className="block"><Marked text={e.hit.sentence} words={e.words} /></span><span className="text-[12px] text-ink-3">📄 {byId.get(e.hit.materialId)?.title ?? "자료"} · {e.hit.sentenceNumber}번째 문장 · 나온 낱말: {e.words.map((w) => w.text).join(", ")}</span></span>
-                              <CopyButton text={e.hit.sentence} />
+                              <span className="min-w-0 flex-1"><span className="block leading-relaxed"><Marked text={e.hit.sentence} words={e.words} /></span><span className="mt-1 block text-[11.5px] text-ink-3">{byId.get(e.hit.materialId)?.title ?? "자료"} · {e.hit.sentenceNumber}번째 문장 · 나온 낱말: {e.words.map((w) => w.text).join(", ")}</span><span className="mt-1 flex items-center gap-2"><SourceLink url={byId.get(e.hit.materialId)?.url} materialId={e.hit.materialId} stage="analyze" className="-ml-2 px-2 py-0.5 text-[12px]" /><CopyButton text={e.hit.sentence} /></span></span>
                             </label>
                           );
                         })}
@@ -527,8 +528,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
                 return (
                   <label key={key(h)} className={clsx(PICK, on ? pickedCls : idleCls)} data-choice="data" data-selected={on || undefined}>
                     <input type="checkbox" checked={on} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
-                    <span className="min-w-0"><span className="block">{h.sentence}</span><span className="text-[12px] text-ink-3">📄 {byId.get(h.materialId)?.title ?? "자료"} · {h.sentenceNumber}번째 문장 · 고르면 근거 카드로도 붙어요</span></span>
-                    <CopyButton text={h.sentence} />
+                    <span className="min-w-0 flex-1"><span className="block leading-relaxed"><Marked text={h.sentence} words={words} /></span><span className="mt-1 block text-[11.5px] text-ink-3">{byId.get(h.materialId)?.title ?? "자료"} · {h.sentenceNumber}번째 문장 · 고르면 근거 카드로도 붙어요</span><span className="mt-1 flex items-center gap-2"><SourceLink url={byId.get(h.materialId)?.url} materialId={h.materialId} stage="analyze" className="-ml-2 px-2 py-0.5 text-[12px]" /><CopyButton text={h.sentence} /></span></span>
                   </label>
                 );
               })}
@@ -603,8 +603,8 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
             {words.map((w) => {
               const used = !!own.trim() && [w.text, ...w.forms].some((f) => !!norm(f) && norm(own).includes(norm(f)));
               return (
-                <span key={w.id} data-own-word={w.text} data-used={used || undefined} className={clsx("inline-flex items-center gap-0.5 rounded-full border py-0.5 pl-2.5 font-semibold transition-colors duration-200", onRemoveWord && words.length > 2 ? "pr-1" : "pr-2.5", used ? "border-ok bg-ok-soft text-ok" : "border-[#D97757]/50 bg-accent-soft text-ink")} title={used ? "내 문장에 넣었어요" : "아직 내 문장에 없어요"}>
-                  {used ? "✓ " : ""}{w.text}
+                <span key={w.id} data-own-word={w.text} data-used={used || undefined} style={badgeStyle(colorOf?.(w.id))} className={clsx("inline-flex items-center gap-0.5 rounded-full py-0.5 pl-2.5 font-semibold transition-[opacity,box-shadow] duration-200", onRemoveWord && words.length > 2 ? "pr-1" : "pr-2.5", !colorOf?.(w.id) && "bg-[#D97757] text-white", used ? "ring-2 ring-ok ring-offset-1" : "opacity-70")} title={used ? "내 문장에 넣었어요" : "아직 내 문장에 없어요"}>
+                  <button type="button" data-testid="own-word-locate" onClick={() => locateOnMap(w.id)} disabled={w.id.startsWith("c:")} title={w.id.startsWith("c:") ? "지도에 없는 말" : "누르면 지도를 전체 맞춤으로 돌리고 이 낱말을 화살표로 가리켜요"} className="cursor-pointer disabled:cursor-default">{used ? "✓ " : ""}{w.text}</button>
                   {onRemoveWord && words.length > 2 ? <button type="button" onClick={() => onRemoveWord(w.id)} aria-label={`${w.text} 빼기`} title="이 낱말 빼기(2개는 남겨요)" className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full hover:bg-black/10"><X size={10} /></button> : null}
                 </span>
               );
@@ -614,20 +614,23 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
             <input type="checkbox" checked={picks.includes("own")} onChange={() => togglePick("own")} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
             <Textarea rows={2} value={own} maxLength={300} onFocus={() => setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"]))} onChange={(e) => { setOwn(e.target.value); setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"])); if (polish.state !== "loading") setPolish({ state: "idle" }); }} placeholder="고른 낱말을 넣어 내 문장을 직접 써요" className="block min-h-[3.25rem] flex-1 [field-sizing:content]" />
           </label>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2 pl-[2.375rem]">
-            <div role="group" aria-label="다듬기 정도" data-testid="polish-level" className="flex items-center gap-2 rounded-full bg-paper-2 py-1 pl-3 pr-1 text-[12.5px]">
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <div role="group" aria-label="다듬기 정도" data-testid="polish-level" className="flex items-center gap-1.5 rounded-full bg-paper-2 py-1 pl-3 pr-2.5 text-[12.5px]" title={POLISH_LEVELS[level - 1].tip}>
               <span className="text-ink-2">다듬기 정도</span>
-              <input type="range" min={1} max={3} step={1} value={level} onChange={(e) => setLevel(Number(e.target.value) as PolishLevel)} aria-label="다듬기 정도 (1 살짝 · 2 중간 · 3 세련되게)" aria-valuetext={`${level} ${POLISH_LEVELS[level - 1].label}`} className="w-20 cursor-pointer accent-[#D97757]" />
-              {POLISH_LEVELS.map((l) => (
-                <button key={l.n} type="button" role="radio" aria-checked={level === l.n} data-testid={`polish-level-${l.n}`} onClick={() => setLevel(l.n)} title={l.tip} className={clsx("cursor-pointer rounded-full px-2 py-0.5 transition-colors duration-200", level === l.n ? "bg-[#D97757] font-semibold text-white" : "text-ink-3 hover:bg-black/5")}>{l.n} {l.label}</button>
-              ))}
+              <input type="range" min={1} max={3} step={1} value={level} onChange={(e) => setLevel(Number(e.target.value) as PolishLevel)} aria-label="다듬기 정도 (1 살짝 · 2 중간 · 3 세련되게)" aria-valuetext={`${level} ${POLISH_LEVELS[level - 1].label}`} className="w-16 cursor-pointer accent-[#D97757]" />
+              <span data-testid={`polish-level-${level}`} className="min-w-[3.6rem] rounded-full bg-[#D97757] px-2 py-0.5 text-center font-semibold text-white">{level} {POLISH_LEVELS[level - 1].label}</span>
             </div>
             <Button variant="ghost" data-testid="polish-run" disabled={own.trim().length < 2 || polish.state === "loading"} onClick={runPolish} title={own.trim().length < 2 ? "먼저 문장을 써요" : POLISH_LEVELS[level - 1].tip}>
               {polish.state === "loading" ? <><Spinner /> 다듬는 중…</> : "✨ 내 문장 다듬기"}
             </Button>
-            {polish.state === "same" ? <span role="status" data-testid="polish-same" className="rounded-full bg-[#e7f4ec] px-2.5 py-0.5 text-[12.5px] text-[#2f6b45]">고칠 곳이 없어요 👍</span> : null}
-            {polish.state === "fail" ? <span role="status" data-testid="polish-fail" className="rounded-full bg-warn-soft px-2.5 py-0.5 text-[12.5px] text-ink">{polish.message}</span> : null}
+            <span className="flex-1" />
+            <div data-testid="sentence-footer" className="flex items-center gap-2">
+              <Button variant="ghost" onClick={onClose}>닫기</Button>
+              <Button variant="primary" data-testid="sentence-start" disabled={!text} onClick={start} title={!text ? "문장을 하나 이상 골라요" : picked.length > 1 ? `고른 ${picked.length}개 문장을 이어 붙여 짝 판 ① 내 주장에 넣어요` : "짝 판에 새 줄을 만들고 이 문장을 ① 내 주장에 넣어요"}>글에 넣기{picked.length > 1 ? ` (${picked.length})` : ""}</Button>
+            </div>
           </div>
+          {polish.state === "same" ? <p role="status" data-testid="polish-same" className="mt-1.5 w-fit rounded-full bg-[#e7f4ec] px-2.5 py-0.5 text-[12.5px] text-[#2f6b45]">고칠 곳이 없어요 👍</p> : null}
+          {polish.state === "fail" ? <p role="status" data-testid="polish-fail" className="mt-1.5 w-fit rounded-full bg-warn-soft px-2.5 py-0.5 text-[12.5px] text-ink">{polish.message}</p> : null}
           <AnimatePresence initial={false}>
             {polish.state === "ok" ? (
               <motion.div data-testid="polish-result" onAnimationComplete={(def) => { if ((def as { opacity?: number }).opacity === 1) polishRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }} ref={polishRef} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.2 }} className="ml-[2.375rem] mt-2 scroll-mb-24 overflow-hidden rounded-[12px] border border-line bg-paper-2 px-3.5 py-2.5">
@@ -648,10 +651,6 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
             ) : null}
           </AnimatePresence>
         </fieldset>
-        <div data-testid="sentence-footer" className="mt-3 flex flex-wrap items-center justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>닫기</Button>
-          <Button variant="primary" data-testid="sentence-start" disabled={!text} onClick={start} title={!text ? "문장을 하나 이상 골라요" : picked.length > 1 ? `고른 ${picked.length}개 문장을 이어 붙여 짝 판 ① 내 주장에 넣어요` : "짝 판에 새 줄을 만들고 이 문장을 ① 내 주장에 넣어요"}>글에 넣기{picked.length > 1 ? ` (${picked.length})` : ""}</Button>
-        </div>
         </div>
       </div>
     </SidePanel>

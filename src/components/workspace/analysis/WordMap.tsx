@@ -15,7 +15,7 @@ import { FLOAT_RESET, useFloatDrag } from "../useFloatDrag";
 import type { MatchHit } from "../MatchDisplay";
 import type { Material } from "../types";
 import { Graph, type Link, type Node } from "./ThoughtMap";
-import { MySentences, PickBar, SentenceChooser, connected, customWord, sharedHits } from "./SentenceMaker";
+import { MySentences, PickBar, SentenceChooser, customWord, type ColorOf } from "./SentenceMaker";
 import { DetailBody, closeUnpinned, openDetail, setDetailLive, setDocked, useDetailState, type DetailData, type DetailLive } from "./WordDetail";
 
 /*
@@ -404,7 +404,14 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   // 「c:글」 = 입력칸에 직접 친 지도에 없는 말
   const hitPool = data.nodes.flatMap((n) => n.hits);
   const pickedWords = picked.map((id) => (id.startsWith("c:") ? customWord(id.slice(2), hitPool) : data.nodes.find((n) => n.id === id))).filter((n) => !!n);
-  const linked = picked.some((id) => id.startsWith("c:")) ? sharedHits(pickedWords).length > 0 : connected(picked, data.links);
+  // 「문장 만드는 중」 고른 낱말 배지 색 = 지도 구 색(진하기 tone 도 같이 섞는다)
+  const colorOf: ColorOf = (id) => {
+    const n = (groupedGraph ?? graph)?.nodes.find((x) => x.id === id);
+    if (!n?.color) return undefined;
+    const tone = Math.round(Math.min(1, Math.max(0, n.tone ?? 1)) * 100), hex = /^#[0-9a-f]{6}$/i.test(n.color) ? n.color : "#d97757";
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) * (tone / 100) + [0x5d, 0x5d, 0x6b][(i - 1) / 2] * (1 - tone / 100));
+    return { bg: `color-mix(in oklab, ${n.color} ${tone}%, #5d5d6b)`, dark: (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62 };
+  };
   const addPick = (id: string) => {
     if (picked.includes(id)) return;
     if (picked.length >= 4) return toast({ message: "낱말은 4개까지 고를 수 있어요" });
@@ -601,9 +608,9 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
                 Ctrl(⌘)을 누른 채 누르면 여러 개 고를 수 있어요
               </motion.p>
             ) : null}
-            {compose ? <PickBar key="pickbar" words={pickedWords} linked={linked} all={data.nodes} onAdd={addPick} onAddText={(t) => addPick(`c:${t}`)} onRemove={(id) => setPicked((cur) => cur.filter((x) => x !== id))} onClear={() => setPicked([])} hidden={offstage} onClose={() => { setCompose(false); setTapHint(false); }} onRelated={() => { closeUnpinned(); setRelated(false); setChooser(true); track("wordsentence.related", { words: pickedWords.map((w) => w.text) }, { stage: "analyze" }); }} below={tapHint ? <span data-testid="wordmap-compose-hint" className="pointer-events-none absolute left-1 top-full mt-2 flex items-center gap-1 rounded-full bg-[#292933] px-2.5 py-1 text-[11.5px] font-semibold text-[#ffb59a] shadow-lg ring-1 ring-[#D97757] animate-[wm-pulse_1.4s_ease-out_infinite] motion-reduce:animate-none"><ArrowDown size={13} aria-hidden className="animate-bounce motion-reduce:animate-none" />낱말 구 아무거나 눌러 보세요</span> : null} /> : null}
+            {compose ? <PickBar key="pickbar" words={pickedWords} colorOf={colorOf} all={data.nodes} onAdd={addPick} onAddText={(t) => addPick(`c:${t}`)} onRemove={(id) => setPicked((cur) => cur.filter((x) => x !== id))} onClear={() => setPicked([])} hidden={offstage} onClose={() => { setCompose(false); setTapHint(false); }} onRelated={() => { closeUnpinned(); setRelated(false); setChooser(true); track("wordsentence.related", { words: pickedWords.map((w) => w.text) }, { stage: "analyze" }); }} below={tapHint ? <span data-testid="wordmap-compose-hint" className="pointer-events-none absolute left-1 top-full mt-2 flex items-center gap-1 rounded-full bg-[#292933] px-2.5 py-1 text-[11.5px] font-semibold text-[#ffb59a] shadow-lg ring-1 ring-[#D97757] animate-[wm-pulse_1.4s_ease-out_infinite] motion-reduce:animate-none"><ArrowDown size={13} aria-hidden className="animate-bounce motion-reduce:animate-none" />낱말 구 아무거나 눌러 보세요</span> : null} /> : null}
           </AnimatePresence>
-          {chooser ? <SentenceChooser open={chooser} onClose={() => setChooser(false)} words={pickedWords} byId={byId} question={question ?? ""} onRemoveWord={(id) => setPicked((cur) => cur.filter((x) => x !== id))} /> : null}
+          {chooser ? <SentenceChooser colorOf={colorOf} open={chooser} onClose={() => setChooser(false)} words={pickedWords} byId={byId} question={question ?? ""} onRemoveWord={(id) => setPicked((cur) => cur.filter((x) => x !== id))} /> : null}
         </div>
         {data.notice ? <p data-testid="wordmap-notice" role="status" title={data.notice} className="shrink-0 truncate border-t border-[#454552] bg-[#3a3326] px-3 py-1.5 text-[12px] text-[#ffd166]">ⓘ {data.notice}</p> : null}
         <Collapse open={prefs.legendOpen} className="shrink-0">
