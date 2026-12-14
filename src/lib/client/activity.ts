@@ -51,7 +51,8 @@ function fieldMeta(el: HTMLElement) {
   if (host && host !== tid) meta.host = host;
   const name = el.getAttribute("name") || el.id;
   if (name) meta.name = cut(name);
-  const label = el.getAttribute("aria-label") || el.getAttribute("placeholder") || el.getAttribute("data-placeholder");
+  const labelEl = (el as HTMLInputElement).labels?.[0]?.textContent?.replace(/\d+\s*\/\s*\d+\s*자/g, "").trim();
+  const label = el.getAttribute("aria-label") || labelEl || el.getAttribute("placeholder") || el.getAttribute("data-placeholder");
   if (label) meta.label = cut(label);
   meta.tag = el.isContentEditable ? "editor" : el.tagName.toLowerCase();
   return { key: [meta.host, meta.tid, meta.name, meta.label, meta.tag].filter(Boolean).join("|"), meta };
@@ -68,6 +69,11 @@ export function flushFields() {
   [...fieldBufs.keys()].forEach(flushField);
 }
 
+/** 붙여 넣기 직후의 input 은 inputType 이 브라우저마다 달라 paste 사건으로 표시해 둔다 */
+let pasteEl: Element | null = null;
+function onFieldPaste(e: Event) {
+  pasteEl = textField(e.target);
+}
 function onFieldFocus(e: Event) {
   const el = textField(e.target);
   if (el) fieldLen.set(el, lenOf(el));
@@ -93,7 +99,9 @@ function onFieldInput(e: Event) {
     }
     b.after = len;
     b.n++;
-    if (it === "insertFromPaste" || it === "insertFromDrop") b.pasted += Math.max(d, 0);
+    const pasted = it === "insertFromPaste" || it === "insertFromDrop" || pasteEl === el;
+    pasteEl = null;
+    if (pasted) b.pasted += Math.max(d, 0);
     else if (d > 0) b.typed += d;
     if (d < 0) b.deleted -= d;
     if (b.timer) clearTimeout(b.timer);
@@ -178,6 +186,7 @@ export function startActivityTracking() {
   document.addEventListener("focusin", onFieldFocus, true);
   document.addEventListener("focusout", onFieldBlur, true);
   document.addEventListener("input", onFieldInput, true);
+  document.addEventListener("paste", onFieldPaste, true);
 
   return () => {
     started = false;
@@ -193,5 +202,6 @@ export function startActivityTracking() {
     document.removeEventListener("focusin", onFieldFocus, true);
     document.removeEventListener("focusout", onFieldBlur, true);
     document.removeEventListener("input", onFieldInput, true);
+    document.removeEventListener("paste", onFieldPaste, true);
   };
 }

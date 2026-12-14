@@ -332,7 +332,7 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
       </Sections>
 
       <Modal open={!!open} onClose={() => setOpenId(null)} title={open ? `${open.name} · ${open.group}` : ""} wide>
-        {open ? <Detail row={open} live={live} now={now} groups={groupName} viewHref={viewHref(open)} /> : null}
+        {open ? <Detail row={open} live={live} now={now} groups={groupName} viewHref={viewHref(open)} classroomId={classroomId} date={data.date} /> : null}
       </Modal>
     </main>
   );
@@ -630,7 +630,7 @@ function Legend() {
 }
 
 /* 학생 한 명 자세히 */
-function Detail({ row, live, now, groups, viewHref }: { row: Row; live: boolean; now: number; groups: Map<string, string>; viewHref: string | null }) {
+function Detail({ row, live, now, groups, viewHref, classroomId, date }: { row: Row; live: boolean; now: number; groups: Map<string, string>; viewHref: string | null; classroomId: string; date: string }) {
   const t = row.tl.totals;
   const lines = logLines(row.events, stageLabel, (id) => groups.get(id) ?? "다른 모둠");
   const stageKeys = [...STAGES.map((s) => s.key as string), "peer"].filter((k) => t.byStage[k]);
@@ -710,6 +710,77 @@ function Detail({ row, live, now, groups, viewHref }: { row: Row; live: boolean;
           <p className="text-sm text-ink-3">이 날 기록이 없어요.</p>
         )}
       </div>
+
+      <EventList classroomId={classroomId} studentId={row.id} name={row.name} date={date} />
+    </div>
+  );
+}
+
+/* 학생 한 명의 그날 사건 전부(칸별 입력 포함) — 시각·단계·칸·글자·행동, CSV 내려받기 */
+type RawEvent = { t: number; type: string; stage: string | null; payload: Record<string, unknown> | null };
+function eventCells(e: RawEvent) {
+  const p = e.payload ?? {};
+  const str = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v) : "");
+  if (e.type === "field.input") {
+    const parts = [`${str(p.before)}→${str(p.after)}자`];
+    if (p.typed) parts.push(`+${str(p.typed)} 입력`);
+    if (p.deleted) parts.push(`-${str(p.deleted)} 지움`);
+    if (p.pasted) parts.push(`+${str(p.pasted)} 붙여넣기`);
+    return { field: str(p.label) || str(p.tid) || str(p.name) || str(p.field), chars: parts.join(" "), action: "입력" };
+  }
+  const field = str(p.field) || str(p.questionId) || str(p.sectionId) || str(p.materialId) || "";
+  const chars = p.chars != null ? `${str(p.chars)}자` : "";
+  return { field, chars, action: `${actionLabel(e.type)} (${e.type})` };
+}
+function EventList({ classroomId, studentId, name, date }: { classroomId: string; studentId: string; name: string; date: string }) {
+  const [events, setEvents] = useState<RawEvent[] | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    setEvents(null);
+    setErr("");
+    api<{ events: RawEvent[] }>(`/api/teacher/classrooms/${classroomId}/events?studentId=${studentId}&date=${date}`)
+      .then((r) => setEvents(r.events))
+      .catch((e) => setErr(e instanceof Error ? e.message : "불러오지 못했어요"));
+  }, [classroomId, studentId, date]);
+  const rows = (events ?? []).map((e) => ({ time: fmtClock(e.t, true), stage: e.stage ? stageLabel(e.stage) : "", ...eventCells(e) }));
+  const csv = () => {
+    const q = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const text = "\uFEFF" + [["시각(KST)", "단계", "칸", "글자", "행동"], ...rows.map((r) => [r.time, r.stage, r.field, r.chars, r.action])].map((l) => l.map(q).join(",")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+    a.download = `활동기록_${name}_${date}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  return (
+    <div data-testid="event-list">
+      <div className="mb-1.5 flex items-center gap-2">
+        <p className="text-[13px] font-semibold">활동 기록 전체 <span className="font-normal text-ink-3">{events ? `${rows.length}건` : ""}</span></p>
+        <span className="ml-auto" />
+        <Button size="sm" variant="ghost" onClick={csv} disabled={!rows.length}>CSV 내려받기</Button>
+      </div>
+      {err ? <p className="text-sm text-bad">{err}</p> : !events ? <Spinner /> : rows.length ? (
+        <div className="max-h-[42vh] overflow-auto">
+          <table className="w-full text-[12.5px]">
+            <thead className="sticky top-0 bg-surface text-left text-ink-3">
+              <tr><th className="px-2 py-1">시각</th><th className="px-2 py-1">단계</th><th className="px-2 py-1">칸</th><th className="px-2 py-1">글자</th><th className="px-2 py-1">행동</th></tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i} className="odd:bg-surface-2">
+                  <td className="px-2 py-1 tabular-nums text-ink-3">{r.time}</td>
+                  <td className="px-2 py-1">{r.stage}</td>
+                  <td className="max-w-[12rem] truncate px-2 py-1" title={r.field}>{r.field}</td>
+                  <td className="px-2 py-1 tabular-nums">{r.chars}</td>
+                  <td className="px-2 py-1">{r.action}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="text-sm text-ink-3">이 날 기록이 없어요.</p>
+      )}
     </div>
   );
 }
