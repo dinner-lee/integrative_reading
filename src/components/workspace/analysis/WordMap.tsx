@@ -603,8 +603,21 @@ type Win = { r: number; b: number; w: number; h: number; mode: WinMode };
 const MIN_W = 300;
 const MIN_H = 220;
 // 오른쪽 아래 「예시 보기 · 읽기 전용」 띠(높이 28px)·알림 위로 띄운다
-// 기본 자리는 왼쪽 아래 — 오른쪽 ④ 바구니를 덮지 않게
-const DEFAULT_WIN = (): Win => ({ r: typeof window !== "undefined" ? Math.max(16, window.innerWidth - 420 - 16) : 16, b: 48, w: 420, h: 320, mode: typeof window !== "undefined" && window.innerWidth < 900 ? "min" : "win" });
+// 기본 자리·크기: ④ 바구니(data-testid=basket-aside) 왼쪽 빈 곳 안에서 가장 크게(최대 560×420), 왼쪽 아래.
+// 바구니가 옆에 없으면(조직하기·좁은 화면) 옛 기본값. 저장된 값이 없을 때만 쓰고, 화면 크기가 바뀌면 다시 계산한다.
+const basketLeft = () => {
+  if (typeof document === "undefined") return 0;
+  const r = document.querySelector("[data-testid=basket-aside]")?.getBoundingClientRect();
+  return r && r.width > 0 && r.left > window.innerWidth / 2 ? Math.round(r.left) : 0;
+};
+const DEFAULT_WIN = (): Win => {
+  if (typeof window === "undefined") return { r: 16, b: 48, w: 420, h: 320, mode: "win" };
+  const W = window.innerWidth, H = window.innerHeight, bl = basketLeft();
+  const mode: WinMode = W < 900 ? "min" : "win";
+  if (!bl) return { r: Math.max(16, W - 420 - 16), b: 48, w: 420, h: 320, mode };
+  const w = Math.min(560, bl - 32), h = Math.min(420, H - 48 - 100);
+  return { r: W - (bl - 16), b: 48, w: Math.max(w, MIN_W), h: Math.max(h, MIN_H), mode: w < MIN_W ? "min" : mode };
+};
 
 function parseWin(raw: string): Win {
   try {
@@ -634,7 +647,7 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
   const exampleView = useExampleLive();
   const key = `wordmapWin:${viewer.id}`;
   // 저장값 + 창 크기(창 크기가 바뀌면 다시 맞춘다). 서버 렌더에서는 null → 아무것도 안 그림
-  const snap = useSyncExternalStore(subscribeWin, () => `${localStorage.getItem(key) ?? ""}\n${window.innerWidth}x${window.innerHeight}`, () => null);
+  const snap = useSyncExternalStore(subscribeWin, () => `${localStorage.getItem(key) ?? ""}\n${window.innerWidth}x${window.innerHeight}x${basketLeft()}`, () => null);
   const [live, setLive] = useState<Win | null>(null); // 끄는 동안만
   const win = snap === null ? null : fit(live ?? parseWin(snap.split("\n")[0]));
   const setWin = (next: Win, log?: string) => {
