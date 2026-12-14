@@ -1,6 +1,6 @@
 // 「🔎 뉴스 검색」 순수 함수 시험 (네트워크 없이)
 import assert from "node:assert/strict";
-import { decodeHtml, extractArticle, ogImage, parseBingRss, robotsAllows, trimTail, buildNewsQuery, splitExcluded, queryWords, cleanSynonyms, variantQueries, relevantHit, orderHits, scoreHit, hitMatch, hlSegments } from "../src/lib/news-search";
+import { decodeHtml, extractArticle, ogImage, parseBingRss, robotsAllows, trimTail, buildNewsQuery, splitExcluded, queryWords, cleanSynonyms, variantQueries, relevantHit, orderHits, scoreHit, hitMatch, hlSegments, hlSentences } from "../src/lib/news-search";
 
 const rss = `<rss><channel><item><title>필터버블 &apos;네&apos;</title><link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fwww.ajunews.com%2fview%2f1&amp;c=1</link><description>요약 &amp; 설명</description><pubDate>Wed, 26 Jan 2022 07:48:00 GMT</pubDate><News:Source>아주경제</News:Source><News:Image>http://www.bing.com/th?id=ONUT.abc&amp;pid=News</News:Image></item><item><title>x</title><link>javascript:1</link></item></channel></rss>`;
 const hits = parseBingRss(rss);
@@ -85,6 +85,10 @@ assert.equal(parseBingRss(`<item><title>&amp;lsquo;필터&amp;rsquo; &amp;middot
     assert.deepEqual(seg.filter((x) => x.word).map((x) => x.text), ["제약 회사", "AI"]);
     assert.deepEqual(seg.filter((x) => !x.hl).map((x) => x.text), ["날씨가 맑다. "]);
     assert.deepEqual(hlSegments("낱말 없음", ["제약"]), [{ text: "낱말 없음", hl: false, word: false }]);
+    // 「첫 문장 외 N건」: 낱말 든 문장만 골라 센다
+    assert.equal(hlSentences("제약 회사. 날씨. AI 이야기. 제약 끝", ["제약", "ai"]).filter((x) => x.some((g) => g.hl)).length, 3);
+    // 앞에 쓴 낱말이 든 기사가 점수가 같으면 위로
+    assert.deepEqual(orderHits([{ title: "회사", summary: "", publishedAt: "2026-12-10" }, { title: "제약", summary: "", publishedAt: "2026-12-01" }], ["제약", "회사"], [], "rel").main, [1, 0]);
   }
   assert.equal(buildNewsQuery(["필터버블", " 유튜브 ", "필터버블"], "any", []), "(필터버블 | 유튜브)");
   const hits = [{ title: "필터버블과 부동산 시장", summary: "x" }, { title: "필터 버블이란", summary: "해외  주식 이야기" }, { title: "유튜브 추천", summary: "알고리즘" }];

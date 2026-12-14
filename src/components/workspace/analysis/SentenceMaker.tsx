@@ -4,13 +4,13 @@ import { LiveList, LiveObject } from "@liveblocks/client";
 import { AnimatePresence, motion } from "motion/react";
 import { nanoid } from "nanoid";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { NotebookPen, Pencil, Trash2, Undo2, X } from "lucide-react";
+import { ChevronDown, NotebookPen, Pencil, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import { diffWords } from "@/lib/word-diff";
 import { api } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import type { MySentence, PairEvidence, PairRow } from "@/lib/pairs";
 import { FEATURE_LOCKED } from "@/lib/stages";
-import { Button, Modal, Spinner, Textarea, clsx } from "../../ui";
+import { Button, Collapse, Modal, Spinner, Textarea, clsx } from "../../ui";
 import { useRoomCtx } from "../context";
 import { useMutation, useStorage } from "../live";
 import { GO_STAGE } from "../Missing";
@@ -118,8 +118,10 @@ export function PickBar({ words, linked, all, onRemove, onClear, onOpen, onAdd, 
     setQ(""); setAt(0); setSugOpen(false);
   };
   return (
-    <motion.div data-testid="sentence-pickbar" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2 }} className="absolute inset-x-2 top-11 z-10 rounded-[12px] bg-[#292933]/95 p-2.5 text-[12px] text-white shadow-lg">
+    <motion.div data-testid="sentence-pickbar" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2 }} className="absolute inset-x-2 top-[54px] z-10 rounded-[12px] bg-[#292933]/95 p-2.5 text-[12px] text-white shadow-lg">
+      {/* 12/14 사장님 「같은 문장에 함께 나온말 옆 키워드 배지랑 헷갈려 줄바꿈해」: 윗줄 = 고른 낱말, 아랫줄 = 두 낱말 관계·단추 */}
       <div className="flex flex-wrap items-center gap-1.5" title="구를 다시 누르면 빼요 · 4개까지">
+        <span className="mr-0.5 text-[11px] font-semibold text-gray-400">고른 낱말</span>
         {words.map((w, i) => (
           <span key={w.id} data-testid="sentence-chip" className="flex items-center gap-0.5 rounded-full bg-[#D97757] py-0.5 pl-2 pr-0.5 font-semibold">
             <span className="tabular-nums opacity-80">{i + 1}</span> {w.id.startsWith("c:") ? <span title="지도에 없는 말 — 직접 쳤어요">#{w.text}</span> : w.text}<Made n={made.get(w.text)} />
@@ -164,6 +166,9 @@ export function PickBar({ words, linked, all, onRemove, onClear, onOpen, onAdd, 
             ) : null}
           </AnimatePresence>
         </span>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2">
+        {words.length >= 2 ? <span className="mr-0.5 text-[11px] font-semibold text-gray-400">자료에서</span> : null}
         {words.length >= 2 ? (
           <span data-testid="sentence-linked" className={clsx("rounded-full px-2 py-0.5", linked ? "bg-[#2f4a3a] text-[#9fe0b4]" : "bg-[#4a3a26] text-[#ffd166]")} title={linked ? "지도에서 선으로 이어진 낱말 = 자료의 같은 문장에 함께 나온 말이에요" : "자료의 한 문장에 함께 나온 적이 없는 낱말이에요(지도에서 선으로 이어지지 않아요). 그래도 문장을 만들어 볼 수 있어요"}>
             {linked ? "🔗 같은 문장에 함께 나온 낱말" : "함께 나온 적 없는 낱말이에요"}
@@ -171,7 +176,7 @@ export function PickBar({ words, linked, all, onRemove, onClear, onOpen, onAdd, 
         ) : null}
         <span className="flex-1" />
         {words.length ? <button type="button" onClick={onClear} className="cursor-pointer rounded-full px-2 py-0.5 text-gray-300 hover:bg-[#454552] hover:text-white">모두 빼기</button> : null}
-        <button type="button" data-testid="sentence-open" disabled={words.length < 2} onClick={onOpen} title={words.length < 2 ? "낱말을 2개 이상 골라요" : "이 낱말이 모두 든 예시 문장 보기"} className="cursor-pointer rounded-full bg-[#D97757] px-3 py-1 font-semibold hover:bg-[#C8643F] disabled:cursor-default disabled:opacity-40">예시 문장 보기</button>
+        <button type="button" data-testid="sentence-open" disabled={words.length < 2} onClick={onOpen} title={words.length < 2 ? "낱말을 2개 이상 골라요" : "이 낱말이 모두 든 예시 문장 보기"} className={clsx("flex cursor-pointer items-center gap-1.5 rounded-full bg-[#D97757] px-4 py-1.5 text-[13.5px] font-bold text-white shadow-[0_2px_10px_rgba(217,119,87,0.55)] ring-2 ring-[#D97757]/40 transition-[background-color,box-shadow] duration-200 hover:bg-[#C8643F] hover:shadow-[0_2px_14px_rgba(217,119,87,0.8)] disabled:cursor-default disabled:opacity-40 disabled:shadow-none disabled:ring-0", words.length >= 2 && "animate-[pulse_2s_ease-in-out_2]")}><Sparkles size={15} /> 예시 문장 보기</button>
       </div>
     </motion.div>
   );
@@ -253,7 +258,7 @@ export function MySentences() {
 }
 
 /** 객관식 창: ① 자료 문장 ② AI 예시 ③ 직접 쓰기 → 고른 문장으로 짝 판 새 줄 */
-export function SentenceChooser({ open, onClose, words, byId, question }: { open: boolean; onClose: () => void; words: PickWord[]; byId: Map<string, Material>; question: string }) {
+export function SentenceChooser({ open, onClose, words, byId, question, onRemoveWord }: { open: boolean; onClose: () => void; words: PickWord[]; byId: Map<string, Material>; question: string; /** 직접 쓰기 위 「고른 낱말」 배지의 ✕ */ onRemoveWord?: (id: string) => void }) {
   const made = usePairWordCounts();
   const topic = useStorage((root) => (root.plan as unknown as { topic?: string } | undefined)?.topic ?? "");
   const data = sharedHits(words).slice(0, 3);
@@ -261,6 +266,8 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
   const aiOn = !!useRoomCtx().me?.classroom.features?.aiSentences;
   const [ai, setAi] = useState<Ai>(aiOn ? { state: "loading" } : { state: "locked" });
   const [picks, setPicks] = useState<string[]>([]);
+  // 12/14 사장님 「기능잠금중일때 … folded로」: 빈 ① · 잠긴 ② 는 한 줄로 접어 두고 ▾ 로 펼친다
+  const [unfold, setUnfold] = useState({ data: false, ai: false });
   const [own, setOwn] = useState("");
   const togglePick = (id: string) => setPicks((ps) => (ps.includes(id) ? ps.filter((x) => x !== id) : [...ps, id]));
   const req = JSON.stringify({ words: words.map((w) => ({ text: w.text, forms: w.forms.slice(0, 12), kind: w.kind })), topic: topic.slice(0, 200), question: question.slice(0, 300), evidence: data.slice(0, 2).map((h) => h.sentence.slice(0, 400)) });
@@ -372,7 +379,15 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
         <p className="flex flex-wrap items-center gap-1 text-ink-2">
           고른 낱말 {words.map((w) => <span key={w.id} className="rounded-full bg-accent-soft px-2 py-0.5 text-[12.5px] font-semibold text-ink">{w.text}<Made n={made.get(w.text)} /></span>)}<span className="-ml-1">{iGa(words[words.length - 1]?.text ?? "")}</span> 모두 든 문장 중 하나를 골라요. 고른 문장은 짝 판의 새 줄 「① 내 주장」으로 들어가요.
         </p>
-        <fieldset>
+        {!data.length ? (
+          <div data-testid="sentence-data-folded">
+            <button type="button" onClick={() => setUnfold((u) => ({ ...u, data: !u.data }))} aria-expanded={unfold.data} className="flex w-full cursor-pointer items-center gap-1.5 rounded-[10px] bg-paper-2 px-3 py-1.5 text-left text-[13px] text-ink-3 hover:text-ink-2">
+              <b className="font-semibold text-ink-2">① 자료에서 찾은 문장</b> · 없음 <ChevronDown size={14} className={clsx("ml-auto transition-transform duration-200", unfold.data && "rotate-180")} />
+            </button>
+            <Collapse open={unfold.data}><p className="px-3 pt-1.5 text-[12.5px] text-ink-3">이 낱말이 한 문장에 모두 나온 자료 문장은 없어요. 지도의 선이 바로 이런 문장에서 나와요(AI 아님).</p></Collapse>
+          </div>
+        ) : null}
+        {data.length ? <fieldset>
           <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">① 자료에서 찾은 문장 <span className="font-normal text-ink-3">· 지도의 선이 바로 이 문장에서 나왔어요 (AI 아님)</span></legend>
           {data.length ? (
             <div className="space-y-1.5">
@@ -387,16 +402,20 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
                 );
               })}
             </div>
-          ) : <p className="rounded-[12px] bg-paper-2 px-3.5 py-2.5 text-[13px] text-ink-3">이 낱말이 한 문장에 모두 나온 자료 문장은 없어요.</p>}
-        </fieldset>
-        <fieldset>
-          <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">② AI 예시 문장 {ai.state === "locked" ? null : <span className="font-normal text-ink-3">· 그대로 쓰지 말고 골라서 내 말로 고쳐 써요</span>}</legend>
+          ) : null}
+        </fieldset> : null}
+        {ai.state === "locked" ? (
+          <div data-testid="sentence-ai-folded">
+            <button type="button" onClick={() => setUnfold((u) => ({ ...u, ai: !u.ai }))} aria-expanded={unfold.ai} className="flex w-full cursor-pointer items-center gap-1.5 rounded-[10px] bg-paper-2 px-3 py-1.5 text-left text-[13px] text-ink-3 hover:text-ink-2">
+              <b className="font-semibold text-ink-2">② AI 예시 문장</b> 🔒 잠김 <ChevronDown size={14} className={clsx("ml-auto transition-transform duration-200", unfold.ai && "rotate-180")} />
+            </button>
+            <Collapse open={unfold.ai}><p data-testid="sentence-ai-locked" role="note" className="px-3 pt-1.5 text-[12.5px] text-ink-3">🔒 {FEATURE_LOCKED} · 자료 문장을 고르거나 아래에 직접 써 보세요. 「내 문장 다듬기」는 쓸 수 있어요.</p></Collapse>
+          </div>
+        ) : null}
+        {ai.state !== "locked" ? <fieldset>
+          <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">② AI 예시 문장 <span className="font-normal text-ink-3">· 그대로 쓰지 말고 골라서 내 말로 고쳐 써요</span></legend>
           <AnimatePresence mode="wait" initial={false}>
-            {ai.state === "locked" ? (
-              <motion.p key="x" data-testid="sentence-ai-locked" role="note" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="rounded-[12px] border border-dashed border-line-strong bg-paper-2 px-3.5 py-3 text-[13px] text-ink-3">
-                🔒 {FEATURE_LOCKED} <span className="text-[12px]">· 자료 문장을 고르거나 아래에 직접 써 보세요. 「내 문장 다듬기」는 쓸 수 있어요.</span>
-              </motion.p>
-            ) : ai.state === "loading" ? (
+            {ai.state === "loading" ? (
               <motion.div key="l" data-testid="sentence-loading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="flex flex-col items-center justify-center gap-2 rounded-[12px] bg-paper-2 py-8 text-ink-2" role="status">
                 <Spinner /> ⏳ 문장 만드는 중… <span className="text-[12px] text-ink-3">AI가 만들어요 (몇 초)</span>
               </motion.div>
@@ -441,9 +460,22 @@ export function SentenceChooser({ open, onClose, words, byId, question }: { open
               </motion.div>
             )}
           </AnimatePresence>
-        </fieldset>
+        </fieldset> : null}
         <fieldset>
           <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">③ 기타 — 직접 쓰기</legend>
+          {/* 12/14 사장님 「문장 직접만들기 할때 어떤 키워드 누른상태인지 보여줘야지」: 고른 낱말 배지, 내 글에 넣은 낱말은 ✓ */}
+          <div data-testid="own-words" className="mb-1.5 flex flex-wrap items-center gap-1.5 pl-[2.375rem] text-[12.5px]">
+            <span className="font-semibold text-ink-2">고른 낱말</span>
+            {words.map((w) => {
+              const used = !!own.trim() && [w.text, ...w.forms].some((f) => f && own.replace(/\s/g, "").includes(f.replace(/\s/g, "")));
+              return (
+                <span key={w.id} data-own-word={w.text} data-used={used || undefined} className={clsx("inline-flex items-center gap-0.5 rounded-full border py-0.5 pl-2.5 font-semibold transition-colors duration-200", onRemoveWord && words.length > 2 ? "pr-1" : "pr-2.5", used ? "border-ok bg-ok-soft text-ok" : "border-[#D97757]/50 bg-accent-soft text-ink")} title={used ? "내 문장에 넣었어요" : "아직 내 문장에 없어요"}>
+                  {used ? "✓ " : ""}{w.text}
+                  {onRemoveWord && words.length > 2 ? <button type="button" onClick={() => onRemoveWord(w.id)} aria-label={`${w.text} 빼기`} title="이 낱말 빼기(2개는 남겨요)" className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full hover:bg-black/10"><X size={10} /></button> : null}
+                </span>
+              );
+            })}
+          </div>
           <label className={clsx(PICK, picks.includes("own") ? pickedCls : idleCls)} data-choice="own" data-selected={picks.includes("own") || undefined}>
             <input type="checkbox" checked={picks.includes("own")} onChange={() => togglePick("own")} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
             <Textarea rows={2} value={own} maxLength={300} onFocus={() => setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"]))} onChange={(e) => { setOwn(e.target.value); setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"])); if (polish.state !== "loading") setPolish({ state: "idle" }); }} placeholder="고른 낱말을 넣어 내 문장을 직접 써요" className="block min-h-[3.25rem] flex-1 [field-sizing:content]" />

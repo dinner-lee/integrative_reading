@@ -1,11 +1,11 @@
 "use client";
 
 import { Check, ChevronDown, RotateCcw, Search, Square, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "@/lib/client/api";
 import { markDuplicates } from "@/lib/keyword-import";
 import { stripParticle } from "@/lib/korean-particles";
-import { MAX_NEWS, MAX_PAGES, buildNewsQuery, hitMatch, hlSegments, orderHits, queryWords, relevantHit, variantQueries, type NewsHit } from "@/lib/news-search";
+import { MAX_NEWS, MAX_PAGES, buildNewsQuery, hitMatch, hlSegments, hlSentences, orderHits, queryWords, relevantHit, variantQueries, type NewsHit } from "@/lib/news-search";
 import { Badge, Button, Collapse, Notice, Spinner, clsx } from "../ui";
 import type { Material } from "./types";
 import { SearchSuggestions } from "./SearchSuggestions";
@@ -152,15 +152,26 @@ export function NewsThumb({ src, label, size = 72, className }: { src?: string |
   );
 }
 
+/** 작은 말풍선(12/14 사장님 「아주작게 팝업」): 대상 아래(up = 위)에 꼬리 달린 어두운 풍선, ✕ 로 닫는다 */
+function Bubble({ children, onClose, at = "below", className, testid }: { children: ReactNode; onClose?: () => void; at?: "below" | "above" | "inline"; className?: string; testid?: string }) {
+  return (
+    <span role="status" data-testid={testid} style={{ animation: "enter-fade 0.2s ease-out" }} className={clsx("z-30 flex w-max max-w-[min(260px,80vw)] items-start gap-1 rounded-lg bg-[#292933] py-1 pl-2.5 pr-1 text-[12px] font-normal leading-snug text-white shadow-lg", at === "inline" ? "relative ml-1" : "absolute", at === "above" ? "bottom-full mb-2" : at === "below" ? "top-full mt-2" : "", className)}>
+      <span aria-hidden className={clsx("absolute h-2 w-2 rotate-45 bg-[#292933]", at === "inline" ? "-left-1 top-1/2 -translate-y-1/2" : at === "above" ? "-bottom-1 right-6" : "-top-1 left-4")} />
+      <span className="relative">{children}</span>
+      {onClose ? <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onClose(); }} aria-label="닫기" title="닫기" className="relative flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-300 hover:bg-white/15 hover:text-white"><X size={10} /></button> : null}
+    </span>
+  );
+}
+
 /** 낱말 칩 입력: Enter·쉼표로 칩이 되고 ✕ 로 뺀다. 칸이 비었을 때 ⌫ 는 마지막 칩을 뺀다. 치던 글은 pending 으로 올려 「찾기」 때 함께 쓴다. */
-function Chips({ label, words, onChange, pending, onPending, placeholder, disabled, tone, autoFocus }: { label: string; words: string[]; onChange: (w: string[]) => void; pending: string; onPending: (s: string) => void; placeholder: string; disabled?: boolean; tone?: "bad"; autoFocus?: boolean }) {
+function Chips({ label, words, onChange, pending, onPending, placeholder, disabled, tone, autoFocus, bubble, inputRef }: { label: string; words: string[]; onChange: (w: string[]) => void; pending: string; onPending: (s: string) => void; placeholder: string; disabled?: boolean; tone?: "bad"; autoFocus?: boolean; bubble?: ReactNode; inputRef?: React.Ref<HTMLInputElement> }) {
   const add = (raw: string) => {
     const fresh = raw.split(",").map((w) => w.trim()).filter((w) => w && !words.includes(w));
     if (fresh.length) onChange([...words, ...fresh].slice(0, 12));
     onPending("");
   };
   return (
-    <label className={clsx("flex min-h-10 min-w-0 flex-1 cursor-text flex-wrap items-center gap-1.5 rounded-[var(--radius)] border bg-surface px-2.5 py-1.5 text-sm focus-within:border-accent", tone === "bad" ? "border-bad/40" : "border-line", disabled && "opacity-60")}>
+    <label className={clsx("relative flex min-h-10 min-w-0 flex-1 cursor-text flex-wrap items-center gap-1.5 rounded-[var(--radius)] border bg-surface px-2.5 py-1.5 text-sm focus-within:border-accent", tone === "bad" ? "border-bad/40" : "border-line", disabled && "opacity-60")}>
       <span className={clsx("shrink-0 text-[12.5px] font-semibold", tone === "bad" ? "text-bad" : "text-ink-2")}>{label}</span>
       {words.map((w) => (
         <span key={w} className={clsx("inline-flex items-center gap-0.5 rounded-full py-0.5 pl-2.5 pr-1 text-[13px]", tone === "bad" ? "bg-bad-soft text-bad" : "bg-accent/12 text-ink")}>
@@ -168,7 +179,9 @@ function Chips({ label, words, onChange, pending, onPending, placeholder, disabl
           <button type="button" disabled={disabled} onClick={() => onChange(words.filter((x) => x !== w))} aria-label={`${w} 빼기`} title="빼기" className="flex h-5 w-5 cursor-pointer items-center justify-center rounded-full hover:bg-paper-3"><X size={12} /></button>
         </span>
       ))}
+      {bubble}
       <input
+        ref={inputRef}
         value={pending}
         disabled={disabled}
         autoFocus={autoFocus}
@@ -204,6 +217,15 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   // 요약에 마우스를 0.2초 올리면 검색 낱말이 든 문장을 형광펜으로(본문 창과 같은 칠)
   const [hov, setHov] = useState<number | null>(null);
   const hovT = useRef<number | undefined>(undefined);
+  // 12/14 사장님 작은 말풍선 셋: 하나라도 포함 설명 · 1~3위 낱말 눌러 보기(한 번만) · 빈 검색 단어로 찾기
+  const [anyTip, setAnyTip] = useState(true);
+  const [emptyTip, setEmptyTip] = useState(false);
+  const termsInput = useRef<HTMLInputElement>(null);
+  const [rankTip, setRankTip] = useState(false);
+  useEffect(() => { const t = window.setTimeout(() => { try { setRankTip(!localStorage.getItem("newsRankTipSeen")); } catch { setRankTip(true); } }, 0); return () => window.clearTimeout(t); }, []);
+  const closeRankTip = () => { setRankTip(false); try { localStorage.setItem("newsRankTipSeen", "1"); } catch { /* 이번 창에서만 닫힘 */ } };
+  useEffect(() => { if (!emptyTip) return; const t = window.setTimeout(() => setEmptyTip(false), 4000); return () => window.clearTimeout(t); }, [emptyTip]);
+  const [openSnip, setOpenSnip] = useState<Set<number>>(new Set());
   const [history, setHistory] = useState<{ term: string; terms?: string[]; ex?: string[]; mode?: "all" | "any"; items: NewsHit[]; removed: Removed[]; time: number }[]>([]);
   const [undo, setUndo] = useState<typeof history | null>(null);
   useEffect(() => { const t = window.setTimeout(() => { try { setHistory(JSON.parse(localStorage.getItem(`newsHistory:${storeKey}`) || "[]")); } catch { /* 저장소를 쓸 수 없으면 빈 목록 */ } }, 0); return () => window.clearTimeout(t); }, [storeKey]);
@@ -279,7 +301,9 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
     // 치던 글도 칩으로 넣고 찾는다
     const more = (cur: string[], raw: string) => [...cur, ...raw.split(",").map((w) => w.trim()).filter((w) => w && !cur.includes(w))];
     const terms = selected ? [selected] : more(s.terms, typing.terms), ex = more(s.ex, typing.ex);
+    if (!terms.length && !run) { setEmptyTip(true); termsInput.current?.focus(); return; }
     if (!terms.length || run) return;
+    setEmptyTip(false);
     setTyping({ terms: "", ex: "" });
     write(storeKey, { terms, ex, q: terms.join(mode === "any" ? " | " : " ") });
     // 제외할 단어는 질의에 -단어 로 붙이지 않는다: 시험해 보니 Bing 뉴스 RSS 는 -단어 를 붙이면 결과가 2건으로 줄고 그마저 제외 단어가 든 기사였다.
@@ -364,13 +388,16 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   const per = doneN ? elapsed / doneN : 1.2;
   const left = run ? Math.max(0, Math.round((run.ids.length - doneN) * per)) : 0;
 
-  const addTerm = (word: string) => { if (!run && !s.terms.includes(word)) write(storeKey, { terms: [...s.terms, word].slice(0, 12) }); };
+  const addTerm = (word: string) => { setEmptyTip(false); if (!run && !s.terms.includes(word)) write(storeKey, { terms: [...s.terms, word].slice(0, 12) }); };
 
   return (
     <div className="relative space-y-4" data-testid="news-search">
       {ranked ? (   /* 12/14 사장님 「뉴스 기사 검색 모달에 1위~3위 질문을 띄워놔야지. 보고 좀 영감받아서 검색단어 쓰지」 */
-        <div data-testid="news-my-questions" className="rounded-xl border border-line bg-paper-2 px-3.5 py-2.5 text-sm">
-          <div className="mb-1.5 text-xs font-semibold text-ink-2">내 질문 1~3위{ranked.some(Boolean) ? <span className="font-normal text-ink-3"> · 낱말을 누르면 검색 단어에 넣어요</span> : null}</div>
+        <div data-testid="news-my-questions" className="relative rounded-xl border border-line bg-paper-2 px-3.5 py-2.5 text-sm">
+          <div className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-ink-2">
+            내 질문 1~3위
+            {ranked.some(Boolean) && rankTip ? <Bubble testid="news-rank-tip" at="inline" onClose={closeRankTip}>👆 낱말을 눌러 보세요 → 검색 단어에 들어가요</Bubble> : null}
+          </div>
           {ranked.some(Boolean) ? (
             <ol className="space-y-1">
               {ranked.map((q, i) => q ? (
@@ -378,7 +405,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                   <span className="shrink-0 font-semibold text-accent">{i + 1}위</span>
                   <span>{q.split(/\s+/).map((w, j) => {
                     const word = stripParticle(w.replace(/[?!.,「」"'()]/g, ""));
-                    return <span key={j}>{word.length >= 2 ? <button type="button" disabled={!!run} title={`${word} — 검색 단어에 넣기`} onClick={() => addTerm(word)} className="cursor-pointer rounded hover:bg-accent/10 hover:text-accent disabled:cursor-default">{w}</button> : w}{" "}</span>;
+                    return <span key={j}>{word.length >= 2 ? <button type="button" disabled={!!run} title={`${word} — 검색 단어에 넣기`} onClick={() => { addTerm(word); if (rankTip) closeRankTip(); }} className="cursor-pointer rounded hover:bg-accent/10 hover:text-accent disabled:cursor-default">{w}</button> : w}{" "}</span>;
                   })}</span>
                 </li>
               ) : null)}
@@ -387,20 +414,25 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
         </div>
       ) : null}
       <form onSubmit={(e) => search(e)} className="flex flex-wrap gap-2">
-        <Chips label="검색 단어" words={s.terms} onChange={(terms) => write(storeKey, { terms })} pending={typing.terms} onPending={(v) => setTyping((t) => ({ ...t, terms: v }))} placeholder="(예시) 필터버블 — Enter·쉼표로 여러 개" disabled={!!run} autoFocus />
+        <Chips label="검색 단어" words={s.terms} onChange={(terms) => write(storeKey, { terms })} pending={typing.terms} onPending={(v) => setTyping((t) => ({ ...t, terms: v }))} placeholder="(예시) 필터버블 — Enter·쉼표로 여러 개" disabled={!!run} autoFocus inputRef={termsInput}
+          bubble={emptyTip ? <Bubble testid="news-empty-tip" onClose={() => setEmptyTip(false)} className="left-2">✍️ 여기에 검색 단어를 채워 주세요</Bubble> : null} />
         {queryWords([...s.terms, typing.terms]).length > 1 ? (   /* 12/11 사장님 「모든 단어가 포함, 일부 단어포함 사라졌어?」 — 칩 하나에 띄어 쓴 「제약 회사의 책임」도 낱말이 여럿이면 보인다 */
-          <select value={mode} disabled={!!run} onChange={(e) => write(storeKey, { mode: e.target.value as State["mode"] })} aria-label="검색 단어 포함 방식" title="검색 단어가 여러 개일 때" className="select-pill h-10 shrink-0 cursor-pointer rounded-full bg-paper-2 pl-3 text-[13px] font-medium">
+          <span className="relative shrink-0">
+          {mode === "any" && anyTip ? <Bubble testid="news-any-tip" at="above" onClose={() => setAnyTip(false)} className="right-0">앞에 쓴 낱말일수록 더 중요하게 봐요. 그 낱말이 들어간 기사를 먼저 보여 줘요.</Bubble> : null}
+          <select value={mode} disabled={!!run} onChange={(e) => { setAnyTip(true); write(storeKey, { mode: e.target.value as State["mode"] }); }} aria-label="검색 단어 포함 방식" title="검색 단어가 여러 개일 때" className="select-pill h-10 shrink-0 cursor-pointer rounded-full bg-paper-2 pl-3 text-[13px] font-medium">
             <option value="all">모두 포함</option>
             <option value="any">하나라도 포함</option>
           </select>
+          </span>
         ) : null}
-        <Button type="submit" variant="primary" className="shrink-0 cursor-pointer whitespace-nowrap" disabled={!!busy || !!run || !(s.terms.length || typing.terms.trim())}>
+        <Button type="submit" variant="primary" className="shrink-0 cursor-pointer whitespace-nowrap" disabled={!!busy || !!run}>
           <Search size={15} /> 찾기
         </Button>
         <div className="order-last flex basis-full">
           <Chips label="제외할 단어" tone="bad" words={s.ex} onChange={(ex) => write(storeKey, { ex })} pending={typing.ex} onPending={(v) => setTyping((t) => ({ ...t, ex: v }))} placeholder="이 말이 든 기사는 빼요 — Enter·쉼표로 여러 개" disabled={!!run} />
         </div>
-        {items || s.terms.length ? (
+        {/* 치는 중에도 미리 보인다: 칸을 떠날 때(칩이 될 때) 이 단추가 새로 생기면 「찾기」가 왼쪽으로 밀려 누른 게 빗나갔다(12/14 실측) */}
+        {items || s.terms.length || typing.terms.trim() ? (
           <Button
             type="button"
             className="shrink-0 whitespace-nowrap"
@@ -434,7 +466,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
         </div>
       ) : null}
       <SearchSuggestions topic={topic} focus={focus} questions={questions} onPick={addTerm} />
-      {history.length > 0 || undo ? <div data-testid="search-history" className="space-y-2 text-xs"><div className="flex items-center gap-3"><b>최근 검색</b>{undo ? <button type="button" className="cursor-pointer text-accent" onClick={() => { saveHistory(undo); setUndo(null); }}>되돌리기</button> : <button type="button" className="cursor-pointer text-ink-3" onClick={() => removeHistory([])}>전체 지우기</button>}</div><div className="flex flex-wrap gap-2">{history.map((h) => <span key={`${h.term}-${h.time}`} className="inline-flex items-center rounded-full border border-line"><button type="button" title={h.term} className="cursor-pointer px-2 py-1" onClick={() => { if (Date.now() - h.time > 86400000) { search(undefined, h.term); return; } write(storeKey, { q: h.term, terms: h.terms ?? [h.term], ex: h.ex ?? [], mode: h.mode ?? "all", items: markDuplicates(h.items, existing), removed: h.removed, picked: [], scroll: 0, next: 0, syn: undefined, queries: undefined, synNote: null }); setError(null); }}>{h.term}</button><button type="button" aria-label={`${h.term} 지우기`} className="cursor-pointer px-2" onClick={() => removeHistory(history.filter((x) => x !== h))}>✕</button></span>)}</div></div> : null}
+      {history.length > 0 || undo ? <div data-testid="search-history" className="space-y-2 text-xs"><div className="flex items-center gap-3"><b>최근 검색</b>{undo ? <button type="button" className="cursor-pointer text-accent" onClick={() => { saveHistory(undo); setUndo(null); }}>되돌리기</button> : <button type="button" className="cursor-pointer text-ink-3" onClick={() => removeHistory([])}>전체 지우기</button>}</div><div className="flex flex-wrap gap-2">{history.map((h) => <span key={`${h.term}-${h.time}`} className="inline-flex items-center rounded-full border border-line"><button type="button" title={h.term} className="cursor-pointer px-2 py-1" onClick={() => { if (Date.now() - h.time > 86400000) { search(undefined, h.term); return; } write(storeKey, { q: h.term, terms: h.terms ?? [h.term], ex: h.ex ?? [], mode: h.mode ?? "all", items: markDuplicates(h.items, existing), removed: h.removed, picked: [], scroll: 0, next: 0, syn: undefined, queries: undefined, synNote: null }); setError(null); }}>{h.term}{Array.isArray(h.items) ? <span data-testid="history-count" className={clsx("ml-1 tabular-nums", h.items.length ? "text-ink-3" : "text-ink-3/70")}>({h.items.length ? `${h.items.length}건` : "검색 결과 0건"})</span> : null}</button><button type="button" aria-label={`${h.term} 지우기`} className="cursor-pointer px-2" onClick={() => removeHistory(history.filter((x) => x !== h))}>✕</button></span>)}</div></div> : null}
       {!items ? (
         <Notice>
           엑셀 없이 바로 찾아요(한 번에 20건, 「다음 20건 더 보기」로 더 불러와요). 고른 기사만 언론사 원문 페이지에서 본문을 가져와 <b>수업 안에서 분석용으로만</b> 써요. 언론사가 막아 둔 곳(robots.txt)은 요약과 원문 링크만 들어가요. 글에 옮길 땐 출처를 밝혀요.
@@ -552,17 +584,36 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                       <span className="text-[12px] text-ink-3">대기</span>
                     ) : null}
                     <div className="text-ink-3">{[it.source, it.publishedAt].filter(Boolean).join(" · ")}</div>
-                    <div
-                      data-testid="news-summary"
-                      className={clsx("text-ink-2", hov !== i && "line-clamp-2")}
-                      title={it.summary}
-                      onMouseEnter={() => { window.clearTimeout(hovT.current); hovT.current = window.setTimeout(() => setHov(i), 200); }}
-                      onMouseLeave={() => { window.clearTimeout(hovT.current); setHov(null); }}
-                    >
-                      {hov === i
-                        ? hlSegments(it.summary, [...qWords, ...synWords]).map((g, k) => (g.word ? <b key={k} className={HL_WORD}>{g.text}</b> : g.hl ? <mark key={k} className={HL_SENT}>{g.text}</mark> : g.text))
-                        : it.summary}
-                    </div>
+                    {(() => {
+                      // 12/14 사장님: 검색 낱말이 든 문장이 여럿이면 첫 문장 + 「외 N건」(누르면 나머지 문장이 펼쳐지고, 낱말은 똑같이 칠함)
+                      const hit = hlSentences(it.summary, [...qWords, ...synWords]).filter((x) => x.some((g) => g.hl));
+                      const paint = (segs: { text: string; word: boolean }[]) => segs.map((g, k) => (g.word ? <b key={k} className={HL_WORD}>{g.text}</b> : <span key={k}>{g.text}</span>));
+                      if (hit.length) {
+                        const open = openSnip.has(i);
+                        const flip = () => setOpenSnip((o) => { const n = new Set(o); if (n.has(i)) n.delete(i); else n.add(i); return n; });
+                        return (
+                          <div data-testid="news-summary" className="text-ink-2" title={it.summary}>
+                            <p><mark className={HL_SENT}>{paint(hit[0])}</mark>
+                              {hit.length > 1 ? <button type="button" data-testid="news-snip-more" aria-expanded={open} onClick={flip} className="ml-1 cursor-pointer whitespace-nowrap text-[12px] font-semibold text-accent underline decoration-dotted underline-offset-2 hover:decoration-solid">{open ? "접기" : `외 ${hit.length - 1}건`} <ChevronDown size={11} className={clsx("inline transition-transform duration-200", open && "rotate-180")} /></button> : null}
+                            </p>
+                            {hit.length > 1 ? <Collapse open={open}><div data-testid="news-snip-rest" className="mt-1 space-y-1 border-l-2 border-accent/30 pl-2">{hit.slice(1).map((segs, k) => <p key={k}><mark className={HL_SENT}>{paint(segs)}</mark></p>)}</div></Collapse> : null}
+                          </div>
+                        );
+                      }
+                      return (
+                        <div
+                          data-testid="news-summary"
+                          className={clsx("text-ink-2", hov !== i && "line-clamp-2")}
+                          title={it.summary}
+                          onMouseEnter={() => { window.clearTimeout(hovT.current); hovT.current = window.setTimeout(() => setHov(i), 200); }}
+                          onMouseLeave={() => { window.clearTimeout(hovT.current); setHov(null); }}
+                        >
+                          {hov === i
+                            ? hlSegments(it.summary, [...qWords, ...synWords]).map((g, k) => (g.word ? <b key={k} className={HL_WORD}>{g.text}</b> : g.hl ? <mark key={k} className={HL_SENT}>{g.text}</mark> : g.text))
+                            : it.summary}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </li>
               );
