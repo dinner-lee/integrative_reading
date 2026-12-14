@@ -656,7 +656,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
  * 위치·크기·상태는 학생별로 이 브라우저에 기억한다(예시 창은 예시 학생 키라 따로).
  */
 type WinMode = "win" | "big" | "min" | "closed";
-type Win = { r: number; b: number; w: number; h: number; mode: WinMode; /** 학생이 직접 끌어 옮기거나 크기를 바꿨으면 true — 그 자리를 지킨다. 아니면 늘 기본 자리(아래 dockLeft) */ user?: true };
+type Win = { r: number; b: number; w: number; h: number; mode: WinMode; /** 학생이 직접 끌어 옮기거나 크기를 바꿨으면 true — 그 자리를 지킨다. 아니면 늘 기본 자리(DEFAULT_WIN) */ user?: true };
 /** 「텍스트 마이닝 설정」 탭이 열리면 창을 알약으로 접고(FOLD), 자료 찾기로 돌아오면 접기 전 모양으로 되돌린다(UNFOLD) */
 export const WORDMAP_FOLD = "wordmap:fold";
 export const WORDMAP_UNFOLD = "wordmap:unfold";
@@ -679,18 +679,8 @@ const FLOAT_WIN = (): Win => {
   return { r: W - (bl - 16), b: 48, w: Math.max(w, MIN_W), h: Math.max(h, MIN_H), mode: w < MIN_W ? "min" : mode };
 };
 
-/**
- * 자료 분석(바구니가 있는 화면, 폭 1100 이상): 낱말 지도를 화면 왼쪽 아래에 붙이고, 본문(질문·문장·바구니)은 그만큼 오른쪽으로 비켜
- * 지도가 바구니·문장을 가리지 않게 한다(12/14 사장님 「바구니가 가려지지 않도록 왼편으로 … 최소화하면 다시 오른쪽으로」).
- * 본문이 비키는 폭은 --wm-dock (Analyze2Tabs 가 왼쪽 여백으로 쓴다). 조직하기·좁은 화면은 옛 자리(바구니 왼쪽 빈 곳).
- */
-const dockLeft = () => typeof window !== "undefined" && window.innerWidth >= 1100 && basketLeft() > 0;
-const DEFAULT_WIN = (): Win => {
-  if (!dockLeft()) return FLOAT_WIN();
-  const W = window.innerWidth, H = window.innerHeight;
-  const w = Math.round(Math.min(560, Math.max(340, W * 0.3))), h = Math.min(420, H - 92 - 100);
-  return { r: W - 16 - w, b: 92, w, h, mode: "win" }; // 92 = 왼쪽 아래 「예시 보기」 단추 위
-};
+// 기본 자리 = 항상 오른쪽 아래(12/14 사장님 「낱말지도는 오른쪽에 계속 유지」). 관련 문장·예시 문장 창은 지도 왼쪽(besideMap)
+const DEFAULT_WIN = FLOAT_WIN;
 function parseWin(raw: string): Win {
   try {
     const v = JSON.parse(raw || "null") as Partial<Win> | null;
@@ -723,12 +713,6 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
   const [live, setLive] = useState<Win | null>(null); // 끄는 동안만
   const stored = snap === null ? null : parseWin(snap.split("\n")[0]);
   const win = stored === null ? null : fit(live ?? (stored.user ? stored : { ...DEFAULT_WIN(), mode: stored.mode }));
-  // 기본 자리(왼쪽에 붙음)로 펼쳐져 있을 때만 본문을 비킨다. 최소화·닫기·크게·학생이 옮긴 창이면 0 → 본문이 원래대로
-  const dock = win && win.mode === "win" && !win.user && dockLeft() ? window.innerWidth - win.r + 16 : 0;
-  useEffect(() => {
-    document.documentElement.style.setProperty("--wm-dock", `${dock}px`);
-    return () => { document.documentElement.style.removeProperty("--wm-dock"); };
-  }, [dock]);
   const setWin = (next: Win, log?: string) => {
     try { localStorage.setItem(key, JSON.stringify(next)); } catch {}
     winSubs.forEach((f) => f());

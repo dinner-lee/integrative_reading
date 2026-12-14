@@ -1,7 +1,7 @@
 "use client";
 
 import { Search, Settings } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { track } from "@/lib/client/logger";
 import { clsx } from "../../ui";
 import { MiningSettings, useLdaWarmup } from "../analysis/MiningSettings";
@@ -65,21 +65,7 @@ export function Analyze2Tabs() {
       window.dispatchEvent(new Event(WORDMAP_UNFOLD));
     };
   }, [tab]);
-  // 본문 칸의 왼쪽 끝(단계 안내 창을 접고 펴면 바뀐다)
-  const wrap = useRef<HTMLDivElement>(null);
-  const [left, setLeft] = useState(0);
-  useEffect(() => {
-    const el = wrap.current;
-    if (!el) return;
-    const f = () => setLeft(Math.round(el.getBoundingClientRect().left));
-    const ro = new ResizeObserver(f);
-    ro.observe(el);
-    f();
-    return () => ro.disconnect();
-  }, []);
   return (
-    // 낱말 지도가 왼쪽에 붙어 펼쳐져 있으면(--wm-dock = 지도 오른쪽 끝 + 16px, WordMap) 본문이 그 오른쪽에서 시작하게 비킨다(왼쪽 단계 안내 자리만큼은 이미 비어 있어 그만큼 덜)
-    <div ref={wrap} className="transition-[padding] duration-200" style={{ paddingLeft: `max(0px, calc(var(--wm-dock, 0px) - ${left}px))` }}>
     <div className="mx-auto max-w-6xl">
       {/* 화면 가운데 큰 알약 탭 두 개(고른 쪽 채움) */}
       <div role="tablist" aria-label="자료 분석 메뉴" className="mx-auto mb-5 flex w-fit max-w-full gap-1 rounded-full bg-paper-2 p-1.5 shadow-[0_0_0_1px_var(--line)]" data-testid="analyze2-tabs">
@@ -115,7 +101,6 @@ export function Analyze2Tabs() {
         <Analyze2Stage refresh={applied} />
       </div>
       {tab === "settings" ? <MiningSettings onClose={() => setTab("find")} onSaved={() => setApplied((n) => n + 1)} /> : null}
-    </div>
     </div>
   );
 }
