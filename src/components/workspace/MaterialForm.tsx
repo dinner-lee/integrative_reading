@@ -155,7 +155,7 @@ export function MaterialForm({
   const changedAfterExtract = f.extractedChars != null && Math.abs(f.content.length - f.extractedChars) > 0;
 
   return (
-    <form onSubmit={save} className="space-y-5">
+    <form onSubmit={save} className="space-y-5" data-allow-external-paste>
       <div className="flex flex-wrap items-center gap-3">
         <Segmented
           value={f.isOnline ? "on" : "off"}

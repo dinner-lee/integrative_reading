@@ -14,6 +14,7 @@ import { Button, Card, Notice, Spinner } from "../ui";
 import { PresenceBar } from "./Presence";
 import { GroupRoom, LiveProviders, SoloRoom } from "./LiveProviders";
 import { ExampleGuide } from "./ExampleGuide";
+import { ClipboardGuard } from "./ClipboardGuard";
 import { StepGuide } from "./StepGuide";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { StageShell } from "./StageShell";
@@ -103,6 +104,7 @@ export function StudentWorkspace({ solo = false }: { solo?: boolean } = {}) {
           isOwnGroup: true,
         }}
       >
+        <ClipboardGuard />
         <ExampleGuide />
         {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.stepGuide && <StepGuide />}
         {me.classroom.sandbox ? <SchoolAiPanel /> : null}
