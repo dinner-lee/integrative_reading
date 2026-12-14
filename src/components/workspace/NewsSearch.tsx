@@ -4,6 +4,7 @@ import { Check, ChevronDown, RotateCcw, Search, Square, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client/api";
 import { markDuplicates } from "@/lib/keyword-import";
+import { stripParticle } from "@/lib/korean-particles";
 import { MAX_NEWS, MAX_PAGES, buildNewsQuery, hitMatch, hlSegments, orderHits, queryWords, relevantHit, variantQueries, type NewsHit } from "@/lib/news-search";
 import { Badge, Button, Collapse, Notice, Spinner, clsx } from "../ui";
 import type { Material } from "./types";
@@ -187,7 +188,7 @@ function Chips({ label, words, onChange, pending, onPending, placeholder, disabl
 }
 
 /** 자료 불러오기 › 🔎 뉴스 검색 — 키워드를 치면 바로 기사 목록, 고른 기사만 원문에서 본문을 가져와 추가한다. */
-export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "", questions = "" }: { existing: Material[]; onDone: OnDone; storeKey: string; topic?: string; focus?: string; questions?: string }) {
+export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "", questions = "", ranked }: { existing: Material[]; onDone: OnDone; storeKey: string; topic?: string; focus?: string; questions?: string; ranked?: string[] }) {
   const s = useNewsState(storeKey);
   const [busy, setBusy] = useState<string | null>(null);
   const [found, setFound] = useState<number | null>(null);
@@ -363,8 +364,28 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   const per = doneN ? elapsed / doneN : 1.2;
   const left = run ? Math.max(0, Math.round((run.ids.length - doneN) * per)) : 0;
 
+  const addTerm = (word: string) => { if (!run && !s.terms.includes(word)) write(storeKey, { terms: [...s.terms, word].slice(0, 12) }); };
+
   return (
     <div className="relative space-y-4" data-testid="news-search">
+      {ranked ? (   /* 12/14 사장님 「뉴스 기사 검색 모달에 1위~3위 질문을 띄워놔야지. 보고 좀 영감받아서 검색단어 쓰지」 */
+        <div data-testid="news-my-questions" className="rounded-xl border border-line bg-paper-2 px-3.5 py-2.5 text-sm">
+          <div className="mb-1.5 text-xs font-semibold text-ink-2">내 질문 1~3위{ranked.some(Boolean) ? <span className="font-normal text-ink-3"> · 낱말을 누르면 검색 단어에 넣어요</span> : null}</div>
+          {ranked.some(Boolean) ? (
+            <ol className="space-y-1">
+              {ranked.map((q, i) => q ? (
+                <li key={i} className="flex gap-2 leading-relaxed">
+                  <span className="shrink-0 font-semibold text-accent">{i + 1}위</span>
+                  <span>{q.split(/\s+/).map((w, j) => {
+                    const word = stripParticle(w.replace(/[?!.,「」"'()]/g, ""));
+                    return <span key={j}>{word.length >= 2 ? <button type="button" disabled={!!run} title={`${word} — 검색 단어에 넣기`} onClick={() => addTerm(word)} className="cursor-pointer rounded hover:bg-accent/10 hover:text-accent disabled:cursor-default">{w}</button> : w}{" "}</span>;
+                  })}</span>
+                </li>
+              ) : null)}
+            </ol>
+          ) : <p className="text-xs text-ink-3">계획하기에서 질문 순위를 정하면 여기에 보여요</p>}
+        </div>
+      ) : null}
       <form onSubmit={(e) => search(e)} className="flex flex-wrap gap-2">
         <Chips label="검색 단어" words={s.terms} onChange={(terms) => write(storeKey, { terms })} pending={typing.terms} onPending={(v) => setTyping((t) => ({ ...t, terms: v }))} placeholder="(예시) 필터버블 — Enter·쉼표로 여러 개" disabled={!!run} autoFocus />
         {queryWords([...s.terms, typing.terms]).length > 1 ? (   /* 12/11 사장님 「모든 단어가 포함, 일부 단어포함 사라졌어?」 — 칩 하나에 띄어 쓴 「제약 회사의 책임」도 낱말이 여럿이면 보인다 */
@@ -412,7 +433,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
           {s.expand !== false && s.synNote ? <span className="text-ink-3" data-testid="news-expand-note">{s.synNote}</span> : null}
         </div>
       ) : null}
-      <SearchSuggestions topic={topic} focus={focus} questions={questions} onPick={(word) => { if (!run && !s.terms.includes(word)) write(storeKey, { terms: [...s.terms, word].slice(0, 12) }); }} />
+      <SearchSuggestions topic={topic} focus={focus} questions={questions} onPick={addTerm} />
       {history.length > 0 || undo ? <div data-testid="search-history" className="space-y-2 text-xs"><div className="flex items-center gap-3"><b>최근 검색</b>{undo ? <button type="button" className="cursor-pointer text-accent" onClick={() => { saveHistory(undo); setUndo(null); }}>되돌리기</button> : <button type="button" className="cursor-pointer text-ink-3" onClick={() => removeHistory([])}>전체 지우기</button>}</div><div className="flex flex-wrap gap-2">{history.map((h) => <span key={`${h.term}-${h.time}`} className="inline-flex items-center rounded-full border border-line"><button type="button" title={h.term} className="cursor-pointer px-2 py-1" onClick={() => { if (Date.now() - h.time > 86400000) { search(undefined, h.term); return; } write(storeKey, { q: h.term, terms: h.terms ?? [h.term], ex: h.ex ?? [], mode: h.mode ?? "all", items: markDuplicates(h.items, existing), removed: h.removed, picked: [], scroll: 0, next: 0, syn: undefined, queries: undefined, synNote: null }); setError(null); }}>{h.term}</button><button type="button" aria-label={`${h.term} 지우기`} className="cursor-pointer px-2" onClick={() => removeHistory(history.filter((x) => x !== h))}>✕</button></span>)}</div></div> : null}
       {!items ? (
         <Notice>
