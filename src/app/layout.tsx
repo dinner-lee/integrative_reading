@@ -3,6 +3,7 @@ import Script from "next/script";
 import { Providers } from "@/components/Providers";
 import { themeInitScript } from "@/components/ThemeToggle";
 import "./globals.css";
+import "./print.css";
 
 const TITLE = "엮어 쓰기";
 const DESCRIPTION = "모은 자료를 텍스트 마이닝으로 묶어 보고, 모둠이 함께 고르고 배치해 한 편의 글로 엮는 주제 통합적 읽기와 글쓰기 수업 도구";

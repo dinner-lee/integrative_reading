@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronDown, Lock } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { setLogStage, track } from "@/lib/client/logger";
 import { STAGES, type StageKey } from "@/lib/stages";
 import { Logo } from "../Logo";
@@ -64,6 +64,16 @@ export function StageShell({
   top?: ReactNode;
 }) {
   const { groupId, isOwnGroup, canEdit, viewer, me } = useRoomCtx();
+  const [printDate, setPrintDate] = useState("");
+  useEffect(() => {
+    const beforePrint = () => {
+      const now = new Date();
+      const date = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
+      flushSync(() => setPrintDate(date));
+    };
+    window.addEventListener("beforeprint", beforePrint);
+    return () => window.removeEventListener("beforeprint", beforePrint);
+  }, []);
   // 단계마다 쓰는 데이터를 들어오자마자 받아 두어, 단계를 옮길 때 기다리지 않게 한다
   useEffect(() => {
     if (groupId) prefetchGroup(groupId, canEdit);
@@ -113,7 +123,7 @@ export function StageShell({
   const current = stages.find((s) => s.key === stage);
 
   return (
-    <div className="min-h-dvh">
+    <div className="min-h-dvh" data-print-stage>
       {/* 설정·단계 메뉴가 열린 동안은 떠 있는 창(z-30~45)보다 위로 올려 메뉴가 가려지지 않게 한다 */}
       <header className={clsx("sticky top-0 z-20 has-[[aria-expanded=true]]:z-50 transition-[background-color,box-shadow] duration-200", scrolled && "material-thin shadow-[0_1px_0_var(--line)]")}>
         <div className="mx-auto grid max-w-[1400px] grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-5 lg:grid-cols-[1fr_auto_1fr]">
@@ -137,6 +147,7 @@ export function StageShell({
 
           {/* 오른쪽: 설정 */}
           <div className="flex items-center justify-end lg:order-last">
+            {stage !== "presurvey" && stage !== "postsurvey" && !right ? <button type="button" onClick={() => window.print()} aria-label="PDF로 백업" title="PDF로 백업" className="pressable flex h-11 items-center gap-1 rounded-full border border-line px-3 text-sm"><span aria-hidden>🖨</span><span className="hidden sm:inline">PDF로 백업</span></button> : null}
             {right ?? <SettingsMenu>{settings}</SettingsMenu>}
           </div>
 
@@ -150,6 +161,7 @@ export function StageShell({
       {/* --guide-inset: 단계 안내 말풍선(StepGuide)이 펼쳐진 동안 그 자리만큼 본문을 오른쪽으로 민다 */}
       {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.stepGuide && stage !== "presurvey" && stage !== "postsurvey" && canEdit && viewer.role === "student" ? <StepChecklist stage={stage} next={stages[stages.findIndex((s) => s.key === stage) + 1]?.key} nextOpen={openStages.includes(stages[stages.findIndex((s) => s.key === stage) + 1]?.key)} /> : null}
       <main className="mx-auto max-w-[1400px] px-4 py-6 max-sm:pb-20 transition-[padding] duration-200 sm:px-6 pl-[max(1rem,var(--guide-inset,0px))] sm:pl-[max(1.5rem,var(--guide-inset,0px))] pr-[max(1rem,var(--check-inset,0px))] sm:pr-[max(1.5rem,var(--check-inset,0px))]">
+        <div className="print-heading">{viewer.name} · {current?.label} · {printDate}</div>
         {top}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
@@ -176,8 +188,8 @@ export function StageShell({
           </motion.div>
         </AnimatePresence>
         {/* 낱말 지도: 분석·조직·표현하기 사이를 오가도 다시 만들지 않게 단계 밖에 한 번만 둔다(다른 단계에선 숨기기만) */}
-        {mapSeen ? <KeepSpace stage={stage === "organize" ? "organize" : "analyze"}><StageWordMap hidden={!mapOn || (stage === "write" && boxActive)} headerExtra={stage === "write" && !!me?.classroom.sandbox ? <PanelSwitch /> : undefined} composeFirst={stage === "organize" && !!me?.classroom.sandbox} /></KeepSpace> : null}
-        {me?.classroom.sandbox && viewer.role === "student" ? <SentenceBox visible={stage === "write"} /> : null}
+        <div data-print-hide>{mapSeen ? <KeepSpace stage={stage === "organize" ? "organize" : "analyze"}><StageWordMap hidden={!mapOn || (stage === "write" && boxActive)} headerExtra={stage === "write" && !!me?.classroom.sandbox ? <PanelSwitch /> : undefined} composeFirst={stage === "organize" && !!me?.classroom.sandbox} /></KeepSpace> : null}
+        {me?.classroom.sandbox && viewer.role === "student" ? <SentenceBox visible={stage === "write"} /> : null}</div>
       </main>
       {/* 낱말 상세 창: 핀을 켜면 다른 단계로 가도 남아야 해서 단계 밖(여기)에 둔다 */}
       {v2on ? <WordDetailWindows viewerId={viewer.id} /> : null}

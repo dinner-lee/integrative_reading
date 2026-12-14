@@ -1,0 +1,57 @@
+.print-heading { display: none; }
+
+@media print {
+  .fixed, [style*="position: fixed"], [style*="position:fixed"],
+  [data-print-hide], [data-print-stage] > header.sticky,
+  nav[aria-label="활동 단계"], [role="tooltip"] {
+    display: none !important;
+  }
+
+  html, body { width: 100%; height: auto; }
+  main, [data-print-stage] {
+    --check-inset: 0px;
+    --guide-inset: 0px;
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 0;
+  }
+  [data-print-stage] main { padding: 0 !important; }
+  .print-heading { display: block; margin-bottom: 1rem; font-weight: 700; }
+
+  [data-print-stage] main *, [data-print-stage] main *::before, [data-print-stage] main *::after {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+    box-shadow: none !important;
+    writing-mode: horizontal-tb !important;
+    word-break: keep-all;
+    overflow-wrap: normal;
+  }
+  [data-print-stage] main :not([data-print-hide]) { opacity: 1 !important; }
+  [data-print-stage] main .grid { grid-template-columns: minmax(0, 1fr) !important; }
+  [data-print-stage] main .grid > *, [data-print-stage] main .flex > * { min-width: 0; }
+  [data-print-stage] main [class*="grid-cols-"],
+  [data-print-stage] main [class*="overflow-"] {
+    max-width: none;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  [data-print-stage] main .truncate { white-space: normal; text-overflow: clip; }
+  [data-print-stage] main a { overflow-wrap: anywhere; }
+  [data-print-stage] main textarea {
+    field-sizing: content;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    white-space: pre-wrap;
+  }
+  [data-print-stage] main input { max-width: 100%; }
+  [data-print-stage] main .card, [data-print-stage] main .card-sm,
+  [data-print-stage] main li, [data-print-stage] main [class*="rounded-2xl"][class*="border"] {
+    break-inside: avoid;
+  }
+  [data-print-stage] main .card, [data-print-stage] main .card-sm { border: 1px solid #ccc; }
+  [data-print-stage] main .card > .flex { flex-direction: column; }
+  [data-print-stage] main .card > .flex > * { width: auto; }
+}

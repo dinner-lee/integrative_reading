@@ -215,15 +215,15 @@ export function TeacherShell({ teacher, children }: { teacher: { name: string; e
       <div className="min-h-dvh lg:flex">
         {/* 넓은 화면: 고정 패널 */}
         {collapsed ? (
-          <aside className="sticky top-0 hidden h-dvh w-[60px] shrink-0 border-r border-line bg-surface lg:block">
+          <aside data-print-hide className="sticky top-0 hidden h-dvh w-[60px] shrink-0 border-r border-line bg-surface lg:block">
             <Rail current={current} pathname={pathname} onExpand={() => setCollapsed(false)} onLogout={logout} />
           </aside>
         ) : (
-          <aside className="sticky top-0 hidden h-dvh w-[264px] shrink-0 border-r border-line bg-surface lg:block">{panel(false)}</aside>
+          <aside data-print-hide className="sticky top-0 hidden h-dvh w-[264px] shrink-0 border-r border-line bg-surface lg:block">{panel(false)}</aside>
         )}
 
         {/* 좁은 화면: 위 막대 + 서랍 */}
-        <div className="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-surface/90 px-3 py-2 backdrop-blur lg:hidden">
+        <div data-print-hide className="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-surface/90 px-3 py-2 backdrop-blur lg:hidden">
           <button type="button" onClick={() => setDrawer(true)} className="pressable flex h-10 w-10 items-center justify-center rounded-full hover:bg-paper-2" aria-label="메뉴 열기">
             <Menu size={19} />
           </button>
