@@ -84,7 +84,8 @@ export function StudentWorkspace({ solo = false }: { solo?: boolean } = {}) {
     );
   }
 
-  const others = me.groups.filter((g) => g.id !== me.group!.id);
+  // 개인 프로젝트 반에서는 빈 모둠(아무도 안 든 1~6모둠·옮겨 간 프로젝트)은 빼고 친구 프로젝트만 보인다
+  const others = me.groups.filter((g) => g.id !== me.group!.id && (!me.projects || g.students > 0));
   // 개인 프로젝트(내가 만든 1인 모둠)면 제목을 머리에 보이고 1위 질문을 따라 바꾼다. 선생님이 정한 모둠은 그대로
   const project = me.projects?.find((p) => p.id === me.group!.id);
 
@@ -114,7 +115,7 @@ export function StudentWorkspace({ solo = false }: { solo?: boolean } = {}) {
         {me.classroom.sandbox ? <SchoolAiPanel /> : null}
         <StageShell
           openStages={me.classroom.openStages}
-          title={project ? `「${project.name}」 프로젝트` : me.classroom.name}
+          title={project ? project.name : me.classroom.name}
           settings={
             <>
               <MenuSection>
@@ -151,7 +152,7 @@ export function StudentWorkspace({ solo = false }: { solo?: boolean } = {}) {
                 </MenuItem>
               </MenuSection>
               {me.classroom.allowPeerView && others.length ? (
-                <MenuSection title="다른 모둠 보기">
+                <MenuSection title={me.projects ? "다른 친구 프로젝트 보기" : "다른 모둠 보기"}>
                   {others.map((g) => (
                     <Link key={g.id} href={`/workspace/peek/${g.id}`} className="pressable flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm hover:bg-paper-2">
                       <Eye size={15} className="text-ink-3" />

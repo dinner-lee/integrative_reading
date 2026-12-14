@@ -119,7 +119,7 @@ export function StageShell({
             </div>
             {/* lg~xl(1024~1279)에선 단계 막대(아이콘 포함 874px)에 밀려 수업명이 몇 px 로 찌그러져서 숨긴다 */}
             <div className="flex h-11 min-w-0 items-center gap-2 lg:max-xl:hidden">
-              <p className="brand truncate text-[22px] leading-none">{title}</p>
+              <p className="brand truncate text-[22px] leading-none" title={title}>{title}</p>
               {badge ? <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">{badge}</div> : null}
             </div>
           </div>

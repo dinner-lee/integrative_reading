@@ -30,7 +30,7 @@ export function ProjectPicker({ me, onChosen }: { me: Me; onChosen: () => void |
       {projects.map((p) => (
         <Button key={p.id} onClick={() => go(p.id)} loading={busy === p.id} disabled={!!busy || p.id === me.group?.id} className="w-full justify-start" title={p.name}>
           <FolderOpen size={15} /> <span className="truncate">{p.name}</span>
-          {p.id === me.group?.id ? <span className="ml-auto text-xs text-ink-3">지금 여기</span> : null}
+          {p.id === me.group?.id ? <span className="ml-auto shrink-0 whitespace-nowrap text-xs text-ink-3">지금 여기</span> : null}
         </Button>
       ))}
       <Button onClick={() => go()} loading={busy === "new"} disabled={!!busy} className="w-full justify-start">
