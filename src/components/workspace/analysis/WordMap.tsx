@@ -419,6 +419,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
       tabIndex={0}
       // 어디든 한 번 누르면 이 칸에 초점 → 방향키·[ ] 가 먹는다
       onPointerDown={(e) => { if (!(e.target as HTMLElement).closest("input, textarea, button, [role=button]")) e.currentTarget.focus({ preventScroll: true }); }}
+      onPointerUp={(e) => { if (e.target instanceof HTMLInputElement && e.target.type === "range") e.currentTarget.focus({ preventScroll: true }); }}
       onKeyDown={(e) => {
         const t = e.target as HTMLElement;
         if (t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
@@ -430,7 +431,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
       }}
     >
       {/* 창이 넓으면 문장 목록은 오른쪽 칸, 좁으면 아래로 */}
-      <div className="flex h-full min-h-0 flex-col overflow-hidden @[600px]:flex-row" style={{ background: "#1e1e24" }}>
+      <div className="flex h-full min-h-0 flex-col overflow-hidden @[600px]:flex-row" style={{ background: "rgba(30,30,36,0.4)" }}>
         <div className="flex min-h-[140px] min-w-0 flex-1 flex-col overflow-hidden">
         <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
           {/* 지도 위에는 작은 단추 둘만(구·낱말을 가리지 않게). 범례는 지도 밖 아래에 펼친다 — 기본 접힘 */}
@@ -848,7 +849,7 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
               <div aria-hidden onPointerDown={drag("corner")} className="absolute -left-1.5 -top-1.5 z-30 h-5 w-5 cursor-nwse-resize" />
             </>
           ) : null}
-          <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#454552] bg-[#1e1e24]">
+          <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#454552] bg-[#1e1e24]/40">
             <header onPointerDown={big ? undefined : drag("move")} onDoubleClick={() => setWin({ ...win, mode: big ? "win" : "big" }, big ? "shrink" : "enlarge")} className={clsx("flex shrink-0 items-center gap-1 bg-[#292933] py-1.5 pl-3.5 pr-1.5 text-white select-none", !big && "cursor-move")}>
               <p className="min-w-0 flex-1 truncate text-[13px] font-semibold" title="자료에서 같은 문장에 함께 나온 말">🕸 낱말 지도 <span className="font-normal text-gray-300">· 함께 나온 말</span></p>
               {!exampleView ? <button type="button" className={clsx(iconBtn, "w-auto gap-1 px-2 text-[12px]")} onClick={openSettings} title="텍스트 마이닝 설정 열기" aria-label="설정"><Settings size={14} /> 설정</button> : null}
@@ -856,7 +857,7 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
               <button type="button" className={iconBtn} onClick={() => setWin({ ...win, mode: "min" }, "minimize")} title="최소화" aria-label="최소화"><Minus size={15} /></button>
               <button type="button" className={iconBtn} onClick={() => setWin({ ...win, mode: "closed" }, "close")} title="닫기" aria-label="닫기"><X size={15} /></button>
             </header>
-            <div className="min-h-0 flex-1 bg-surface">
+            <div className="min-h-0 flex-1 bg-transparent">
               <WordMap {...props} />
             </div>
           </div>
