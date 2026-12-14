@@ -73,3 +73,21 @@ export function useSharedConditions(materials: Material[] | null, defaults: { st
 
   return [cond, setCond] as const;
 }
+
+/**
+ * 여러 낱말이 든 문장 묶기: 문장마다 든 낱말 수로 묶어 많은 순(모두 든 묶음이 맨 위).
+ * 낱말 지도 상세 창(Ctrl·⌘ 여러 개 고르기)과 「낱말로 문장 만들기」가 같이 쓴다.
+ */
+export function groupByWords<W extends { hits: readonly { materialId: string; sentenceNumber: number }[] }>(words: readonly W[]) {
+  type H = W["hits"][number];
+  const k = (h: H) => `${h.materialId}:${h.sentenceNumber}`;
+  const by = new Map<string, { hit: H; words: W[] }>();
+  for (const w of words) for (const h of w.hits) {
+    const e = by.get(k(h)) ?? { hit: h, words: [] as W[] };
+    if (!e.words.includes(w)) e.words.push(w);
+    by.set(k(h), e);
+  }
+  const groups = new Map<number, { hit: H; words: W[] }[]>();
+  for (const e of by.values()) groups.set(e.words.length, [...(groups.get(e.words.length) ?? []), e]);
+  return [...groups.entries()].sort((a, b) => b[0] - a[0]).map(([n, items]) => ({ n, items }));
+}

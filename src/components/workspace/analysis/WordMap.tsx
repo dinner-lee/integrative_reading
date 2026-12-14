@@ -120,6 +120,7 @@ export function wordScores(nodes: PNode[], docs: number) {
   return new Map(nodes.map((n, i) => [n.id, { distinct: raw[i].distinct, influence: clamp01(raw[i].influence / top) }]));
 }
 
+const MULTI = "∗";
 export function WordMap<B extends string>({ question, materials, baskets, placedOf, onPut, onDetail, refresh = 0, composeFirst = false }: { question: string | null; materials: Material[]; baskets: readonly BasketOpt[]; placedOf: (h: MatchHit) => B | undefined; onPut: (h: MatchHit, b: B) => void; onDetail?: (m: Material, sentence: string) => void; refresh?: number; /** 조직하기: 처음부터 「문장 만들기」 — 구를 누르면 그 낱말이 문장 만들기에 들어간다 */ composeFirst?: boolean }) {
   const ctx = useRoomCtx();
   const request = materials.length ? JSON.stringify({ questions: question ? [question] : [], materialIds: materials.map((m) => m.id), personal: ctx.space.kind === "personal" }) : "";
@@ -231,6 +232,15 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const docked = detail.docked;
   const selected = docked ? (trail[trail.length - 1] ?? null) : (detail.wins.find((w) => !w.pinned)?.term ?? null);
   const back = useCallback(() => (docked ? setTrail((t) => t.slice(0, -1)) : closeUnpinned()), [docked]);
+  // 12/14 사장님 「ctrl 누른 상태로 여러 개 선택」: 구를 누를 때 Ctrl·⌘ 를 눌렀는지(Graph 는 누른 구만 알려 준다)
+  const modRef = useRef(false);
+  useEffect(() => {
+    const f = (e: PointerEvent) => { modRef.current = e.ctrlKey || e.metaKey; };
+    window.addEventListener("pointerdown", f, true);
+    return () => window.removeEventListener("pointerdown", f, true);
+  }, []);
+  /** 여러 개 고른 상태 = 상세 창의 낱말 id 가 MULTI + 「id\u0001id…」 */
+  const multiIds = selected?.startsWith(MULTI) ? selected.slice(MULTI.length).split("\u0001") : [];
   useEffect(() => {
     if (!selected) return;
     const onKey = (e: KeyboardEvent) => {
@@ -329,6 +339,12 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   };
   /** 낱말 하나의 상세 자료(문장·함께 나온 말·점수). 떠 있는 창은 고정할 때 이 값을 통째로 기억한다 */
   const dataOf = (term: string): DetailData | undefined => {
+    if (term.startsWith(MULTI)) {
+      const parts = term.slice(MULTI.length).split("\u0001").map((t) => dataOf(t)).filter((d): d is DetailData => !!d);
+      if (parts.length < 2) return parts[0];
+      const hits = [...new Map(parts.flatMap((d) => d.hits).map((h) => [`${h.materialId}:${h.sentenceNumber}`, h])).values()];
+      return { term, text: parts.map((d) => d.text).join(" · "), count: hits.length, forms: parts.flatMap((d) => d.forms), hits, pairs: [], influence: 0, distinct: 0, topic: null, words: parts.map((d) => ({ text: d.text, forms: [d.text, ...d.forms], hits: d.hits })) };
+    }
     const n = data?.nodes.find((x) => x.id === term);
     if (!n || !data) return undefined;
     const sc = scores.get(n.id);
@@ -505,7 +521,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             resetKey={resetKey}
             fitInset={compose ? { ...fitInset, top: 100 } : fitInset} // 「문장 만들기」 고른 낱말 줄 밑에도 구가 깔리지 않게
             faded={faded}
-            picked={compose ? pickedSet : undefined}
+            picked={compose ? pickedSet : multiIds.length ? new Set(multiIds) : undefined}
             onContext={canHide ? (n, x, y) => setMenu({ id: n.id, text: n.text, x, y, ghost: n.ghost }) : undefined}
             selected={selected}
             select={(n) => {
@@ -520,6 +536,16 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
                 track("wordsentence.word", { term: n.id, on: !picked.includes(n.id) }, { stage: "analyze" });
                 return;
               }
+              if (modRef.current && selected) {
+                // Ctrl·⌘ + 누르기: 고른 낱말에 넣거나 빼기(4개까지). 1개가 남으면 보통 상세로
+                const base = multiIds.length ? multiIds : [selected];
+                const next = base.includes(n.id) ? base.filter((x) => x !== n.id) : [...base, n.id];
+                if (next.length > 4) return toast({ message: "낱말은 4개까지 함께 볼 수 있어요" });
+                if (!next.length) return back();
+                go(next.length === 1 ? next[0] : MULTI + next.join("\u0001"));
+                track("analyze2.wordmap_multi", { terms: next }, { stage: "analyze" });
+                return;
+              }
               go(n.id);
               track("analyze2.wordmap_node", { term: n.id }, { stage: "analyze" });
             }}
@@ -530,7 +556,12 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             }}
           />
           <AnimatePresence>
-            {compose ? <PickBar words={pickedWords} linked={linked} all={data.nodes} onAdd={addPick} onAddText={(t) => addPick(`c:${t}`)} onRemove={(id) => setPicked((cur) => cur.filter((x) => x !== id))} onClear={() => setPicked([])} onOpen={() => { setChooser(true); track("wordsentence.open", { words: pickedWords.map((w) => w.text), linked }, { stage: "analyze" }); }} /> : null}
+            {!compose && selected && !multiIds.length ? (
+              <motion.p key="multi-hint" data-testid="wordmap-multi-hint" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="pointer-events-none absolute inset-x-0 top-[50px] z-10 mx-auto w-fit rounded-full bg-[#292933]/85 px-2 py-0.5 text-[10.5px] text-gray-300">
+                Ctrl(⌘)을 누른 채 누르면 여러 개 고를 수 있어요
+              </motion.p>
+            ) : null}
+            {compose ? <PickBar key="pickbar" words={pickedWords} linked={linked} all={data.nodes} onAdd={addPick} onAddText={(t) => addPick(`c:${t}`)} onRemove={(id) => setPicked((cur) => cur.filter((x) => x !== id))} onClear={() => setPicked([])} onOpen={() => { setChooser(true); track("wordsentence.open", { words: pickedWords.map((w) => w.text), linked }, { stage: "analyze" }); }} /> : null}
           </AnimatePresence>
           {chooser ? <SentenceChooser open={chooser} onClose={() => setChooser(false)} words={pickedWords} byId={byId} question={question ?? ""} onRemoveWord={(id) => setPicked((cur) => cur.filter((x) => x !== id))} /> : null}
         </div>

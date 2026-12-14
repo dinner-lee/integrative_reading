@@ -15,6 +15,7 @@ import { useRoomCtx } from "../context";
 import { useMutation, useStorage } from "../live";
 import { GO_STAGE } from "../Missing";
 import type { Material } from "../types";
+import { groupByWords } from "./shared";
 
 /*
  * 낱말 지도 「✏ 문장 만들기」(시험용 반 88888 에서만): 이어진 낱말 2~4개를 고르면
@@ -44,17 +45,7 @@ export function connected(ids: string[], links: { source: string; target: string
 /** 고른 낱말이 모두 든 실제 자료 문장(지도의 선이 바로 이 문장들에서 나온다) */
 export const sharedHits = (words: PickWord[]) => (words.length ? words[0].hits.filter((h) => words.every((w) => w.hits.some((x) => key(x) === key(h)))) : []);
 /** 고른 낱말 중 일부만 든 자료 문장: 든 낱말 수(많은 순)로 묶음. 모두 든 문장은 뺀다 */
-export function partialHits(words: PickWord[]) {
-  const by = new Map<string, { hit: Hit; words: PickWord[] }>();
-  for (const w of words) for (const h of w.hits) {
-    const e = by.get(key(h)) ?? { hit: h, words: [] };
-    if (!e.words.includes(w)) e.words.push(w);
-    by.set(key(h), e);
-  }
-  const groups = new Map<number, { hit: Hit; words: PickWord[] }[]>();
-  for (const e of by.values()) if (e.words.length < words.length) groups.set(e.words.length, [...(groups.get(e.words.length) ?? []), e]);
-  return [...groups.entries()].sort((a, b) => b[0] - a[0]).map(([n, items]) => ({ n, items }));
-}
+export const partialHits = (words: PickWord[]) => groupByWords(words).filter((g) => g.n < words.length);
 /** 문장 안의 낱말(형태 포함)을 굵게 */
 function Marked({ text, words }: { text: string; words: PickWord[] }) {
   const forms = [...new Set(words.flatMap((w) => [w.text, ...w.forms]).filter(Boolean))].sort((a, b) => b.length - a.length);
@@ -137,12 +128,12 @@ export function PickBar({ words, linked, all, onRemove, onClear, onOpen, onAdd, 
     setQ(""); setAt(0); setSugOpen(false);
   };
   return (
-    <motion.div data-testid="sentence-pickbar" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2 }} className="absolute inset-x-2 top-[54px] z-10 rounded-[12px] bg-[#292933]/95 p-2.5 text-[12px] text-white shadow-lg">
+    <motion.div data-testid="sentence-pickbar" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2 }} className="absolute inset-x-2 top-[54px] z-10 rounded-[12px] border border-line bg-surface p-2.5 text-[12px] text-ink shadow-lg">
       {/* 12/14 사장님 「같은 문장에 함께 나온말 옆 키워드 배지랑 헷갈려 줄바꿈해」: 윗줄 = 고른 낱말, 아랫줄 = 두 낱말 관계·단추 */}
       <div className="flex flex-wrap items-center gap-1.5" title="구를 다시 누르면 빼요 · 4개까지">
-        <span className="mr-0.5 text-[11px] font-semibold text-gray-400">고른 낱말</span>
+        <span className="mr-0.5 text-[11px] font-semibold text-ink-3">고른 낱말</span>
         {words.map((w, i) => (
-          <span key={w.id} data-testid="sentence-chip" className="flex items-center gap-0.5 rounded-full bg-[#D97757] py-0.5 pl-2 pr-0.5 font-semibold">
+          <span key={w.id} data-testid="sentence-chip" className="flex items-center gap-0.5 rounded-full bg-[#D97757] py-0.5 pl-2 pr-0.5 font-semibold text-white">
             <span className="tabular-nums opacity-80">{i + 1}</span> {w.id.startsWith("c:") ? <span title="지도에 없는 말 — 직접 쳤어요">#{w.text}</span> : w.text}<Made n={made.get(w.text)} />
             <button type="button" onClick={() => onRemove(w.id)} aria-label={`${w.text} 빼기`} title="빼기" className="flex h-5 w-5 cursor-pointer items-center justify-center rounded-full hover:bg-black/20"><X size={11} /></button>
           </span>
@@ -168,33 +159,33 @@ export function PickBar({ words, linked, all, onRemove, onClear, onOpen, onAdd, 
             aria-controls="sentence-sug"
             aria-label="낱말·말 치기"
             placeholder={full ? "4개까지 골랐어요" : words.length ? "＋ 낱말 치기" : "✏ 구를 누르거나 낱말을 쳐서 2~4개 골라요"}
-            className={clsx("h-6 rounded-full bg-[#1e1e24] px-2.5 text-[12px] text-white outline-none placeholder:text-gray-400 focus:ring-1 focus:ring-[#D97757] disabled:opacity-50", words.length ? "w-28" : "w-64")}
+            className={clsx("h-6 rounded-full border border-line bg-paper-2 px-2.5 text-[12px] text-ink outline-none placeholder:text-ink-3 focus:ring-1 focus:ring-[#D97757] disabled:opacity-50", words.length ? "w-28" : "w-64")}
           />
           <AnimatePresence>
             {sugOpen && q.trim() ? (
-              <motion.ul id="sentence-sug" role="listbox" data-testid="sentence-sug" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.15 }} className="absolute left-0 top-7 z-20 max-h-56 w-56 overflow-auto rounded-[10px] border border-[#454552] bg-[#292933] p-1 shadow-xl">
+              <motion.ul id="sentence-sug" role="listbox" data-testid="sentence-sug" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.15 }} className="absolute left-0 top-7 z-20 max-h-56 w-56 overflow-auto rounded-[10px] border border-line bg-surface p-1 shadow-xl">
                 {sug.map((w, i) => (
-                  <li key={w.id} role="option" aria-selected={i === at} onMouseDown={(e) => { e.preventDefault(); add(w); }} onMouseEnter={() => setAt(i)} className={clsx("flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1", i === at ? "bg-[#454552]" : "")}>
-                    <span>{w.text}</span><span className="text-[10.5px] text-gray-400">{w.kind === "predicate" ? "서술어" : "낱말"}</span>
+                  <li key={w.id} role="option" aria-selected={i === at} onMouseDown={(e) => { e.preventDefault(); add(w); }} onMouseEnter={() => setAt(i)} className={clsx("flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1", i === at ? "bg-paper-2" : "")}>
+                    <span>{w.text}</span><span className="text-[10.5px] text-ink-3">{w.kind === "predicate" ? "서술어" : "낱말"}</span>
                   </li>
                 ))}
-                <li role="option" aria-selected={!sug.length} onMouseDown={(e) => { e.preventDefault(); add(); }} className={clsx("cursor-pointer rounded-lg px-2 py-1 text-gray-300", !sug.length && "bg-[#454552] text-white")}>
-                  ↵ 「{q.trim()}」 그대로 넣기 <span className="text-[10.5px] text-gray-400">(지도에 없는 말)</span>
+                <li role="option" aria-selected={!sug.length} onMouseDown={(e) => { e.preventDefault(); add(); }} className={clsx("cursor-pointer rounded-lg px-2 py-1 text-ink-2", !sug.length && "bg-paper-2 text-ink")}>
+                  ↵ 「{q.trim()}」 그대로 넣기 <span className="text-[10.5px] text-ink-3">(지도에 없는 말)</span>
                 </li>
               </motion.ul>
             ) : null}
           </AnimatePresence>
         </span>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2">
-        {words.length >= 2 ? <span className="mr-0.5 text-[11px] font-semibold text-gray-400">자료에서</span> : null}
+      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-line pt-2">
+        {words.length >= 2 ? <span className="mr-0.5 text-[11px] font-semibold text-ink-3">자료에서</span> : null}
         {words.length >= 2 ? (
-          <span data-testid="sentence-linked" className={clsx("rounded-full px-2 py-0.5", linked ? "bg-[#2f4a3a] text-[#9fe0b4]" : "bg-[#4a3a26] text-[#ffd166]")} title={linked ? "지도에서 선으로 이어진 낱말 = 자료의 같은 문장에 함께 나온 말이에요" : "자료의 한 문장에 함께 나온 적이 없는 낱말이에요(지도에서 선으로 이어지지 않아요). 그래도 문장을 만들어 볼 수 있어요"}>
+          <span data-testid="sentence-linked" className={clsx("rounded-full px-2 py-0.5", linked ? "bg-ok-soft text-ok" : "bg-warn-soft text-ink")} title={linked ? "지도에서 선으로 이어진 낱말 = 자료의 같은 문장에 함께 나온 말이에요" : "자료의 한 문장에 함께 나온 적이 없는 낱말이에요(지도에서 선으로 이어지지 않아요). 그래도 문장을 만들어 볼 수 있어요"}>
             {linked ? "🔗 같은 문장에 함께 나온 낱말" : "함께 나온 적 없는 낱말이에요"}
           </span>
         ) : null}
         <span className="flex-1" />
-        {words.length ? <button type="button" onClick={onClear} className="cursor-pointer rounded-full px-2 py-0.5 text-gray-300 hover:bg-[#454552] hover:text-white">모두 빼기</button> : null}
+        {words.length ? <button type="button" onClick={onClear} className="cursor-pointer rounded-full px-2 py-0.5 text-ink-3 hover:bg-paper-2 hover:text-ink">모두 빼기</button> : null}
         <button type="button" data-testid="sentence-open" disabled={words.length < 2} onClick={onOpen} title={words.length < 2 ? "낱말을 2개 이상 골라요" : "이 낱말이 모두 든 예시 문장 보기"} className={clsx("flex cursor-pointer items-center gap-1.5 rounded-full bg-[#D97757] px-4 py-1.5 text-[13.5px] font-bold text-white shadow-[0_2px_10px_rgba(217,119,87,0.55)] ring-2 ring-[#D97757]/40 transition-[background-color,box-shadow] duration-200 hover:bg-[#C8643F] hover:shadow-[0_2px_14px_rgba(217,119,87,0.8)] disabled:cursor-default disabled:opacity-40 disabled:shadow-none disabled:ring-0", words.length >= 2 && "animate-[pulse_2s_ease-in-out_2]")}><Sparkles size={15} /> 예시 문장 보기</button>
       </div>
     </motion.div>
