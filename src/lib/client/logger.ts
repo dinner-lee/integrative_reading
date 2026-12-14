@@ -46,6 +46,10 @@ export function setLogStage(stage: string | null) {
   currentStage = stage;
 }
 
+export function getLogStage() {
+  return currentStage;
+}
+
 export function setLogSpace(ownerId: string | null) {
   currentSpace = ownerId;
 }

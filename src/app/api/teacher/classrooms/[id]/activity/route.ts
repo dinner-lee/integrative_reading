@@ -21,7 +21,7 @@ const TRACK_TYPES = [
   "presence.active",
 ];
 /** 활동으로 치지 않는 사건 */
-const NOT_ACTION = [...TRACK_TYPES, "stage.leave", "presence.ping"];
+const NOT_ACTION = [...TRACK_TYPES, "stage.leave", "presence.ping", "field.input"];
 
 const DAY_MS = 86_400_000;
 const KST = 9 * 3_600_000;
