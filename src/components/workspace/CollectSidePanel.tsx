@@ -26,7 +26,7 @@ const DEFAULT_WIN = (): Win => {
   const c = typeof document !== "undefined" ? document.querySelector("[data-testid=checklist], [data-testid=checklist-pill]")?.getBoundingClientRect() : undefined;
   // 아래 76px 는 오른쪽 아래 SchoolAI 단추 자리(창 밑에 깔리지 않게)
   const t = c && c.left > W / 2 ? Math.round(c.bottom + 12) : 84;
-  return { r: 12, t, w: 320, h: Math.max(MIN_H, Math.min(640, H - t - 76)), mode: W < 1280 ? "closed" : "win" /* 좁은 화면은 본문 칸이 너무 줄어 처음엔 오른쪽 탭으로 */ };
+  return { r: 12, t, w: 320, h: Math.max(MIN_H, Math.min(640, H - t - 76)), mode: W < 768 ? "closed" : "win" /* 우리 글 계획은 처음부터 펼쳐 둔다(사장님 12/14). 휴대폰 폭만 오른쪽 탭으로 */ };
 };
 function parseWin(raw: string): Win {
   try {
@@ -76,8 +76,8 @@ export function CollectSidePanel({ plan, scenario, focus, questions, materials, 
   const key = `collectPanel:${viewer.id}`;
   const snap = useSyncExternalStore(subscribe, () => `${localStorage.getItem(key) ?? ""}\n${window.innerWidth}x${window.innerHeight}`, () => null);
   const [live, setLive] = useState<Win | null>(null);
-  const [purposeOpen, setPurposeOpen] = useState(false);
-  const [qOpen, setQOpen] = useState(false);
+  const [purposeOpen, setPurposeOpen] = useState(true);
+  const [qOpen, setQOpen] = useState(true);
   const win = snap === null ? null : fit(live ?? parseWin(snap.split("\n")[0]));
   const setWin = (next: Win) => {
     try { localStorage.setItem(key, JSON.stringify(next)); } catch {}

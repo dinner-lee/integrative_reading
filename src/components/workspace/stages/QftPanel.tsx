@@ -199,6 +199,18 @@ export function QftPanel() {
       storage.set("qft", data);
     }
     const map = data.get("questions");
+    /** 내 계획 질문 칸 뒤에 없는 줄만 붙인다(같은 글은 다시 넣지 않음, 1000자 넘으면 안 넣음). 바뀌었으면 true */
+    const addToMyPlan = (st: typeof storage, texts: string[]) => {
+      const plans = st.get("memberPlans"); const key = userKey(viewer.role, viewer.id);
+      let mine = plans.get(key); const previous = mine?.get("questions") ?? "";
+      const have = new Set(previous.split(/\r?\n/).map((l) => l.trim()));
+      const add = [...new Set(texts.map((t) => t.trim()))].filter((t) => t && !have.has(t));
+      const next = [previous.trimEnd(), ...add].filter(Boolean).join("\n");
+      if (!add.length || next.length > 1000) return false;
+      if (!mine) { mine = new LiveObject({ purpose: "", audience: "", questions: "" }); plans.set(key, mine); }
+      mine.set("questions", next);
+      return true;
+    };
     if (action === "focus") {
       data.set("focus", value); data.set("focusSource", extra === "recommended" ? "recommended" : "custom");
       trackDebounced("qft.focus", "qft.focus_set", { source: extra, chars: value.length }, { stage: "plan" });
@@ -221,6 +233,8 @@ export function QftPanel() {
       if (old >= 0) ids[old] = displaced;
       ids[rank] = value; data.set("selectedIds", ids);
       track("qft.pick", { questionId: value, fromRank: old + 1, toRank: rank + 1 }, { stage: "plan" });
+      // 순위에 넣으면 내 계획에도 바로 추가(사장님 12/14). 이미 있는 줄은 건너뛰고, 학생이 쓴 글은 그대로 두고 뒤에 붙인다
+      if (addToMyPlan(storage, [q.get("text")])) track("qft.apply", { questionIds: [value], mode: "auto" }, { stage: "plan" });
     } else if (action === "unpick") {
       data.set("selectedIds", data.get("selectedIds").map((id) => id === value ? "" : id));
       track("qft.pick", { questionId: value, toRank: 0 }, { stage: "plan" });
@@ -268,13 +282,7 @@ export function QftPanel() {
       data.set("reason", value); trackDebounced("qft.reason", "qft.reason_edit", { chars: value.length }, { stage: "plan" });
     } else if (action === "apply") {
       const texts = data.get("selectedIds").map((id) => map.get(id)?.get("text")).filter((v): v is string => !!v);
-      const plans = storage.get("memberPlans"); const key = userKey(viewer.role, viewer.id);
-      let mine = plans.get(key); const previous = mine?.get("questions") ?? "";
-      const next = [previous.trimEnd(), ...texts].filter(Boolean).join("\n");
-      if (!texts.length || next.length > 1000) return;
-      if (!mine) { mine = new LiveObject({ purpose: "", audience: "", questions: "" }); plans.set(key, mine); }
-      mine.set("questions", next);
-      track("qft.apply", { questionIds: data.get("selectedIds"), mode: "append" }, { stage: "plan" });
+      if (addToMyPlan(storage, texts)) track("qft.apply", { questionIds: data.get("selectedIds"), mode: "append" }, { stage: "plan" });
     }
   }, [viewer, sandbox]);
   const move = (id: string, target: string) => {
@@ -351,6 +359,8 @@ export function QftPanel() {
   const sorted = questions.filter((q) => q.mark !== "").length;
   const picked = selected.filter(Boolean).length;
   const myQuestions = (memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? "").split(/\r?\n/).map((t) => t.trim()).filter(Boolean);
+  /** 순위에 골랐지만 아직 내 계획에 없는 질문(모둠원이 순위를 고른 경우 등). 있으면 1-5 단추가 주황으로 깜빡인다 */
+  const applyLeft = selected.map((id) => questions.find((q) => q.id === id)?.text.trim() ?? "").filter((t) => t && !myQuestions.includes(t));
   return <div className="space-y-5">
     {block("focus", <>
       <p className="text-ink-3">상황을 읽고 떠오른 질문을 직접 만들어 자료 찾기로 이어 가요.</p>
@@ -443,7 +453,7 @@ export function QftPanel() {
     </>, undefined, `분류된 질문 ${sorted}개 · 고름 ${picked}/3 → 다음: ${STEP_GUIDE_CONTENT.apply.step}`)}
     {flow(`${STEP_GUIDE_CONTENT.priority.step}에서 고른 1~3위 질문이 ${STEP_GUIDE_CONTENT.apply.step}로 와요`)}
     {block("apply", <>
-      <span className="relative inline-block"><button type="button" disabled={!editable} data-blocked={!selected.some(Boolean)} onClick={() => { if (missing.check("plan.apply")) return; const previous = memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? ""; const addition = selected.map((id) => questions.find((q) => q.id === id)?.text ?? "").filter(Boolean); if ([previous.trimEnd(), ...addition].filter(Boolean).join("\n").length > 1000) { setMessage("질문 칸의 1000자 한도를 넘어 추가하지 못했어요. 기존 내용을 확인해 주세요."); return; } mutate("apply", ""); setMessage("고른 질문을 내 계획에 추가했어요."); }} className="cursor-pointer rounded-xl bg-primary px-4 py-2 text-on-primary disabled:opacity-50 data-[blocked=true]:opacity-50">고른 질문을 내 계획에 추가</button>{missing.bubble("plan.apply")}</span><p role="status">{message}</p>
+      <span className="relative inline-block">{applyLeft.length && editable ? <span aria-hidden data-apply-pulse className="pointer-events-none absolute -inset-1 rounded-2xl ring-4 ring-[#D97757] animate-ping motion-reduce:animate-none" /> : null}<button type="button" disabled={!editable} data-blocked={!selected.some(Boolean)} data-apply-left={applyLeft.length} onClick={() => { if (missing.check("plan.apply")) return; if (!applyLeft.length) { setMessage("고른 질문이 이미 내 계획에 모두 들어 있어요."); return; } const previous = memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? ""; if ([previous.trimEnd(), ...applyLeft].filter(Boolean).join("\n").length > 1000) { setMessage("질문 칸의 1000자 한도를 넘어 추가하지 못했어요. 기존 내용을 확인해 주세요."); return; } mutate("apply", ""); setMessage("고른 질문을 내 계획에 추가했어요."); }} className={`relative cursor-pointer rounded-xl px-4 py-2 transition-all duration-200 ease-out disabled:opacity-50 data-[blocked=true]:opacity-50 ${applyLeft.length ? "bg-[#D97757] font-semibold text-white shadow-[0_0_0_4px_rgba(217,119,87,0.35)]" : "bg-primary text-on-primary"}`}>{applyLeft.length ? `👉 고른 질문 ${applyLeft.length}개를 내 계획에 추가` : selected.some(Boolean) ? "✓ 고른 질문이 내 계획에 들어 있어요" : "고른 질문을 내 계획에 추가"}</button>{missing.bubble("plan.apply")}</span><p role="status">{message}</p>
       {myQuestions.length || cut ? <div data-my-plan className="rounded-xl bg-paper-2 px-4 py-3"><p className="mb-1 font-semibold">내 계획에 들어간 질문 {myQuestions.length}개</p>
         <ol className="list-decimal space-y-0.5 pl-5">{myQuestions.map((t, i) => <li key={i} className="group"><span className="flex items-baseline gap-2"><span className="min-w-0 flex-1">{t}</span>
           {editable ? <button type="button" aria-label="내 계획에서 빼기" title="내 계획에서 빼기 (5초 안에 되돌릴 수 있어요. 질문 목록에는 그대로 남아요)" onClick={() => { mutate("planCut", String(i)); setCut({ i, text: t, left: 5 }); }} className="shrink-0 cursor-pointer rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs opacity-0 transition-opacity duration-200 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">🗑</button> : null}</span></li>)}</ol>
