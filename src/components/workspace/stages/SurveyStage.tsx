@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { api } from "@/lib/client/api";
 import { SCALE_LABELS, SURVEY_SECTIONS, surveyItems, type SurveyItem, type SurveyKind } from "@/lib/survey-items";
 import { useRoomCtx } from "../context";
+import { GO_STAGE } from "../Missing";
 
 export function SurveyStage({ stage }: { stage: "presurvey" | "postsurvey" }) {
   const { stageModes, viewer, canEdit } = useRoomCtx();
@@ -180,6 +181,11 @@ function InAppSurvey({ kind, editable }: { kind: SurveyKind; editable: boolean }
 
       <div className="panel space-y-2 p-4">
         {error && <p role="alert" className="text-sm font-semibold text-bad">{error}</p>}
+        {editable && submittedAt && kind === "pre" && (
+          <button type="button" data-testid="survey-next" onClick={() => { window.dispatchEvent(new CustomEvent(GO_STAGE, { detail: "plan" })); window.scrollTo({ top: 0 }); }} className="w-full cursor-pointer rounded-xl bg-ok px-6 py-3 text-lg font-semibold text-white">
+            다음 단계로 → 계획하기
+          </button>
+        )}
         {editable && (
           <button type="button" onClick={submit} disabled={busy} data-testid="survey-submit" className="w-full cursor-pointer rounded-xl bg-primary px-6 py-3 text-lg font-semibold text-on-primary disabled:opacity-60">
             {busy ? "제출 중…" : submittedAt ? "다시 제출하기" : "제출하기"} ({answered}/{items.length})
