@@ -131,6 +131,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
 
   useEffect(() => {
     reduced.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const box = svg.current?.getBoundingClientRect(); if (box?.width) sizeRef.current = { width: box.width, height: box.height }; // 미리 돌릴 때 진짜 창 크기로
     let seed = 1;
     const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
     // 「처음으로」: 앞 자리를 버리고 처음 배치(같은 씨앗)부터 다시. 확대·회전도 처음으로
@@ -179,7 +180,8 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     // 화면 기준 겹침 막기(낱말 지도): 구 크기는 화면 픽셀로 고정이라 세계 좌표 충돌만으로는 확대 배율·3D 원근에 따라 겹친다.
     // 지금 맞춤 배율로 화면에서 두 구가 반지름 합 + 4px 보다 가까우면 세계 좌표에서 밀어낸다(3D 는 처음 보는 방향의 원근 f 까지 넣어서)
     // ponytail: separateScreen 은 아래에 선언되지만 힘은 tick 때(선언 뒤) 불리므로 괜찮다
-    if (sphere) simulation.force("screen", (alpha: number) => { if (view.current.target && autoFit.current && alpha <= 0.2) separateScreen(view.current.target, 1, 0.4, 4); });
+    let warming = false; // 미리 돌리는 동안(창 크기·배율이 아직 맞춰지기 전)에는 화면 기준 밀기를 끈다
+    if (sphere) simulation.force("screen", (alpha: number) => { if (!warming && view.current.target && autoFit.current && alpha <= 0.2) separateScreen(view.current.target, 1, 0.4, 4); });
     sim.current = simulation;
     // 3D 낱말 지도 첫 배치: 화면에서 실제로 겹친 구를 프레임을 그리기 직전에 몇 번 더 밀어낸다.
     // 시뮬레이션 힘(충돌·묶음 당김)만으로는 30구가 45쌍 겹친 채 6~8초 걸리므로, 첫 2.5초는 여러 번·세게,
@@ -210,9 +212,19 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       }
       return moved;
     };
-    if (reduced.current) simulation.tick(300);
+    // 묶음 영역끼리 겹치면 둘레 원을 넓혀 시뮬레이션을 다시 깨운다. 겹쳐서 다시 깨웠으면 true
+    const ringStep = (m: NonNullable<typeof model.current>) => {
+      if (anchorR && !ringDone && simulation.alpha() < 0.08 && ringK < 4) {
+        const geo = groupIds.map((g) => { const ms = m.points.filter((p) => p.group === g && !p.ghost && !(p.fx != null)); const cx = ms.reduce((t, p) => t + p.x, 0) / (ms.length || 1), cy = ms.reduce((t, p) => t + p.y, 0) / (ms.length || 1); return { cx, cy, r: Math.max(0, ...ms.map((p) => Math.hypot(p.x - cx, p.y - cy))) + 150 }; });
+        let clash = false;
+        for (let i = 0; i < geo.length && !clash; i++) for (let j = i + 1; j < geo.length; j++) if (Math.hypot(geo[i].cx - geo[j].cx, geo[i].cy - geo[j].cy) < geo[i].r + geo[j].r) { clash = true; break; }
+        if (!clash) ringDone = true;
+        else { ringK *= 1.35; simulation.force("x", forceX<Point>((p) => anchor(p, "x")).strength(pull)).force("y", forceY<Point>((p) => anchor(p, "y")).strength(pull)); simulation.alpha(0.3); return true; }
+      }
+      return false;
+    };
     let raf = 0;
-    const tick = () => {
+    const step = () => {
       const m = model.current;
       if (!m) return;
       if (!reduced.current && simulation.alpha() > simulation.alphaMin()) simulation.tick();
@@ -246,17 +258,11 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       }
       // 묶음 영역끼리 겹치면(중심 거리 < 두 묶음 반지름 합) 둘레 원을 넓혀 다시 민다 — 큰 묶음이 작은 묶음을 감싸지 않게
       // (화면 겹침 풀기보다 먼저 — 둘레 원을 넓히며 시뮬레이션을 다시 깨워도 같은 프레임에서 겹침을 풀기 위해)
-      if (anchorR && !ringDone && simulation.alpha() < 0.08 && ringK < 4) {
-        const geo = groupIds.map((g) => { const ms = m.points.filter((p) => p.group === g && !p.ghost && !(p.fx != null)); const cx = ms.reduce((t, p) => t + p.x, 0) / (ms.length || 1), cy = ms.reduce((t, p) => t + p.y, 0) / (ms.length || 1); return { cx, cy, r: Math.max(0, ...ms.map((p) => Math.hypot(p.x - cx, p.y - cy))) + 150 }; });
-        let clash = false;
-        for (let i = 0; i < geo.length && !clash; i++) for (let j = i + 1; j < geo.length; j++) if (Math.hypot(geo[i].cx - geo[j].cx, geo[i].cy - geo[j].cy) < geo[i].r + geo[j].r) { clash = true; break; }
-        if (!clash) ringDone = true;
-        else { ringK *= 1.35; simulation.force("x", forceX<Point>((p) => anchor(p, "x")).strength(pull)).force("y", forceY<Point>((p) => anchor(p, "y")).strength(pull)); simulation.alpha(0.3); }
-      }
+      ringStep(m);
       // 3D 낱말 지도: 화면 맞춤 배율로 실제 겹친 쌍을 그리기 전에 밀어낸다.
       // 힘들이 구를 다시 밀어 넣으므로 2.5초에서 끊지 않고, 시뮬레이션이 도는 동안(alpha > alphaMin)은 계속 여러 번·세게 민다.
       // (autoFit 은 학생이 끌거나 확대하면 꺼지므로 그때의 동작은 그대로다)
-      if (sphere && dimensionRef.current === 3 && autoFit.current && m.points.length) {
+      if (sphere && autoFit.current && m.points.length) {
         const strong = warm3d() || simulation.alpha() > simulation.alphaMin();
         if (separateScreen(v.scale, strong ? 10 : 1, strong ? 0.9 : 0.4, strong ? 8 : 4)) turned = turn();
       }
@@ -288,8 +294,17 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       data.links.forEach((l, i) => { const target = !highlighted || l.source === highlighted || l.target === highlighted ? 1 : 0.2; m.links[i] = reduced.current ? target : m.links[i] * 0.9 + target * 0.1; });
       const copiedPoints = turned;
       setSnapshot({ model: { points: copiedPoints, byId: new Map(copiedPoints.map((p) => [p.id, p])), opacity: new Map(m.opacity), links: [...m.links], label: new Map(m.label) }, view: { x: v.x, y: v.y, scale: v.scale, angle: v.angle, tilt: v.tilt } });
-      raf = requestAnimationFrame(tick);
     };
+    const tick = () => { step(); raf = requestAnimationFrame(tick); };
+    // 처음 열 때(앞 자리 없음): 화면에 그리기 전에 배치를 미리 충분히 돌려 자리 잡은 상태로 보여 준다(예전엔 흩어진 점이 5초쯤 요동쳤다).
+    // 묶음 둘레 원 넓히기도 미리 끝내고, 화면 겹침 풀기까지 몇 번 돌린 뒤 첫 장면을 그린다. 그 뒤 움직임은 작고 빨리(≈2.5초) 멈춘다.
+    if (!previous || reduced.current) {
+      warming = true;
+      for (let round = 0; round < 8; round++) { simulation.alpha(Math.max(simulation.alpha(), round ? 0.3 : 1)); simulation.tick(round ? 150 : 300); if (!ringStep(model.current!)) break; }
+      warming = false;
+      if (!reduced.current) for (let i = 0; i < 6; i++) step();
+    }
+    simulation.alphaDecay(1 - Math.pow(0.001, 1 / 150));
     raf = requestAnimationFrame(tick);
     return () => { cancelAnimationFrame(raf); simulation.stop(); sim.current = null; };
   }, [data, sphere, resetKey]);
