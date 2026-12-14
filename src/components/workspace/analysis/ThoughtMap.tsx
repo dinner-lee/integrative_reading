@@ -71,7 +71,7 @@ function convexHull<T extends { x: number; y: number }>(points: T[]): T[] {
   return [...half(ps), ...half([...ps].reverse())];
 }
 
-export function Graph({ data, selected, select, label = "생각 지도", sphere, dimension = 3, onBackground, ballScale = 1, onContext, faded, picked, fitInset, pins, onPin, onReset, resetKey = 0, nodeDrag = true }: { /** false = 구를 끌어도 옮기지 않고 빈 곳 끌기처럼 지도를 돌리기·옮기기(누르기·오른쪽 클릭은 그대로) */ nodeDrag?: boolean; /** 끌어 놓아 고정한 점(세계 좌표). 주면 놓은 자리에 고정되고(onPin, from = 끌기 전 자리), 안 주면 놓으면 다시 풀린다(생각 지도). loose = 그 자리에 두기만 하고 고정은 안 함(⌘Z 로 원래 자리에 돌려놓을 때) */ pins?: ReadonlyMap<string, { x: number; y: number; loose?: boolean }>; onPin?: (id: string, at: { x: number; y: number }, from: { x: number; y: number }) => void; /** 「⟲ 처음으로」 단추를 보이고 누르면 부른다. resetKey 가 바뀌면 처음 배치·확대·회전으로 다시 그린다 */ onReset?: () => void; resetKey?: number; /** 맞출 때 비워 둘 아래·오른쪽 화면 픽셀(지도 위에 떠 있는 설정 띠·확대 단추 자리) */ fitInset?: { bottom: number; right: number; top?: number }; data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; dimension?: 2 | 3; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number; /** 구를 오른쪽 마우스로 누르거나(터치: 길게) 했을 때 */ onContext?: (node: Node, x: number, y: number) => void; /** 흐리게 둘 점(낱말 지도: 고른 주제가 아닌 낱말) */ faded?: Set<string>; /** 주황 고리로 표시할 점(낱말 지도 「문장 만들기」에서 고른 낱말) */ picked?: ReadonlySet<string> }) {
+export function Graph({ data, selected, select, label = "생각 지도", sphere, dimension = 3, onBackground, ballScale = 1, onContext, faded, picked, fitInset, pins, onPin, onReset, resetKey = 0, nodeDrag = true, focusMode = false }: { /** 낱말 지도 「선택 노드 확대」: 구를 누르면 그 구를 가운데로, 2~3칸 이웃까지 화면에 꽉 차게 확대(나머지는 흐리게). 가운데 구를 다시 누르면 앞 보기로 */ focusMode?: boolean; /** false = 구를 끌어도 옮기지 않고 빈 곳 끌기처럼 지도를 돌리기·옮기기(누르기·오른쪽 클릭은 그대로) */ nodeDrag?: boolean; /** 끌어 놓아 고정한 점(세계 좌표). 주면 놓은 자리에 고정되고(onPin, from = 끌기 전 자리), 안 주면 놓으면 다시 풀린다(생각 지도). loose = 그 자리에 두기만 하고 고정은 안 함(⌘Z 로 원래 자리에 돌려놓을 때) */ pins?: ReadonlyMap<string, { x: number; y: number; loose?: boolean }>; onPin?: (id: string, at: { x: number; y: number }, from: { x: number; y: number }) => void; /** 「⟲ 처음으로」 단추를 보이고 누르면 부른다. resetKey 가 바뀌면 처음 배치·확대·회전으로 다시 그린다 */ onReset?: () => void; resetKey?: number; /** 맞출 때 비워 둘 아래·오른쪽 화면 픽셀(지도 위에 떠 있는 설정 띠·확대 단추 자리) */ fitInset?: { bottom: number; right: number; top?: number }; data: Pick<MapData, "nodes" | "links">; selected: string | null; select: (node: Node) => void; label?: string; sphere?: boolean; dimension?: 2 | 3; onBackground?: () => void; /** 구 크기 배율(서로의 상대 크기는 그대로) */ ballScale?: number; /** 구를 오른쪽 마우스로 누르거나(터치: 길게) 했을 때 */ onContext?: (node: Node, x: number, y: number) => void; /** 흐리게 둘 점(낱말 지도: 고른 주제가 아닌 낱말) */ faded?: Set<string>; /** 주황 고리로 표시할 점(낱말 지도 「문장 만들기」에서 고른 낱말) */ picked?: ReadonlySet<string> }) {
   const dimensionRef = useRef(dimension);
   useEffect(() => { dimensionRef.current = dimension; }, [dimension]);
   const projection = useRef(dimension === 3 ? 1 : 0);
@@ -93,6 +93,13 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   const ballRef = useRef(ballScale);
   useEffect(() => { ballRef.current = ballScale; }, [ballScale]);
   const resetSeen = useRef(resetKey);
+  // 「선택 노드 확대」: frames 동안 카메라를 목표로 끌어간다. prev = 누르기 전 보기(되돌릴 때 그대로)
+  type Cam = { x: number; y: number; scale: number; angle: number; tilt: number };
+  const focusRef = useRef<{ id: string; set: Set<string>; prev: Cam & { autoFit: boolean }; pos: Map<string, { x: number; y: number }>; base: number; frames: number; restoring?: boolean } | null>(null);
+  const [focusState, setFocusView] = useState<{ id: string; set: Set<string>; data: unknown; resetKey: number } | null>(null);
+  const focusView = focusState && focusState.data === data && focusState.resetKey === resetKey ? focusState : null; // 지도가 바뀌거나 「처음으로」면 저절로 풀린다
+  /** 화면 맞춤 여백(픽셀): 전체 맞춤과 「선택 노드 확대」가 같이 쓴다 */
+  const pads = () => { const inset = insetRef.current ?? { bottom: 0, right: 0 }; return { right: inset.right, padX: LABEL_W + 40 + inset.right, padTop: 50 + (inset.top ?? 0), padBottom: Math.max(40 + LABEL_PX * 1.2 * 2, inset.bottom + 64) }; }; // 64 = 큰 구 반지름 몫(점 중심만 재므로)
   useEffect(() => { insetRef.current = fitInset; }, [fitInset]);
   // 2D↔3D 를 바꾸면 원근이 달라져 화면 겹침이 바뀐다 → 살짝 다시 움직여 맞춘다
   useEffect(() => { sim.current?.alpha(Math.max(sim.current.alpha(), 0.3)); }, [dimension]);
@@ -127,6 +134,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     // 「처음으로」: 앞 자리를 버리고 처음 배치(같은 씨앗)부터 다시. 확대·회전도 처음으로
     const fresh = resetSeen.current !== resetKey;
     resetSeen.current = resetKey;
+    focusRef.current = null;
     if (fresh) { autoFit.current = true; Object.assign(view.current, { angle: 0, tilt: 0, spin: 0, tspin: 0, px: 0, py: 0 }); }
     const previous = fresh ? undefined : model.current?.byId;
     const radius = Math.sqrt(data.nodes.length * 3600 / Math.PI);
@@ -237,10 +245,9 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
         let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
         for (const p of turned) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
         const { width, height } = sizeRef.current;
-        const inset = insetRef.current ?? { bottom: 0, right: 0 };
-        const padX = LABEL_W + 40 + inset.right, padTop = 50 + (inset.top ?? 0), padBottom = Math.max(40 + LABEL_PX * 1.2 * 2, inset.bottom + 64); // 64 = 큰 구 반지름 몫(점 중심만 재므로)
+        const { right, padX, padTop, padBottom } = pads();
         const fit = clamp(Math.min(Math.max(width - padX, width * 0.35) / Math.max(x1 - x0, 1), Math.max(height - padTop - padBottom, height * 0.35) / Math.max(y1 - y0, 1)), 1 / 128, 2);
-        v.scale = v.target = fit; v.x = -((x0 + x1) / 2) * fit - inset.right / 2; v.y = -((y0 + y1) / 2) * fit - (padBottom - padTop) / 2;
+        v.scale = v.target = fit; v.x = -((x0 + x1) / 2) * fit - right / 2; v.y = -((y0 + y1) / 2) * fit - (padBottom - padTop) / 2;
       }
       // 묶음 영역끼리 겹치면(중심 거리 < 두 묶음 반지름 합) 둘레 원을 넓혀 다시 민다 — 큰 묶음이 작은 묶음을 감싸지 않게
       // (화면 겹침 풀기보다 먼저 — 둘레 원을 넓히며 시뮬레이션을 다시 깨워도 같은 프레임에서 겹침을 풀기 위해)
@@ -257,6 +264,24 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
         const strong = warm3d() || simulation.alpha() > simulation.alphaMin();
         if (separateScreen(v.scale, strong ? 10 : 1, strong ? 0.9 : 0.4, strong ? 8 : 4)) turned = turn();
       }
+      // 「선택 노드 확대」: 0.7초 동안 고른 구를 가운데로, 그 이웃 전체가 들어오게(돌아가는 동안·3D 도 투영된 자리로 매 프레임 다시 잰다). 되돌리기 = 누르기 전 보기로
+      const fo = focusRef.current;
+      if (fo && fo.frames > 0) {
+        fo.frames--;
+        let goal: Cam | null = fo.restoring ? fo.prev : null;
+        const c = fo.restoring ? undefined : turned.find((p) => p.id === fo.id);
+        if (c) {
+          let hx = 1, hy = 1;
+          for (const p of turned) if (fo.set.has(p.id)) { hx = Math.max(hx, Math.abs(p.x - c.x)); hy = Math.max(hy, Math.abs(p.y - c.y)); }
+          const { width, height } = sizeRef.current, { right, padX, padTop, padBottom } = pads();
+          // ponytail: 작은 지도에서 가장자리 구는 2칸 이웃이 지도 절반이라 「가운데 + 다 담기」를 지키면 오히려 작아진다 → 누를 때보다 최소 1.4배는 확대(먼 이웃 몇 개는 가장자리에 걸칠 수 있음, 흐리게 표시로 구분)
+          const s = clamp(Math.max(Math.min(Math.max(width - padX, width * 0.35) / (2 * hx), Math.max(height - padTop - padBottom, height * 0.35) / (2 * hy)), fo.base * 1.4), 1 / 128, 3);
+          goal = { x: -c.x * s - right / 2, y: -c.y * s - (padBottom - padTop) / 2, scale: s, angle: v.angle, tilt: v.tilt };
+        }
+        // 되돌리는 동안 구 자리도 누르기 전 자리로(확대 중엔 충돌 크기가 달라 배치가 흐트러진다)
+        if (fo.restoring) for (const p of m.points) { const q = fo.pos.get(p.id); if (q && p.fx == null) { const k = reduced.current ? 1 : 0.2; p.x += (q.x - p.x) * k; p.y += (q.y - p.y) * k; p.vx = 0; p.vy = 0; } }
+        if (goal) { const k = reduced.current ? 1 : 0.2; v.x += (goal.x - v.x) * k; v.y += (goal.y - v.y) * k; v.scale += (goal.scale - v.scale) * k; v.angle += (goal.angle - v.angle) * k; v.tilt += (goal.tilt - v.tilt) * k; v.target = v.scale; v.anchorX = 0; v.anchorY = 0; v.spin = 0; v.tspin = 0; }
+      } else if (fo?.restoring) { Object.assign(v, { x: fo.prev.x, y: fo.prev.y, scale: fo.prev.scale, target: fo.prev.scale, angle: fo.prev.angle, tilt: fo.prev.tilt }); for (const p of m.points) { const q = fo.pos.get(p.id); if (q && p.fx == null) { p.x = q.x; p.y = q.y; } } autoFit.current = fo.prev.autoFit; focusRef.current = null; }
       const next = reduced.current ? v.target : v.scale * 0.85 + v.target * 0.15;
       const ratio = next / v.scale;
       v.x = v.anchorX - (v.anchorX - v.x) * ratio; v.y = v.anchorY - (v.anchorY - v.y) * ratio; v.scale = next;
@@ -325,7 +350,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     // 위아래로 거의 옆면일 때(cos ≈ 0)는 세로 끌기가 깊이 방향이라 y 를 못 정한다 → 그때는 y 그대로
     return { x, y: Math.abs(Math.cos(vv.tilt)) > 0.2 ? (at.y / f + (-x * sa + z * ca) * Math.sin(vv.tilt)) / Math.cos(vv.tilt) : cur.y };
   };
-  const fade = (id: string) => (faded?.has(id) ? 0.15 : m?.byId.get(id)?.dashed ? 0.25 : 1);
+  const fade = (id: string) => (faded?.has(id) || (focusView && !focusView.set.has(id)) ? 0.15 : m?.byId.get(id)?.dashed ? 0.25 : 1);
   const dim = (p: Point) => (m?.opacity.get(p.id) ?? 1) * fade(p.id) * (p.depth === undefined ? 1 : 0.4 + 0.6 * p.depth); // 뒤로 간 구는 흐리게
   const emphasized = hover ?? selected;
   const labelFont = (p: Point) => LABEL_PX + (p.type === "q" ? 1 : 0);
@@ -365,7 +390,24 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   const bubble = emphasized ? m?.byId.get(emphasized) : undefined;
   const visible = (p: Point, margin = 30) => Math.abs(p.x * v.scale + v.x) < size.width / 2 + margin && Math.abs(p.y * v.scale + v.y) < size.height / 2 + margin;
   const zoomBy = (f: number) => { autoFit.current = false; const vv = view.current; vv.anchorX = 0; vv.anchorY = 0; vv.target = clamp(vv.target * f, 1 / 128, 8); };
-  const fitAll = () => { autoFit.current = true; view.current.angle = 0; view.current.tilt = 0; view.current.spin = 0; view.current.tspin = 0; };
+  const unfocus = () => { const f = focusRef.current; if (!f || f.restoring) return; focusRef.current = { ...f, restoring: true, frames: 42 }; setFocusView(null); };
+  /** 「선택 노드 확대」 켜짐: 구 누르기 = 그 구로 확대, 가운데 구 다시 누르기 = 앞 보기로. 꺼짐: 원래대로 고르기 */
+  const click = (p: Point) => {
+    if (!focusMode) return select(p);
+    const f = focusRef.current, vv = view.current;
+    if (f && !f.restoring && f.id === p.id) return unfocus();
+    // 이웃: 링크로 3칸까지 — 너무 많으면(16개 넘으면) 2칸까지만
+    const adj = new Map<string, string[]>();
+    for (const l of data.links) { adj.set(l.source, [...(adj.get(l.source) ?? []), l.target]); adj.set(l.target, [...(adj.get(l.target) ?? []), l.source]); }
+    const within = (depth: number) => { const seen = new Set([p.id]); let edge = [p.id]; for (let d = 0; d < depth; d++) { const next: string[] = []; for (const id of edge) for (const n of adj.get(id) ?? []) if (!seen.has(n)) { seen.add(n); next.push(n); } edge = next; } return seen; };
+    const three = within(3), set = three.size <= 16 ? three : within(2);
+    focusRef.current = { id: p.id, set, prev: f?.prev ?? { x: vv.x, y: vv.y, scale: vv.scale, angle: vv.angle, tilt: vv.tilt, autoFit: autoFit.current }, pos: f?.pos ?? new Map((model.current?.points ?? []).map((q) => [q.id, { x: q.x, y: q.y }])), base: f?.base ?? Math.max(vv.scale, vv.target), frames: 42 }; // 42프레임 ≈ 0.7초
+    autoFit.current = false;
+    setFocusView({ id: p.id, set, data, resetKey });
+    track("analyze2.wordmap_focus", { term: p.id, size: set.size }, { stage: "analyze" });
+  };
+  useEffect(() => { if (!focusMode) unfocus(); }, [focusMode]);
+  const fitAll = () => { focusRef.current = null; setFocusView(null); autoFit.current = true; view.current.angle = 0; view.current.tilt = 0; view.current.spin = 0; view.current.tspin = 0; };
   const zoomBtn = "flex h-10 min-w-10 cursor-pointer items-center justify-center rounded-full bg-[#343440] px-2 font-semibold text-white shadow-lg hover:bg-[#454552] focus-visible:outline-2 focus-visible:outline-orange-300";
   return <>
   <div className="absolute bottom-3 right-3 z-10 flex flex-col gap-1.5" role="group" aria-label={`${label} 확대·축소`}>
@@ -393,7 +435,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       else { view.current.x += e.clientX - g.lastX; view.current.y += e.clientY - g.lastY; }
     }
     g.lastX = e.clientX; g.lastY = e.clientY;
-  }} onPointerUp={(e) => { window.clearTimeout(press.current); const g = gesture.current; if (!g) return; const p = g.id ? model.current?.byId.get(g.id) : undefined; if (p) { if (g.moved && onPin && p.fx != null && p.fy != null) onPin(p.id, { x: p.fx, y: p.fy }, g.from ?? { x: p.x, y: p.y }); else { const at = pinsRef.current?.get(p.id); p.fx = at && !at.loose ? at.x : null; p.fy = at && !at.loose ? at.y : null; } sim.current?.alphaTarget(0); if (!g.moved) select(p); } else if (!g.id && !g.moved) onBackground?.(); if (g.id || performance.now() - (g.t ?? 0) > 80) { view.current.spin = 0; view.current.tspin = 0; } /* 멈췄다 놓으면 관성 없음 */ gesture.current = null; setTurning(false); if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }} onPointerCancel={() => { window.clearTimeout(press.current); const p = gesture.current?.id ? model.current?.byId.get(gesture.current.id) : undefined; if (p) { const at = pinsRef.current?.get(p.id); p.fx = at && !at.loose ? at.x : null; p.fy = at && !at.loose ? at.y : null; } sim.current?.alphaTarget(0); gesture.current = null; setTurning(false); }}>
+  }} onPointerUp={(e) => { window.clearTimeout(press.current); const g = gesture.current; if (!g) return; const p = g.id ? model.current?.byId.get(g.id) : undefined; if (p) { if (g.moved && onPin && p.fx != null && p.fy != null) onPin(p.id, { x: p.fx, y: p.fy }, g.from ?? { x: p.x, y: p.y }); else { const at = pinsRef.current?.get(p.id); p.fx = at && !at.loose ? at.x : null; p.fy = at && !at.loose ? at.y : null; } sim.current?.alphaTarget(0); if (!g.moved) click(p); } else if (!g.id && !g.moved) onBackground?.(); if (g.id || e.timeStamp - (g.t ?? 0) > 80) { view.current.spin = 0; view.current.tspin = 0; } /* 멈췄다 놓으면 관성 없음 */ gesture.current = null; setTurning(false); if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }} onPointerCancel={() => { window.clearTimeout(press.current); const p = gesture.current?.id ? model.current?.byId.get(gesture.current.id) : undefined; if (p) { const at = pinsRef.current?.get(p.id); p.fx = at && !at.loose ? at.x : null; p.fy = at && !at.loose ? at.y : null; } sim.current?.alphaTarget(0); gesture.current = null; setTurning(false); }}>
     {sphere ? (
       <defs>
         {/* 왼쪽 위에서 빛을 받는 구: 밝은 점 → 본래 색 → 가장자리 그늘. 어떤 색 위에도 겹쳐 쓴다 */}
@@ -423,7 +465,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
         return <g key={group}>{far.map((p) => <circle key={p.id} data-group-ring={group} cx={p.x} cy={p.y} r={rpx(p) * nodeScale + 5 / v.scale} fill="none" stroke={color} strokeWidth={4 / v.scale} opacity={0.85} pointerEvents="none" />)}<path data-group-region={group} d={`M${hull.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" L")}Z`} fill={color} stroke={color} strokeWidth={pad * 2} strokeLinejoin="round" strokeLinecap="round" opacity={0.13} pointerEvents="none" /></g>;
       })}
       {data.links.map((l, i) => { const a = m?.byId.get(l.source), b = m?.byId.get(l.target); if (!a || !b || (!visible(a, 300) && !visible(b, 300))) return null; const highlighted = (hover ?? selected) && (l.source === (hover ?? selected) || l.target === (hover ?? selected)); return <g key={i}><line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={highlighted ? "#D97757" : l.dotted ? "rgba(215,225,240,.9)" : "rgba(170,170,180,.5)"} style={{ transition: "stroke 160ms" }} pointerEvents="none" strokeWidth={((highlighted ? 2.5 : l.dotted ? 2.2 : 1.2) + (l.width ?? 0) * 5) / v.scale} strokeDasharray={l.dotted ? `${0.1 / v.scale} ${6 / v.scale}` : l.dashed ? `${7 / v.scale} ${6 / v.scale}` : undefined} strokeLinecap={l.dotted ? "round" : undefined} data-dotted={l.dotted || undefined} data-link={`${l.source}\t${l.target}`} data-dashed={l.dashed || undefined} opacity={(l.faint ? 0.6 : 1) * (m?.links[i] ?? 1) * Math.min(fade(l.source), fade(l.target)) * (a.depth === undefined ? 1 : 0.35 + 0.65 * ((a.depth + (b.depth ?? 0)) / 2))} />{l.title ? <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={12 / v.scale} pointerEvents="stroke"><title>{l.title}</title></line> : null}</g>; })}
-      {m?.points.map((p) => { if (!visible(p, 300)) return null; const radius = rpx(p), emphasis = (hover ?? selected) === p.id; return <g key={p.id} role="button" tabIndex={0} aria-label={`${p.kind ?? (p.type === "q" ? "질문" : "자료 문장")}: ${p.text}`} className="cursor-pointer outline-none" onPointerEnter={() => setHover(p.id)} onPointerLeave={() => { if (gesture.current?.id !== p.id) setHover(null); }} onFocus={() => setHover(p.id)} onBlur={() => setHover(null)} onContextMenu={(e) => { if (!onContext) return; e.preventDefault(); onContext(p, e.clientX, e.clientY); }} onPointerDown={(e) => { e.stopPropagation(); if (e.button !== 0) return; if (onContext && e.pointerType === "touch") { const x = e.clientX, y = e.clientY; window.clearTimeout(press.current); press.current = window.setTimeout(() => { const g = gesture.current; if (g && g.id === p.id && !g.moved) { g.moved = true; onContext(p, x, y); } }, 550); } const cur = model.current?.byId.get(p.id); gesture.current = { id: p.id, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false, from: cur ? { x: cur.x, y: cur.y } : undefined }; svg.current?.setPointerCapture(e.pointerId); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(p); } }}>
+      {m?.points.map((p) => { if (!visible(p, 300)) return null; const radius = rpx(p), emphasis = (hover ?? selected) === p.id; return <g key={p.id} role="button" tabIndex={0} aria-label={`${p.kind ?? (p.type === "q" ? "질문" : "자료 문장")}: ${p.text}`} className="cursor-pointer outline-none" onPointerEnter={() => setHover(p.id)} onPointerLeave={() => { if (gesture.current?.id !== p.id) setHover(null); }} onFocus={() => setHover(p.id)} onBlur={() => setHover(null)} onContextMenu={(e) => { if (!onContext) return; e.preventDefault(); onContext(p, e.clientX, e.clientY); }} onPointerDown={(e) => { e.stopPropagation(); if (e.button !== 0) return; if (onContext && e.pointerType === "touch") { const x = e.clientX, y = e.clientY; window.clearTimeout(press.current); press.current = window.setTimeout(() => { const g = gesture.current; if (g && g.id === p.id && !g.moved) { g.moved = true; onContext(p, x, y); } }, 550); } const cur = model.current?.byId.get(p.id); gesture.current = { id: p.id, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false, from: cur ? { x: cur.x, y: cur.y } : undefined }; svg.current?.setPointerCapture(e.pointerId); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); click(p); } }}>
         <circle cx={p.x} cy={p.y} r={(radius + 12) * nodeScale} fill="transparent" />
         {p.color ? (
           // 색은 낱말마다, 진하기(tone)가 낮으면 회색 쪽으로 섞는다
@@ -434,6 +476,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
         {sphere ? <circle cx={p.x} cy={p.y} r={radius * nodeScale} fill={`url(#${lightId})`} opacity={dim(p)} pointerEvents="none" /> : null}
         {p.dashed ? <circle data-below={p.id} cx={p.x} cy={p.y} r={radius * nodeScale} fill="none" stroke="#c4c4cf" strokeWidth={1.6 / v.scale} strokeDasharray={`${5 / v.scale} ${4 / v.scale}`} opacity={0.9} pointerEvents="none" /> : null}
         {pins?.get(p.id) && !pins.get(p.id)!.loose && !p.ghost ? <text data-pinned={p.id} x={p.x + radius * 0.62 * nodeScale} y={p.y - radius * 0.62 * nodeScale} fontSize={13 * nodeScale} textAnchor="middle" dominantBaseline="central" pointerEvents="none">📌</text> : null}
+        {focusView?.id === p.id ? <circle data-focus-center={p.id} cx={p.x} cy={p.y} r={radius * nodeScale + 7 / v.scale} fill="none" stroke="#D97757" strokeWidth={4 / v.scale} pointerEvents="none"><title>한 번 더 누르면 앞 보기로 돌아가요</title><animate attributeName="opacity" values="1;0.25;1" dur="1.4s" repeatCount="indefinite" /></circle> : null}
         {picked?.has(p.id) ? <circle data-picked={p.id} cx={p.x} cy={p.y} r={radius * nodeScale + 5 / v.scale} fill="none" stroke="#D97757" strokeWidth={4 / v.scale} pointerEvents="none" /> : null}
         {sphere && made.get(p.text) ? <g data-made={p.id} pointerEvents="none" opacity={m.opacity.get(p.id) ?? 1}><title>{`이 낱말로 만든 문장 ${made.get(p.text)}개`}</title><circle cx={p.x + radius * nodeScale * 0.72} cy={p.y - radius * nodeScale * 0.72} r={8 / v.scale} fill="#292933" stroke="#D97757" strokeWidth={1.5 / v.scale} /><text x={p.x + radius * nodeScale * 0.72} y={p.y - radius * nodeScale * 0.72} textAnchor="middle" dominantBaseline="central" fontSize={10 / v.scale} fontWeight={700} fill="#ffffff">{made.get(p.text)}</text></g> : null}
         {p.ghost ? <title>{`숨긴 낱말 「${p.text}」 — 누르면 되살릴 수 있어요`}</title> : null}
