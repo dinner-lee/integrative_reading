@@ -187,8 +187,8 @@ export function PickBar({ words, all, colorOf, onRemove, onClear, onRelated, onA
   useEffect(() => {
     let raf = 0, last = "";
     const tick = () => {
-      const m = document.querySelector("[data-testid=wordmap-window]")?.getBoundingClientRect();
-      const sig = m ? `${m.left}|${m.top}|${m.width}|${m.height}|${window.innerWidth}|${window.innerHeight}` : "";
+      const rects = ["wordmap-window", "basket-aside", "sentence-pickbar"].map((id) => document.querySelector(`[data-testid=${id}]`)?.getBoundingClientRect());
+      const sig = rects.map((r) => r ? `${r.left}|${r.top}|${r.width}|${r.height}` : "").join(";") + `|${window.innerWidth}|${window.innerHeight}`;
       if (sig !== last) { last = sig; relayout((n) => n + 1); }
       raf = requestAnimationFrame(tick);
     };
@@ -221,8 +221,10 @@ export function PickBar({ words, all, colorOf, onRemove, onClear, onRelated, onA
   const map = document.querySelector("[data-testid=wordmap-window]")?.getBoundingClientRect();
   const W = window.innerWidth, H = window.innerHeight, leftWidth = map ? Math.min(380, map.left - 16) : 0;
   const pw = leftWidth >= 280 ? leftWidth : Math.min(380, W - 16);
-  const x = map && leftWidth >= 280 ? map.left - 8 - pw : map && map.right + 8 + pw <= W - 8 ? map.right + 8 : Math.max(8, W - pw - 16);
-  const y = map && map.height > 0 ? Math.max(8, map.top) : 80;
+  const pickHeight = document.querySelector("[data-testid=sentence-pickbar]")?.getBoundingClientRect().height || 160;
+  const aboveMap = !!map && leftWidth < 280 && map.top - 8 - pickHeight >= 8;
+  const x = map && leftWidth >= 280 ? map.left - 8 - pw : map && aboveMap ? Math.max(8, Math.min(map.left, W - pw - 8)) : map && map.right + 8 + pw <= W - 8 ? map.right + 8 : Math.max(8, W - pw - 16);
+  const y = map && aboveMap ? Math.max(8, map.top - 8 - pickHeight) : map && map.height > 0 ? Math.max(8, map.top) : 80;
   return createPortal(
     <motion.section role="dialog" aria-label="문장 만드는 중" data-testid="sentence-pickbar" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={{ duration: 0.2 }} className="fixed z-[58] text-[12px] text-ink" style={{ left: x, top: y, width: pw, display: hidden ? "none" : undefined }}>
       {below}
@@ -667,7 +669,7 @@ function SidePanel({ open, onClose, title, children }: { open: boolean; onClose:
     if (!open) return;
     let raf = 0, last = "";
     const tick = () => {
-      const rects = ["wordmap-window", "sentence-pickbar"].map((id) => document.querySelector(`[data-testid=${id}]`)?.getBoundingClientRect());
+      const rects = ["wordmap-window", "basket-aside", "sentence-pickbar"].map((id) => document.querySelector(`[data-testid=${id}]`)?.getBoundingClientRect());
       const sig = rects.map((r) => r ? `${r.left}|${r.top}|${r.width}|${r.height}` : "").join(";") + `|${window.innerWidth}|${window.innerHeight}`;
       if (sig !== last) { last = sig; relayout((n) => n + 1); }
       raf = requestAnimationFrame(tick);
@@ -687,6 +689,7 @@ function SidePanel({ open, onClose, title, children }: { open: boolean; onClose:
   let w = Math.min(Math.max(g?.w ?? 520, 380), W - 16), h = Math.min(Math.max(g?.h ?? H - 32, 600), H - 16);
   let x = !g ? 16 : g.x < W / 2 ? Math.max(8, g.x + g.w - w) : Math.min(g.x, W - w - 8), y = g ? Math.min(Math.max(8, g.y + g.h - h), H - h - 8) : 16;
   const map = document.querySelector("[data-testid=wordmap-window]")?.getBoundingClientRect();
+  const basket = document.querySelector("[data-testid=basket-aside]")?.getBoundingClientRect();
   const pickbar = document.querySelector("[data-testid=sentence-pickbar]")?.getBoundingClientRect();
   if (map && pickbar && pickbar.width > 0 && pickbar.right <= map.left + 1) {
     if (pickbar.left - 16 >= 380) { w = 380; x = pickbar.left - 8 - w; }
@@ -695,6 +698,10 @@ function SidePanel({ open, onClose, title, children }: { open: boolean; onClose:
       w = pickbar.width; x = pickbar.left; h = Math.min(600, Math.max(above, below));
       y = above >= below ? pickbar.top - 8 - h : pickbar.bottom + 8;
     }
+  } else if (map && pickbar && pickbar.width > 0 && pickbar.bottom <= map.top - 7) {
+    const right = Math.max(map.right, basket?.right ?? map.right) + 8;
+    if (W - 8 - right >= 280) { x = right; w = Math.min(380, W - 8 - right); y = 8; h = H - 16; }
+    else if (pickbar.top - 16 >= 220) { x = pickbar.left; w = pickbar.width; y = 8; h = pickbar.top - 16; }
   }
   return createPortal(
     <motion.section
