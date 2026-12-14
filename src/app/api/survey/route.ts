@@ -4,6 +4,7 @@ import { ApiError, handle, requireStudent } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { logEvent } from "@/lib/log";
 import { surveyItems, validAnswer, type SurveyKind } from "@/lib/survey-items";
+import { isSandbox } from "@/lib/sandbox";
 
 const Kind = z.enum(["pre", "post"]);
 
@@ -15,7 +16,12 @@ function kindOf(req: Request): SurveyKind {
 export const GET = handle(async (req: Request) => {
   const st = await requireStudent();
   const kind = kindOf(req);
-  const r = await db.surveyResponse.findUnique({ where: { studentId_kind: { studentId: st.id, kind } } });
+  let r = await db.surveyResponse.findUnique({ where: { studentId_kind: { studentId: st.id, kind } } });
+  // 시험용 반(88888): 사전 설문은 예시 답으로 이미 제출된 상태로 시작한다(시연·시험 때 78문항을 매번 누르지 않게). 연구 내보내기에서는 이 반이 빠진다.
+  if (!r && kind === "pre" && isSandbox(st.classroom)) {
+    const answers = Object.fromEntries(surveyItems("pre").map((it, i) => [it.id, it.scale === "S10" ? 5 + (i % 4) : 2 + (i % 3)]));
+    r = await db.surveyResponse.create({ data: { studentId: st.id, classroomId: st.classroomId, kind, answers, submittedAt: new Date() } });
+  }
   return NextResponse.json({ answers: (r?.answers as Record<string, number>) ?? {}, submittedAt: r?.submittedAt ?? null });
 });
 
