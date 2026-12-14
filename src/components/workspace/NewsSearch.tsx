@@ -441,9 +441,9 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
           </select>
           </span>
         ) : null}
-        {busy ? <Button type="button" className="shrink-0 cursor-pointer whitespace-nowrap" aria-label="취소" onClick={() => controller.current?.abort()}>✕ 취소</Button> : <Button type="submit" variant="primary" className="shrink-0 cursor-pointer whitespace-nowrap" disabled={!!run}>
+        <Button type="submit" variant="primary" className="shrink-0 cursor-pointer whitespace-nowrap" disabled={!!busy || !!run}>
           <Search size={15} /> 찾기
-        </Button>}
+        </Button>
         {cancelNote ? <span className="text-ink-3 text-[12px]" data-testid="news-cancel-note">취소했어요</span> : null}
         <div className="order-last flex basis-full">
           <Chips label="제외할 단어" tone="bad" words={s.ex} onChange={(ex) => write(storeKey, { ex })} pending={typing.ex} onPending={(v) => setTyping((t) => ({ ...t, ex: v }))} placeholder="이 말이 든 기사는 빼요 — Enter·쉼표로 여러 개" disabled={!!run} />
