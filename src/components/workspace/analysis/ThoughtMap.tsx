@@ -104,7 +104,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   const pads = () => { const inset = insetRef.current ?? { bottom: 0, right: 0 }; return { right: inset.right, padX: LABEL_W + 40 + inset.right, padTop: 50 + (inset.top ?? 0), padBottom: Math.max(40 + LABEL_PX * 1.2 * 2, inset.bottom + 64) }; }; // 64 = 큰 구 반지름 몫(점 중심만 재므로)
   useEffect(() => { insetRef.current = fitInset; }, [fitInset]);
   // 2D↔3D 를 바꾸면 원근이 달라져 화면 겹침이 바뀐다 → 살짝 다시 움직여 맞춘다
-  useEffect(() => { sim.current?.alpha(Math.max(sim.current.alpha(), 0.3)); }, [dimension]);
+  useEffect(() => { if (dimension === 3) sim.current?.alpha(Math.max(sim.current.alpha(), 0.3)); }, [dimension]);
   // 고정이 바뀌면(놓기·고정 풀기·⌘Z) 지금 점들에 그대로 옮기고 살짝 다시 움직여 둘레가 맞춰지게 한다
   useEffect(() => {
     pinsRef.current = pins;
@@ -114,7 +114,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     sim.current?.alpha(Math.max(sim.current.alpha(), 0.3));
   }, [pins]);
   const [hover, setHover] = useState<string | null>(null);
-  const [snapshot, setSnapshot] = useState<{ model: { points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null; view: { x: number; y: number; scale: number; angle: number; tilt: number } }>({ model: null, view: { x: 0, y: 0, scale: 1, angle: 0, tilt: 0 } });
+  const [snapshot, setSnapshot] = useState<{ model: { points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null; view: { x: number; y: number; scale: number; angle: number; tilt: number; bk?: number } }>({ model: null, view: { x: 0, y: 0, scale: 1, angle: 0, tilt: 0 } });
   const [size, setSize] = useState({ width: 600, height: 440 });
   // 구는 창이 작으면(떠 있는 작은 창) 같이 줄여서 서로 덜 가린다
   const rpx = (p: { degree: number; size?: number; r?: number; k?: number }) => radiusPx(p) * (p.k ?? 1) * ballScale * (sphere ? clamp(Math.min(size.width, size.height) / 420, 0.5, 1) : 1);
@@ -131,7 +131,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
 
   useEffect(() => {
     reduced.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const box = svg.current?.getBoundingClientRect(); if (box?.width) sizeRef.current = { width: box.width, height: box.height }; // 미리 돌릴 때 진짜 창 크기로
+    const box = svg.current; if (box?.clientWidth) sizeRef.current = { width: box.clientWidth, height: box.clientHeight }; // 열리는 애니메이션의 확대·축소에 안 흔들리는 배치 크기 // 미리 돌릴 때 진짜 창 크기로
     let seed = 1;
     const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
     // 「처음으로」: 앞 자리를 버리고 처음 배치(같은 씨앗)부터 다시. 확대·회전도 처음으로
@@ -181,13 +181,37 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     // 지금 맞춤 배율로 화면에서 두 구가 반지름 합 + 4px 보다 가까우면 세계 좌표에서 밀어낸다(3D 는 처음 보는 방향의 원근 f 까지 넣어서)
     // ponytail: separateScreen 은 아래에 선언되지만 힘은 tick 때(선언 뒤) 불리므로 괜찮다
     let warming = false; // 미리 돌리는 동안(창 크기·배율이 아직 맞춰지기 전)에는 화면 기준 밀기를 끈다
-    if (sphere) simulation.force("screen", (alpha: number) => { if (!warming && view.current.target && autoFit.current && alpha <= 0.2) separateScreen(view.current.target, 1, 0.4, 4); });
+    // flatW: 2D 평면에서 구 1화면픽셀 = 세계 좌표 몇(0 = 3D)
+    let flatW = 0;
+    if (sphere) simulation.force("screen", (alpha: number) => { if (warming) return; if (flatW) sepFlat(1, 0.5); else if (view.current.target && autoFit.current && alpha <= 0.2) separateScreen(view.current.target, 1, 0.4, 4); });
     sim.current = simulation;
     // 3D 낱말 지도 첫 배치: 화면에서 실제로 겹친 구를 프레임을 그리기 직전에 몇 번 더 밀어낸다.
     // 시뮬레이션 힘(충돌·묶음 당김)만으로는 30구가 45쌍 겹친 채 6~8초 걸리므로, 첫 2.5초는 여러 번·세게,
     // 그 뒤에도 시뮬레이션이 도는 동안 약하게 돌려 「겹침 0쌍」을 유지한다. 2D(dimension 2)에는 쓰지 않는다.
-    const warmStart = performance.now();
-    const warm3d = () => performance.now() - warmStart < 2500;
+    // 2D 평면: 구 크기는 세계 좌표로 고정(flatW)이라 겹침을 세계 좌표에서 끝까지 풀 수 있다(지도 테두리 제한 없음 — 넓어지면 화면 맞춤이 같이 작아진다)
+    const sepFlat = (passes: number, strength: number) => {
+      if (!flatW) return false;
+      const pk = clamp(Math.min(sizeRef.current.width, sizeRef.current.height) / 420, 0.5, 1) * ballRef.current;
+      const list = points.filter((p) => !p.ghost).map((p) => ({ p, r: radiusPx(p) * pk * flatW }));
+      let moved = false;
+      for (let pass = 0; pass < passes; pass++) {
+        let passMoved = false;
+        for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+          const a = list[i], b = list[j], dx = b.p.x - a.p.x, dy = b.p.y - a.p.y, d = Math.hypot(dx, dy) || 0.01, need = a.r + b.r + 5 * flatW;
+          if (d >= need) continue;
+          const af = a.p.fx == null, bf = b.p.fx == null;
+          if (!af && !bf) continue;
+          const push = (need - d) * strength * (af && bf ? 0.5 : 1), ux = dx / d, uy = dy / d;
+          if (af) { a.p.x -= ux * push; a.p.y -= uy * push; }
+          if (bf) { b.p.x += ux * push; b.p.y += uy * push; }
+          moved = passMoved = true;
+        }
+        if (!passMoved) break;
+      }
+      return moved;
+    };
+    let warmup = false; // 미리 돌리는 동안만 겹침을 여러 번·세게 푼다
+    let tween: { f: number; from: Map<string, { x: number; y: number }>; to: Map<string, { x: number; y: number }> } | null = null; // 다시 배치될 때 옛 자리 → 새 자리로 부드럽게
     const separateScreen = (s: number, passes: number, strength: number, margin: number) => {
       const proj = projection.current, ext = view.current.ext || 1, cam = ext * CAMERA;
       const pk = clamp(Math.min(sizeRef.current.width, sizeRef.current.height) / 420, 0.5, 1) * ballRef.current * zoomBoost(s);
@@ -228,6 +252,11 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       const m = model.current;
       if (!m) return;
       if (!reduced.current && simulation.alpha() > simulation.alphaMin()) simulation.tick();
+      if (tween) { // 0.4초(24프레임) 동안 옛 자리에서 새 자리로
+        const t = ++tween.f / 24, k = t >= 1 ? 1 : 1 - Math.pow(1 - t, 3);
+        for (const p of m.points) { const a = tween.from.get(p.id), b = tween.to.get(p.id); if (a && b && p.fx == null) { p.x = a.x + (b.x - a.x) * k; p.y = a.y + (b.y - a.y) * k; } }
+        if (t >= 1) tween = null;
+      }
       const v = view.current;
       // 돌린 각도만큼 위치만 돌린다(글자·구의 빛 방향은 그대로). 그릴 때는 이 돌린 좌표만 쓴다
       // 방향키로 옮긴 거리를 0.1초쯤에 걸쳐 따라간다
@@ -258,12 +287,15 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       }
       // 묶음 영역끼리 겹치면(중심 거리 < 두 묶음 반지름 합) 둘레 원을 넓혀 다시 민다 — 큰 묶음이 작은 묶음을 감싸지 않게
       // (화면 겹침 풀기보다 먼저 — 둘레 원을 넓히며 시뮬레이션을 다시 깨워도 같은 프레임에서 겹침을 풀기 위해)
+      if (sphere && dimensionRef.current === 2) { if (!flatW) flatW = zoomBoost(v.scale) / v.scale; } else flatW = 0;
       ringStep(m);
       // 3D 낱말 지도: 화면 맞춤 배율로 실제 겹친 쌍을 그리기 전에 밀어낸다.
       // 힘들이 구를 다시 밀어 넣으므로 2.5초에서 끊지 않고, 시뮬레이션이 도는 동안(alpha > alphaMin)은 계속 여러 번·세게 민다.
       // (autoFit 은 학생이 끌거나 확대하면 꺼지므로 그때의 동작은 그대로다)
-      if (sphere && autoFit.current && m.points.length) {
-        const strong = warm3d() || simulation.alpha() > simulation.alphaMin();
+      if (tween) { /* 옮겨 가는 동안은 밀지 않는다 */ }
+      else if (flatW) { if (sepFlat(10, 0.9)) turned = turn(); }
+      else if (sphere && autoFit.current && m.points.length) {
+        const strong = warmup || simulation.alpha() > simulation.alphaMin();
         if (separateScreen(v.scale, strong ? 10 : 1, strong ? 0.9 : 0.4, strong ? 8 : 4)) turned = turn();
       }
       // 「선택 노드 확대」: 0.7초 동안 고른 구를 가운데로, 그 이웃 전체가 들어오게(돌아가는 동안·3D 도 투영된 자리로 매 프레임 다시 잰다). 되돌리기 = 누르기 전 보기로
@@ -293,16 +325,20 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       for (const p of m.points) { const target = !highlighted || adjacent.has(p.id) ? 1 : 0.2; const old = m.opacity.get(p.id) ?? 1; m.opacity.set(p.id, reduced.current ? target : old * 0.9 + target * 0.1); const labelTarget = p.id === highlighted ? 15 : 0; m.label.set(p.id, reduced.current ? labelTarget : (m.label.get(p.id) ?? 0) * 0.9 + labelTarget * 0.1); }
       data.links.forEach((l, i) => { const target = !highlighted || l.source === highlighted || l.target === highlighted ? 1 : 0.2; m.links[i] = reduced.current ? target : m.links[i] * 0.9 + target * 0.1; });
       const copiedPoints = turned;
-      setSnapshot({ model: { points: copiedPoints, byId: new Map(copiedPoints.map((p) => [p.id, p])), opacity: new Map(m.opacity), links: [...m.links], label: new Map(m.label) }, view: { x: v.x, y: v.y, scale: v.scale, angle: v.angle, tilt: v.tilt } });
+      setSnapshot({ model: { points: copiedPoints, byId: new Map(copiedPoints.map((p) => [p.id, p])), opacity: new Map(m.opacity), links: [...m.links], label: new Map(m.label) }, view: { x: v.x, y: v.y, scale: v.scale, angle: v.angle, tilt: v.tilt, bk: flatW ? flatW * v.scale : undefined } });
     };
     const tick = () => { step(); raf = requestAnimationFrame(tick); };
-    // 처음 열 때(앞 자리 없음): 화면에 그리기 전에 배치를 미리 충분히 돌려 자리 잡은 상태로 보여 준다(예전엔 흩어진 점이 5초쯤 요동쳤다).
-    // 묶음 둘레 원 넓히기도 미리 끝내고, 화면 겹침 풀기까지 몇 번 돌린 뒤 첫 장면을 그린다. 그 뒤 움직임은 작고 빨리(≈2.5초) 멈춘다.
-    if (!previous || reduced.current) {
-      warming = true;
-      for (let round = 0; round < 8; round++) { simulation.alpha(Math.max(simulation.alpha(), round ? 0.3 : 1)); simulation.tick(round ? 150 : 300); if (!ringStep(model.current!)) break; }
-      warming = false;
-      if (!reduced.current) for (let i = 0; i < 6; i++) step();
+    // 화면에 그리기 전에 배치를 미리 끝까지 돌려 자리 잡은 상태로 보여 준다(예전엔 흩어진 점이 5초쯤 요동치고, 자료가 바뀔 때마다 다시 요동쳤다).
+    // 묶음 둘레 원 넓히기·겹침 풀기도 미리 끝낸다. 앞 자리가 있으면(다시 배치) 옛 자리에서 새 자리로 0.4초에 걸쳐 부드럽게 옮긴다.
+    const before = previous ? new Map(points.map((p) => [p.id, { x: p.x, y: p.y }])) : null;
+    warming = true;
+    for (let round = 0; round < 8; round++) { if (round) simulation.alpha(0.3); simulation.tick(300); if (!ringStep(model.current!)) break; }
+    warming = false;
+    if (!reduced.current) { warmup = true; step(); if (flatW) sepFlat(120, 0.9); else for (let i = 0; i < 8; i++) { simulation.alpha(0.2); for (let k = 0; k < 4; k++) step(); } simulation.alpha(0); for (let i = 0; i < 6; i++) step(); warmup = false; } // 3D: 화면 겹침 풀기와 시뮬레이션을 번갈아(서로 밀어 줘야 더 잘 풀린다)
+    if (before && !reduced.current) {
+      const to = new Map(points.map((p) => [p.id, { x: p.x, y: p.y }])), from = new Map<string, { x: number; y: number }>();
+      for (const p of points) { const o = before.get(p.id); if (o) { from.set(p.id, o); if (p.fx == null) { p.x = o.x; p.y = o.y; } } }
+      tween = { f: 0, from, to };
     }
     simulation.alphaDecay(1 - Math.pow(0.001, 1 / 150));
     raf = requestAnimationFrame(tick);
@@ -348,7 +384,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   }, [sphere]);
 
   const m = snapshot.model, v = snapshot.view;
-  const boost = zoomBoost(v.scale);
+  const boost = v.bk ?? zoomBoost(v.scale); // 2D 평면: 구는 세계 좌표 크기로 고정(확대·축소에 비례) — 많아도 서로 안 겹치게 지도가 넓어진다
   const nodeScale = boost / v.scale; // 화면 픽셀 → 세계 좌표
   const pos = (event: React.PointerEvent) => { const rect = event.currentTarget.getBoundingClientRect(); return { x: (event.clientX - rect.left - rect.width / 2 - v.x) / v.scale, y: (event.clientY - rect.top - rect.height / 2 - v.y) / v.scale }; };
   /** 구를 끌 때: 화면에서 가리킨 자리 → 돌리기 전 x,y (그 구의 깊이는 그대로 둔다) */
