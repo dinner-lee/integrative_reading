@@ -65,3 +65,19 @@ def test_deep_ranks_by_meaning_and_falls_back(monkeypatch):
     monkeypatch.setattr(mining, "get_embedding_model", lambda: (_ for _ in ()).throw(OSError("모델 없음")))
     bad = phrase_map([], DOCS, settings={"method": "deep"})
     assert bad["methodUsed"] == "tfidf" and "뜻 모델" in bad["notice"] and bad["nodes"]
+
+
+def test_lda_params_and_distinctiveness_scale(monkeypatch):
+    import phrases
+
+    monkeypatch.setattr(phrases, "LDA_MIN_SENTENCES", 30)
+    base = {"method": "lda", "topics": 2}
+    a = phrase_map([], DOCS, settings=base)
+    d = {n["id"]: n["distinctiveness"] for n in a["nodes"]}
+    assert d["철근 배근"] > 0.6 and d["김치찌개 육수"] > 0.6  # 한 주제에만 나오는 말은 높다(주제 쏠림, 0~1 눈금)
+    assert phrase_map([], DOCS, settings={**base, "ldaLambda": 1.0}) == a  # 기본값 = 예전 호출과 같다
+    low = phrase_map([], DOCS, settings={**base, "ldaLambda": 0.0})  # 0 = 주제가 다른 글과 비교한 개성(TF-IDF 와 같은 눈금)
+    assert {n["id"]: n["distinctiveness"] for n in low["nodes"]} != d
+    for extra in ({"ldaAlpha": 0.3}, {"ldaEta": 0.3}, {"ldaMinDf": 2}):  # 손잡이마다 지도·주제가 정상으로 나온다
+        r = phrase_map([], DOCS, settings={**base, **extra})
+        assert r["methodUsed"] == "lda" and r["nodes"] and all(0 <= n["distinctiveness"] <= 1 for n in r["nodes"])

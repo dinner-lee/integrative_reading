@@ -179,6 +179,10 @@ class MiningSettingsIn(BaseModel):
     phraseBoost: float = Field(default=1.3, ge=1, le=2)  # 구의 횟수 가산(2묶음 기준)
     topics: int = Field(default=0, ge=0, le=8)  # LDA 주제 수(0 = 자료 양에 맞춰 3~6)
     seed: int = 42  # LDA 난수 씨앗(고정해야 돌릴 때마다 같다)
+    ldaAlpha: float = Field(default=1.0, ge=0.01, le=5)  # LDA 한 글에 주제가 섞이는 정도(α). 작을수록 한 글이 한 주제로 모인다
+    ldaEta: float = Field(default=1.0, ge=0.01, le=5)  # LDA 주제마다 낱말이 몰리는 정도(β). 작을수록 주제마다 쓰는 낱말이 뚜렷이 갈린다
+    ldaMinDf: int = Field(default=1, ge=1, le=10)  # LDA 최소 출현: 글 묶음 이 수 미만에만 나온 낱말은 주제 모형에서 뺀다
+    ldaLambda: float = Field(default=1.0, ge=0, le=1)  # LDA 낱말 개성 = λ×주제 쏠림 + (1−λ)×주제 다른 글과 비교한 개성
     byQuestion: bool = True  # 딥러닝: 내 질문과 뜻이 가까운 말 우선(질문이 없으면 자료 전체 기준)
     longPhrase: float = Field(default=0.3, ge=0, le=1)  # 긴 구(3묶음 넘는 말) 보이기: 4묶음까지 세기·조사 달라도 합치기·긴 구를 대표로·가산·자리 몫을 한 번에
 

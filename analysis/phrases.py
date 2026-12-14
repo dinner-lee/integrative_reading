@@ -215,7 +215,7 @@ GENERIC = set("""공식 사업 관계자 계획 예정 발표 진행 추진 지�
 활용하다 필요하다 가능하다 다양하다 나타나다 나오다 받다 만들다 되다 하다 있다 없다""".split())
 BG_PRIOR_DOCS = 10  # 주제가 다른 배경 글이 이만큼 쌓이면 출발값(GENERIC)과 실제 빈도가 반반
 COMMON_RATE = 0.3  # 지금 자료에서 드문 말(글 10편 중 3편 아래)은 이 비율을 기준으로 견준다
-DEFAULT_SETTINGS = {"method": "tfidf", "ratio": 1 / 30, "min": 2, "a": 0.6, "b": 0.4, "exclude": [], "merge": True, "noise": True, "top": 30, "phraseShare": 0.5, "phraseBoost": 1.3, "topics": 0, "seed": 42, "byQuestion": True, "longPhrase": 0.3}
+DEFAULT_SETTINGS = {"method": "tfidf", "ratio": 1 / 30, "min": 2, "a": 0.6, "b": 0.4, "exclude": [], "merge": True, "noise": True, "top": 30, "phraseShare": 0.5, "phraseBoost": 1.3, "topics": 0, "seed": 42, "ldaAlpha": 1.0, "ldaEta": 1.0, "ldaMinDf": 1, "ldaLambda": 1.0, "byQuestion": True, "longPhrase": 0.3}
 # 같은 뜻을 다르게 쓴 말(왼쪽 → 오른쪽으로 합침). ponytail: 손으로 적은 작은 표. 더 필요해지면 모둠 설정에서 받게 할 것.
 ALIASES = {"인공지능": "AI", "에이아이": "AI", "챗지피티": "챗GPT", "ChatGPT": "챗GPT"}
 MAX_PER_CORE = 3  # 같은 핵심 낱말을 품은 구는 지도에 이만큼만, 나머지는 대표 점의 variants 로 접는다
@@ -262,6 +262,7 @@ def lda_gate(n_sentences: int) -> str | None:
 LDA_MAX_VOCAB = 150  # 주제 모형에 넣을 낱말 수 상한(영향력 순 앞에서부터). 0 = 전부. 전부 넣으면 자료가 늘수록 낱말도 늘어 표가 성겨진다
 LDA_CHUNK = 3  # 문장 몇 개를 한 문서로 묶나. 0 = 자료 한 건이 한 문서
 LDA_MAX_K = 6  # 주제 수 「자동」의 상한
+# (이 기본값 셋은 DEFAULT_SETTINGS 에도 같은 숫자로 적혀 있다 — 함께 고칠 것)
 LDA_ALPHA = 1.0  # 문서-주제 사전분포(None = 1/주제 수). 1.0 = 한 문서에 주제가 고루 섞여도 된다고 보는 값 — 짧은 문서에서 덜 흔들렸다
 LDA_ETA = 1.0  # 주제-낱말 사전분포(None = 1/주제 수)
 LDA_MIN_DF = 1  # 이 수보다 적은 문서에만 나온 낱말은 주제 모형에서 뺀다
@@ -269,10 +270,10 @@ LDA_RUNS = 9  # 씨앗을 바꿔 이만큼 돌려, 다른 결과들과 가장 �
 LDA_DEBUG: dict | None = None  # 측정용: dict 를 넣어 두면 문서별 주제 번호·혼란도를 적어 준다
 
 
-def _lda_fit(x, k: int, seed: int):
+def _lda_fit(x, k: int, seed: int, alpha: float = LDA_ALPHA, eta: float = LDA_ETA):
     from sklearn.decomposition import LatentDirichletAllocation
 
-    model = LatentDirichletAllocation(n_components=k, random_state=seed, learning_method="batch", max_iter=40, doc_topic_prior=LDA_ALPHA, topic_word_prior=LDA_ETA)
+    model = LatentDirichletAllocation(n_components=k, random_state=seed, learning_method="batch", max_iter=40, doc_topic_prior=alpha, topic_word_prior=eta)
     theta = model.fit_transform(x)
     return model, theta, model.components_ / model.components_.sum(axis=1, keepdims=True)
 
@@ -292,22 +293,27 @@ def _lda_pick(fits):
     return fits[int(np.argmax(total))]  # 같으면 앞의 것(씨앗이 작은 쪽) → 늘 같은 결과
 
 
-def lda_scores(sents, terms: list[str], shape: dict, k: int, seed: int):
+def lda_scores(sents, terms: list[str], shape: dict, k: int, seed: int, alpha: float = LDA_ALPHA, eta: float = LDA_ETA, min_df: int = LDA_MIN_DF, lam: float = 1.0, base: dict | None = None, extra: list[str] | None = None):
     """문장 LDA_CHUNK 개씩을 한 문서로 보고 낱말 빈도 행렬에 LDA 를 맞춘다. 자료가 적으면 None.
-    돌려주는 값: (낱말별 (개성, 영향력), 낱말 순서(주제마다 돌아가며), 낱말별 주제 번호, 주제 목록). 난수 씨앗을 고정해 돌릴 때마다 같다."""
+    돌려주는 값: (낱말별 (개성, 영향력), 낱말 순서(주제마다 돌아가며), 낱말별 주제 번호, 주제 목록). 난수 씨앗을 고정해 돌릴 때마다 같다.
+    낱말 개성 = 그 낱말이 한 주제에 몰린 정도. 모형에 못 든 낱말(영향력 150위 밖)도 같은 식으로 매겨 점수 눈금을 맞춘다(영향력은 (개성, None) — 부르는 쪽이 채운다).
+    lam < 1 이면 개성 = lam × 주제 쏠림 + (1 − lam) × base(주제가 다른 글과 비교한 개성)."""
     if len(sents) < LDA_MIN_SENTENCES or len(terms) < 8:
         return None
+    every = list(terms) + [t for t in (extra or []) if t not in set(terms)]  # extra: 접힌 말 등 지도 후보 밖 낱말도 같은 눈금으로 매긴다
     terms = terms[:LDA_MAX_VOCAB] if LDA_MAX_VOCAB else terms
     index = {t: i for i, t in enumerate(terms)}
+    all_index = {t: i for i, t in enumerate(every)}
     chunks: list[dict] = []
     for mid, no, s, items in sents:
         if not chunks or chunks[-1]["materialId"] != mid or (LDA_CHUNK and len(chunks[-1]["parts"]) >= LDA_CHUNK):
-            chunks.append({"materialId": mid, "sentenceNumber": no, "parts": [], "count": Counter()})
+            chunks.append({"materialId": mid, "sentenceNumber": no, "parts": [], "count": Counter(), "all": Counter()})
         chunks[-1]["parts"].append(s)
         chunks[-1]["count"].update(i for i in items if i in index)
-    if LDA_MIN_DF > 1:  # 드문 낱말 빼기
+        chunks[-1]["all"].update(i for i in items if i in all_index)
+    if min_df > 1:  # 드문 낱말 빼기: 문서(문장 묶음) min_df 개 미만에만 나온 낱말은 모형에서 뺀다
         seen = Counter(t for c in chunks for t in c["count"])
-        terms = [t for t in terms if seen[t] >= LDA_MIN_DF]
+        terms = [t for t in terms if seen[t] >= min_df]
         index = {t: i for i, t in enumerate(terms)}
         for c in chunks:
             c["count"] = Counter({t: n for t, n in c["count"].items() if t in index})
@@ -320,7 +326,7 @@ def lda_scores(sents, terms: list[str], shape: dict, k: int, seed: int):
         for t, n in c["count"].items():
             x[r, index[t]] = n
     def fit():
-        fits = [_lda_fit(x, k, seed if i == 0 else (seed * 1009 + 7919 * i) % 2**32) for i in range(max(1, LDA_RUNS))]  # 씨앗마다 서로 다른 묶음(이웃 씨앗과 겹치지 않게)
+        fits = [_lda_fit(x, k, seed if i == 0 else (seed * 1009 + 7919 * i) % 2**32, alpha, eta) for i in range(max(1, LDA_RUNS))]  # 씨앗마다 서로 다른 묶음(이웃 씨앗과 겹치지 않게)
         return fits[0] if len(fits) == 1 else _lda_pick(fits)
 
     if LDA_DEBUG is not None:
@@ -333,15 +339,29 @@ def lda_scores(sents, terms: list[str], shape: dict, k: int, seed: int):
 
         import cache
 
-        key = [hashlib.sha256(np.ascontiguousarray(x).tobytes()).hexdigest(), list(x.shape), k, seed, LDA_RUNS, LDA_ALPHA, LDA_ETA]
+        key = [hashlib.sha256(np.ascontiguousarray(x).tobytes()).hexdigest(), list(x.shape), k, seed, LDA_RUNS, alpha, eta]
         theta, phi = cache.cached("lda-fit", key, lambda: fit()[1:])
     size = theta.sum(axis=0) / theta.sum()
     joint = phi * size[:, None]  # 주제 크기 × 주제 안 비중
     post = joint / joint.sum(axis=0, keepdims=True)
     topic = joint.argmax(axis=0)
     strength = np.sqrt(joint.max(axis=0) / joint.max())
-    focus = (post.max(axis=0) - 1 / k) / (1 - 1 / k)
-    scores = {t: (round(float(focus[i]), 3), round(float(strength[i]), 3)) for t, i in index.items()}
+    # 낱말 개성(주제 쏠림): 이 낱말이 나온 자리를 글마다의 주제 비중으로 나눠 주제별 횟수를 세고, 가짜 1번(주제 크기대로 나눔)을 더해 한두 번 나온 말이 우연히 100%가 되지 않게 한다.
+    # 예전에는 모형의 낱말 확률(사전분포 eta 가 섞인 값)에서 쏠림을 쟀는데, 드문 말(특히 구)은 사전분포에 눌려 늘 「고루」로 나오고 자주 나온 흔한 말만 쏠려 보였다.
+    full = np.zeros((len(chunks), len(every)))
+    for r, c in enumerate(chunks):
+        for t, n in c["all"].items():
+            full[r, all_index[t]] = n
+    per_topic = theta.T @ full  # 주제 × 낱말: 주제별 기대 횟수
+    mix = (per_topic + size[:, None]) / (per_topic.sum(axis=0, keepdims=True) + 1.0)
+    focus = (mix.max(axis=0) - 1 / k) / (1 - 1 / k)
+    focus = focus / max(float(focus.max()), 0.2)  # 가장 한 주제에 몰린 말 = 1 로 눈금을 맞춘다(0~1). 글 묶음이 여러 주제를 섞고 있어 날 값은 1 에 못 닿는다
+    lam = min(1.0, max(0.0, lam))
+    scores = {}
+    for t, i in all_index.items():
+        d = float(focus[i]) if lam >= 1 or not base or t not in base else lam * float(focus[i]) + (1 - lam) * base[t]
+        scores[t] = (round(d, 3), round(float(strength[index[t]]), 3) if t in index else None)
+    extra_topic = {t: int(mix[:, i].argmax()) for t, i in all_index.items() if t not in index}
     by_size = [int(j) for j in np.argsort(-size)]
     lists = {j: [terms[i] for i in np.argsort(-phi[j], kind="stable") if topic[i] == j] for j in by_size}
     order = [lists[j][r] for r in range(max(map(len, lists.values()), default=0)) for j in by_size if r < len(lists[j])]
@@ -352,7 +372,7 @@ def lda_scores(sents, terms: list[str], shape: dict, k: int, seed: int):
                        "words": [{"text": shape[t], "weight": round(float(phi[j, index[t]]), 4)} for t in lists[j][:10]],
                        "sentences": [{"materialId": chunks[r]["materialId"], "sentenceNumber": chunks[r]["sentenceNumber"], "sentence": " ".join(chunks[r]["parts"])[:300]} for r in best]})
     number = {j: n for n, j in enumerate(by_size)}
-    return scores, order, {t: number[int(topic[i])] for t, i in index.items()}, topics
+    return scores, order, {**{t: number[j] for t, j in extra_topic.items()}, **{t: number[int(topic[i])] for t, i in index.items()}}, topics
 
 
 def deep_scores(questions: list[str], docs, terms: list[str], shape: dict, df, distinct_of, by_question: bool, limit: int = 150, diversity: float = 0.3):
@@ -590,12 +610,14 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
     if used == "lda":
         # 흔한 말(낱말 개성 0.5 미만: 확인·공개·사업…)은 주제를 흐리므로 주제 모형에는 넣지 않고 뒤에 둔다
         vocab = [k for k in terms if score[k][0] >= 0.5]
-        res = lda_scores(sents, vocab, shape, int(cfg["topics"]), int(cfg["seed"]))
+        res = lda_scores(sents, vocab, shape, int(cfg["topics"]), int(cfg["seed"]), float(cfg["ldaAlpha"]), float(cfg["ldaEta"]), int(cfg["ldaMinDf"]), float(cfg["ldaLambda"]), {k: score[k][0] for k in score}, [k for k in cands if k not in set(vocab) and score[k][0] >= 0.5])
         if res is None:
             used, notice = "tfidf", f"{lda_gate(len(sents)) or '주제로 묶을 낱말이 모자라요'}. TF-IDF 계열로 대신 뽑았어요."
         else:
-            score.update(res[0])
-            terms, topic_of, topics = res[1] + [k for k in terms if k not in res[0]], res[2], res[3]
+            for k, (d, power) in res[0].items():  # 모형 밖 낱말은 영향력을 새 개성으로 다시 셈
+                score[k] = (d, power if power is not None else influence(min(df[k] * boost(k), most), most, d, cfg["a"], cfg["b"]))
+            inside = set(res[1])
+            terms, topic_of, topics = res[1] + sorted((k for k in terms if k not in inside), key=lambda k: (-score[k][1], -df[k], k)), res[2], res[3]
     elif used == "deep":
         try:
             res = deep_scores(questions, docs, terms, shape, df, lambda k: score[k][0], bool(cfg["byQuestion"]))

@@ -22,11 +22,15 @@ export const MiningSettings = z.object({
   phraseBoost: z.number().min(1).max(2).default(1.3), // 구의 횟수 가산(2묶음 기준)
   topics: z.number().int().min(0).max(8).default(0), // LDA 주제 수(0 = 자동)
   seed: z.number().int().default(42), // LDA 난수 씨앗
+  ldaAlpha: z.number().min(0.01).max(5).default(1), // LDA 한 글에 주제가 섞이는 정도(α)
+  ldaEta: z.number().min(0.01).max(5).default(1), // LDA 주제마다 낱말이 몰리는 정도(β)
+  ldaMinDf: z.number().int().min(1).max(10).default(1), // LDA 최소 출현(글 묶음 수)
+  ldaLambda: z.number().min(0).max(1).default(1), // LDA 낱말 개성: 1 = 주제 쏠림만, 0 = 주제 다른 글과 비교한 개성만
   byQuestion: z.boolean().default(true), // 딥러닝: 내 질문과 뜻이 가까운 말 우선
   longPhrase: z.number().min(0).max(1).default(0.3), // 긴 구(3묶음 넘는 말) 보이기
 });
 export type MiningSettings = z.infer<typeof MiningSettings>;
-export const DEFAULT_MINING: MiningSettings = { method: "tfidf", ratio: 1 / 30, min: 2, a: 0.6, b: 0.4, exclude: [], merge: true, noise: true, top: 30, phraseShare: 0.5, phraseBoost: 1.3, topics: 0, seed: 42, byQuestion: true, longPhrase: 0.3 };
+export const DEFAULT_MINING: MiningSettings = { method: "tfidf", ratio: 1 / 30, min: 2, a: 0.6, b: 0.4, exclude: [], merge: true, noise: true, top: 30, phraseShare: 0.5, phraseBoost: 1.3, topics: 0, seed: 42, ldaAlpha: 1, ldaEta: 1, ldaMinDf: 1, ldaLambda: 1, byQuestion: true, longPhrase: 0.3 };
 export const MINING_KEY = "mining2";
 /** 딥러닝(뜻 임베딩) 방식은 선생님이 반 설정 「텍스트 마이닝 딥러닝」을 켠 반만. 꺼진 반에 저장된 deep 은 TF-IDF 로 돌린다(저장값은 그대로 둔다) */
 export const deepOk = (classroom: { features: unknown }) => normalizeFeatures(classroom.features).deepMining;

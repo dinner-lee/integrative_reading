@@ -23,7 +23,7 @@ import { Canvas, LAYOUT_GAP as G, ToolPalette, WindowFrame, extentOf, useLayout,
  * 창: 낱말 표(한 줄 = 낱말 하나, 열 머리로 정렬, 열 머리에서 바로 기준·계수 조정) · 낱말 지도 미리보기(점 그림) · 뺀 낱말.
  * 값을 바꾸면 곧바로 표가 다시 정렬되고 흐려진다(저장 전 미리보기). 「적용」을 눌러야 모둠에 저장된다.
  */
-type Settings = { method: "tfidf" | "lda" | "deep"; ratio: number; min: number; a: number; b: number; exclude: string[]; merge: boolean; noise: boolean; top: number; phraseShare: number; phraseBoost: number; topics: number; seed: number; byQuestion: boolean; longPhrase: number };
+type Settings = { method: "tfidf" | "lda" | "deep"; ratio: number; min: number; a: number; b: number; exclude: string[]; merge: boolean; noise: boolean; top: number; phraseShare: number; phraseBoost: number; topics: number; seed: number; ldaAlpha: number; ldaEta: number; ldaMinDf: number; ldaLambda: number; byQuestion: boolean; longPhrase: number };
 /** deepAllowed: 선생님이 반 설정에서 「텍스트 마이닝 딥러닝」을 켰나(기본 꺼짐 — 꺼지면 딥러닝 카드 🔒) */
 type Saved = { settings: Settings; prev: Settings | null; defaults: Settings; deepAllowed?: boolean };
 type Status = "map" | "rank" | "below" | "excluded" | "folded" | "noise";
@@ -50,8 +50,8 @@ const same = (a: Settings, b: Settings) => JSON.stringify(a) === JSON.stringify(
 const squash = (s: string) => s.replace(/\s+/g, "");
 const errorText = (e: unknown, fallback: string) => (e instanceof ClientApiError && e.status < 500 ? e.message : fallback);
 /** 설정 값 이름(되돌리기 알림·바뀐 것 세기에 쓴다) */
-const LABELS: Record<keyof Settings, string> = { method: "방식", ratio: "기준 비율", min: "기준 최솟값", a: "횟수 계수 a", b: "개성 계수 b", exclude: "뺀 낱말", merge: "겹치는 말 접기", noise: "잡음 빼기", top: "지도에 올릴 개수", phraseShare: "구 우선", phraseBoost: "구 가산", topics: "주제 수", seed: "난수 씨앗", byQuestion: "내 질문 우선", longPhrase: "긴 구 보이기" };
-const show = (k: keyof Settings, v: Settings[keyof Settings]) => (k === "ratio" ? `글 ${Math.round(1 / (v as number))}개당 1` : k === "phraseShare" || k === "longPhrase" ? `${Math.round((v as number) * 100)}%` : typeof v === "boolean" ? (v ? "켬" : "끔") : Array.isArray(v) ? `${v.length}개` : String(v));
+const LABELS: Record<keyof Settings, string> = { method: "방식", ratio: "기준 비율", min: "기준 최솟값", a: "횟수 계수 a", b: "개성 계수 b", exclude: "뺀 낱말", merge: "겹치는 말 접기", noise: "잡음 빼기", top: "지도에 올릴 개수", phraseShare: "구 우선", phraseBoost: "구 가산", topics: "주제 수", seed: "난수 씨앗", ldaAlpha: "주제 섞임(α)", ldaEta: "낱말 몰림(β)", ldaMinDf: "LDA 최소 출현", ldaLambda: "개성 기준(λ)", byQuestion: "내 질문 우선", longPhrase: "긴 구 보이기" };
+const show = (k: keyof Settings, v: Settings[keyof Settings]) => (k === "ratio" ? `글 ${Math.round(1 / (v as number))}개당 1` : k === "phraseShare" || k === "longPhrase" || k === "ldaLambda" ? `${Math.round((v as number) * 100)}%` : typeof v === "boolean" ? (v ? "켬" : "끔") : Array.isArray(v) ? `${v.length}개` : String(v));
 /** 두 설정 사이에 바뀐 것: [이름, 앞 값, 뒤 값]. 뺀 낱말은 낱말 하나를 하나로 센다. */
 function changes(from: Settings, to: Settings) {
   const out: { label: string; text: string }[] = [];
@@ -108,7 +108,7 @@ function Bar({ value, mark, tone = "bg-accent/25" }: { value: number; mark?: num
  * 끌어 고정·숨기기·문장 만들기는 미리보기라 뺐다.
  */
 const MAP_INSET = { top: 36, bottom: 40, right: 0 }; // 3D/2D 단추·아래 설명 줄 자리는 비워 두고 맞춘다
-function MiniMap({ rows, below = [], focus, onPick, topics, side }: { rows: Row[]; /** 최소 횟수 미만 낱말: 흐린 점선 구로 같이 보인다 */ below?: Row[]; focus: string | null; onPick: (t: string) => void; topics?: Side["topics"]; side?: Side }) {
+function MiniMap({ rows, below = [], focus, onPick, topics, side, onOut }: { rows: Row[]; /** 최소 횟수 미만 낱말: 흐린 점선 구로 같이 보인다 */ below?: Row[]; focus: string | null; onPick: (t: string) => void; topics?: Side["topics"]; side?: Side; onOut?: (w: string) => void }) {
   const [dimension, setDimension] = useState<2 | 3>(3);
   const graph = useMemo(() => {
     const idOf = new Map((side?.nodes ?? []).map((n) => [n.text, n.id ?? n.text]));
@@ -139,7 +139,7 @@ function MiniMap({ rows, below = [], focus, onPick, topics, side }: { rows: Row[
       </div>
       {topics?.length ? (
         <ul className="max-h-[38%] shrink-0 space-y-0.5 overflow-auto px-3 pb-1 pt-1 text-[11.5px]" data-testid="ms-topics">
-          {topics.map((t, i) => <li key={t.id} title={t.sentences.map((x) => x.sentence).join("\n\n")}><span style={{ color: MAP_TOPIC_COLORS[i % MAP_TOPIC_COLORS.length] }}>●</span> <b>주제 {t.id + 1}</b> ({Math.round(t.size * 100)}%) {t.words.slice(0, 5).map((w) => w.text).join(" · ")}</li>)}
+          {topics.map((t, i) => <li key={t.id} title={t.sentences.map((x) => x.sentence).join("\n\n")}><span style={{ color: MAP_TOPIC_COLORS[i % MAP_TOPIC_COLORS.length] }}>●</span> <b>주제 {t.id + 1}</b> ({Math.round(t.size * 100)}%) {t.words.slice(0, 6).map((w, j) => <span key={w.text}>{j ? " · " : ""}{onOut ? <button type="button" data-testid="ms-topic-word" onClick={() => onOut(w.text)} title={`「${w.text}」 빼기 — 눌러서 이 낱말을 분석에서 빼요(「뺀 낱말」에서 되살릴 수 있어요)`} className="cursor-pointer rounded px-0.5 hover:bg-white/15 hover:line-through">{w.text}</button> : w.text}</span>)}</li>)}
         </ul>
       ) : null}
     </div>
@@ -355,8 +355,8 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const distinctTip = (r?: Row) => {
     const k = preview?.after.topics?.length ?? 0;
     if (used === "lda" && (!r || typeof r.topic === "number")) {
-      const p = r ? r.distinctiveness * (1 - 1 / Math.max(k, 2)) + 1 / Math.max(k, 2) : 0;
-      return <TipBody title={`낱말 개성 (LDA)${r ? ` · ${r.text}` : ""}`} lines={["= 이 낱말이 한 주제에 얼마나 쏠렸나", <F key="f">(가장 큰 주제 몫 − 1/k) ÷ (1 − 1/k), k = 주제 수 {k}</F>, "1이면 한 주제에만, 0이면 모든 주제에 고루 나와요.", ...(r ? [<span key="v">이 낱말 <b>{f2(r.distinctiveness)}</b> → 주제 {(r.topic ?? 0) + 1}에 약 <b>{Math.round(p * 100)}%</b> 쏠려 있어요.</span>, basis] : [basis])]} />;
+      const lam = draft.ldaLambda;
+      return <TipBody title={`낱말 개성 (LDA)${r ? ` · ${r.text}` : ""}`} lines={["= 이 낱말이 어느 한 주제에만 몰려 나오는 정도(0~1)", <F key="f">(가장 큰 주제 몫 − 1/k) ÷ (1 − 1/k) ÷ (가장 몰린 낱말의 값), k = 주제 수 {k}</F>, "낱말이 나온 글 묶음마다 그 묶음의 주제 비중으로 주제별 횟수를 세고, 가짜 1번(주제 크기대로)을 더해 한두 번 나온 말이 우연히 100%가 되지 않게 해요. 그래서 자주 나왔다고 높아지지도, 드물다고 낮아지지도 않아요.", "1이면 가장 한 주제에만, 0이면 모든 주제에 고루 나와요. 「치료」「평가」처럼 어느 이야기에나 쓰이는 말은 낮고, 한 맥락에서만 쓰는 말(구)은 높아요.", ...(lam < 1 ? [`개성 기준 λ = ${lam.toFixed(2)} → 이 값에 (1−λ) 만큼 「주제가 다른 글과 비교한 개성」을 섞었어요.`] : []), ...(r ? [<span key="v">이 낱말 <b>{f2(r.distinctiveness)}</b> → 주제 {(r.topic ?? 0) + 1} 쪽으로 몰려 있어요.</span>, basis] : [basis])]} />;
     }
     return (
       <TipBody title={`낱말 개성${used === "lda" ? " (TF-IDF 계열 — 흔한 말이라 주제 모형에서 뺌)" : ""}${r ? ` · ${r.text}` : ""}`} lines={[
@@ -398,6 +398,10 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const slots = Math.round(draft.top * draft.phraseShare);
   const T = {
     topics: <TipBody title="주제 수" lines={["LDA가 자료를 몇 개의 주제로 나눌지 정해요.", "「자동」이면 자료 양에 맞춰 3~6개."]} ex="3개 → 「책임」 「안전 검증」 「설계 효율」처럼 세 묶음으로 나뉘어 지도 색이 셋이 돼요." />,
+    ldaAlpha: <TipBody title="주제 섞임 (α)" lines={["한 글 묶음에 주제가 몇 가지 섞여도 되는지 정해요.", "작게 하면 한 묶음이 한 주제로 모이고, 크게 하면 여러 주제가 고루 섞여요. 기본 1."]} ex="0.3 → 한 묶음이 거의 한 주제. 3 → 어느 묶음이나 주제가 비슷하게 섞여 낱말 개성이 흐려져요." />,
+    ldaEta: <TipBody title="낱말 몰림 (β)" lines={["주제마다 쓰는 낱말이 얼마나 뚜렷이 갈리는지 정해요.", "작게 하면 주제마다 대표 낱말이 뚜렷해지고, 크게 하면 모든 주제가 비슷한 낱말을 써요. 기본 1."]} ex="0.1 → 주제끼리 낱말이 잘 안 겹쳐요. 3 → 거의 겹쳐요." />,
+    ldaMinDf: <TipBody title="LDA 최소 출현" lines={["글 묶음(문장 3개씩) 이 수보다 적게 나온 낱말은 주제 모형에서 빼요.", "올리면 드문 말의 잡음이 줄지만, 한두 번 나온 구는 주제에 못 들어가요. 기본 1(안 뺌)."]} ex="2 → 한 묶음에서만 나온 낱말은 주제를 정하는 데 안 써요(개성은 그래도 매겨요)." />,
+    ldaLambda: <TipBody title="개성 기준 (λ)" lines={["낱말 개성을 무엇으로 매길지 섞는 비율이에요.", "100% = 한 주제에 몰린 정도만. 0% = 주제가 다른 글과 비교한 개성만(TF-IDF 방식). 기본 100%."]} ex="50% → 「주제에 몰린 정도」와 「다른 글에는 안 나오는 정도」를 반반 섞어요." />,
     byQuestion: <TipBody title="내 질문과 가까운 말 우선" lines={["켜면 내가 고른 질문과 뜻이 가까운 말을 앞세워요.", "끄면 자료 전체와 뜻이 가까운 말을 앞세워요.", ...(questions.length ? [] : ["(아직 고른 질문이 없어 자료 전체 기준이에요.)"])]} ex="질문이 「책임은 누가 지나?」면 「책임」 「건축사」가 위로 올라와요." />,
     merge: <TipBody title="겹치는 말 접기" lines={["뜻이 같은 말은 하나로 합치고, 같은 낱말을 품은 구는 2개까지만 지도에 올려요.", "나머지는 표에서 그 줄 아래 「접힌 말」로 들어가요(▸ 눌러 펼치기)."]} ex="「인공지능 AI」 → 「AI」 하나로. 「후보 물질」 「새 후보 물질」 「후보 물질 발굴」 → 2개만 지도에." />,
     noise: <TipBody title="잡음 빼기" lines={["기사 틀에서 늘 나오는 말과 뜻이 너무 넓은 서술어를 빼요.", "표에서 「잡음」 상태로 보여요."]} ex="「본문」 「기자」 「제공」, 「맞다」 「지나다」 같은 말이 지도에서 빠져요." />,
@@ -522,7 +526,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
         </table>
       </div>
     ),
-    map: <MiniMap rows={table.onMap} below={table.below} focus={focus} onPick={(t) => setPicked(t)} topics={preview?.after.topics} side={preview?.after} />,
+    map: <MiniMap rows={table.onMap} below={table.below} focus={focus} onPick={(t) => setPicked(t)} topics={preview?.after.topics} side={preview?.after} onOut={editable ? exclude : undefined} />,
     excluded: (
       <div className="p-3.5">
         <p className="text-[12.5px] text-ink-3">자동으로 못 거른 말을 손으로 빼요. ✕를 누르면 되살아나요.</p>
@@ -576,6 +580,31 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
               {[0, 2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n ? `${n}개` : "자동"}</option>)}
             </select>
           </label>
+        ) : null}
+        {draft.method === "lda" ? (
+          <>
+            <label className={check} data-testid="ms-lda-alpha">
+              <Hint tip={T.ldaAlpha}>주제 섞임 α</Hint>
+              <input type="range" min={0.05} max={3} step={0.05} value={draft.ldaAlpha} disabled={!editable} onChange={(e) => set({ ldaAlpha: Number(e.target.value) })} className="w-24 cursor-pointer accent-[#C8643F]" aria-label="주제 섞임 α" />
+              <b className="w-8 tabular-nums">{draft.ldaAlpha.toFixed(2)}</b>
+            </label>
+            <label className={check} data-testid="ms-lda-eta">
+              <Hint tip={T.ldaEta}>낱말 몰림 β</Hint>
+              <input type="range" min={0.05} max={3} step={0.05} value={draft.ldaEta} disabled={!editable} onChange={(e) => set({ ldaEta: Number(e.target.value) })} className="w-24 cursor-pointer accent-[#C8643F]" aria-label="낱말 몰림 β" />
+              <b className="w-8 tabular-nums">{draft.ldaEta.toFixed(2)}</b>
+            </label>
+            <label className={check} data-testid="ms-lda-mindf">
+              <Hint tip={T.ldaMinDf}>LDA 최소 출현</Hint>
+              <select value={draft.ldaMinDf} disabled={!editable} onChange={(e) => set({ ldaMinDf: Number(e.target.value) })} aria-label="LDA 최소 출현" className="select-pill h-8 cursor-pointer rounded-full bg-paper-2 pl-3 text-[12.5px] font-medium">
+                {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => <option key={n} value={n}>{n}번</option>)}
+              </select>
+            </label>
+            <label className={check} data-testid="ms-lda-lambda">
+              <Hint tip={T.ldaLambda}>개성 기준 λ</Hint>
+              <input type="range" min={0} max={1} step={0.05} value={draft.ldaLambda} disabled={!editable} onChange={(e) => set({ ldaLambda: Number(e.target.value) })} className="w-24 cursor-pointer accent-[#C8643F]" aria-label="개성 기준 λ" />
+              <b className="w-9 tabular-nums">{Math.round(draft.ldaLambda * 100)}%</b>
+            </label>
+          </>
         ) : null}
         {draft.method === "deep" ? (
           <label className={check}><input type="checkbox" checked={draft.byQuestion} disabled={!editable} onChange={(e) => set({ byQuestion: e.target.checked })} className="h-4 w-4 cursor-pointer accent-[var(--accent)]" aria-label="내 질문과 뜻이 가까운 말 우선" /><Hint tip={T.byQuestion}>내 질문과 가까운 말 우선</Hint></label>
