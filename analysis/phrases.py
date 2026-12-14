@@ -319,10 +319,22 @@ def lda_scores(sents, terms: list[str], shape: dict, k: int, seed: int):
     for r, c in enumerate(chunks):
         for t, n in c["count"].items():
             x[r, index[t]] = n
-    fits = [_lda_fit(x, k, seed if i == 0 else (seed * 1009 + 7919 * i) % 2**32) for i in range(max(1, LDA_RUNS))]  # 씨앗마다 서로 다른 묶음(이웃 씨앗과 겹치지 않게)
-    model, theta, phi = fits[0] if len(fits) == 1 else _lda_pick(fits)
+    def fit():
+        fits = [_lda_fit(x, k, seed if i == 0 else (seed * 1009 + 7919 * i) % 2**32) for i in range(max(1, LDA_RUNS))]  # 씨앗마다 서로 다른 묶음(이웃 씨앗과 겹치지 않게)
+        return fits[0] if len(fits) == 1 else _lda_pick(fits)
+
     if LDA_DEBUG is not None:
+        model, theta, phi = fit()
         LDA_DEBUG.update(labels=theta.argmax(axis=1), perplexity=float(model.perplexity(x)), chunks=len(chunks), vocab=len(terms), k=k)
+    else:
+        # 주제 모형 맞추기(가장 느린 부분)는 낱말 빈도 행렬 자체로 캐시한다. 질문·배경 글 수·지도 설정이 달라 응답 캐시가 빗나가도
+        # 행렬이 같으면 바로 나온다 → 4단계에 들어올 때 미리 돌려 두면(백그라운드) LDA 로 바꿀 때 기다리지 않는다
+        import hashlib
+
+        import cache
+
+        key = [hashlib.sha256(np.ascontiguousarray(x).tobytes()).hexdigest(), list(x.shape), k, seed, LDA_RUNS, LDA_ALPHA, LDA_ETA]
+        theta, phi = cache.cached("lda-fit", key, lambda: fit()[1:])
     size = theta.sum(axis=0) / theta.sum()
     joint = phi * size[:, None]  # 주제 크기 × 주제 안 비중
     post = joint / joint.sum(axis=0, keepdims=True)

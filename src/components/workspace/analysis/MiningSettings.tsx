@@ -1,8 +1,9 @@
 "use client";
 
 import { Ban, Brain, ChevronDown, ChevronRight, CircleHelp, Layers, Maximize2, Minimize2, Network, RotateCcw, Sigma, Table2, X } from "lucide-react";
-import { motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Hint } from "./Hint";
 export { Hint } from "./Hint";
 import { api, ClientApiError } from "@/lib/client/api";
@@ -274,6 +275,9 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const changed = changes(applied, draft);
   const dirty = changed.length > 0;
   const loading = view.key !== request;
+  // LDA 는 처음 한 번 몇 초 걸린다 → 기다리는 동안 가운데 안내 카드(막지 않음: 닫거나 다른 단계로 가도 분석 서버는 끝까지 돌리고 캐시에 남긴다)
+  const [hideWait, setHideWait] = useState("");
+  const ldaWait = editable && draft.method === "lda" && loading && !!request && hideWait !== request;
   const per = Math.round(1 / draft.ratio);
   const isOut = (w: string) => draft.exclude.some((x) => squash(x) === squash(w));
   const exclude = (w: string) => { const t = w.trim(); if (t && !isOut(t)) set({ exclude: [...draft.exclude, t] }); };
@@ -553,7 +557,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
             const on = draft.method === m.key, teacherLock = m.key === "deep" && deepLocked, locked = (m.key === "lda" && !!ldaBlocked) || teacherLock;
             return (
               <Hint key={m.key} wrap tip={teacherLock ? <>{m.tip}<span data-testid="ms-deep-locked-tip" className="mt-2 block font-semibold text-warn">🔒 {FEATURE_LOCKED}</span></> : locked ? <>{m.tip}<span className="mt-2 block font-semibold text-warn">🔒 {ldaBlocked}. 자료를 더 모으면 고를 수 있어요.</span></> : m.tip}>
-                <button type="button" role="radio" aria-checked={on} aria-disabled={!editable || locked} data-testid={`ms-method-${m.key}`} onClick={() => { if (editable && !locked) set({ method: m.key }); }}
+                <button type="button" role="radio" aria-checked={on} aria-disabled={!editable || locked} data-testid={`ms-method-${m.key}`} onClick={() => { if (editable && !locked) set({ method: m.key }); else if (editable && locked && m.key === "lda") toast({ message: `${ldaBlocked}. 자료를 더 모으면 LDA 를 고를 수 있어요.`, duration: 8000 }); }}
                   className={clsx("flex w-[205px] items-center gap-2 rounded-xl border-2 px-2.5 py-1.5 text-left transition-colors duration-200", on ? "border-[#D97757] bg-[#D97757]/12 shadow-sm" : "border-line bg-surface hover:border-[#D97757]/55 hover:bg-[#D97757]/5", editable && !locked ? "cursor-pointer" : "cursor-not-allowed", locked && "opacity-60")}>
                   <span className={clsx("flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-200", on ? "bg-[#D97757] text-white" : "bg-[#D97757]/12 text-[#C8643F]")}><m.icon size={17} aria-hidden /></span>
                   <span className="min-w-0">
@@ -675,6 +679,47 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
           </div>
         </div>
       </Modal>
+      {createPortal(
+        <AnimatePresence>
+          {ldaWait ? (
+            <motion.div key="lda-wait" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1, transition: { duration: 0.2, delay: 0.6 } }} exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.2 } }}
+              className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
+              <div role="status" aria-live="polite" data-testid="lda-wait" className="pointer-events-auto relative w-[min(420px,100%)] rounded-2xl border border-line bg-surface px-6 pb-5 pt-6 text-center shadow-xl">
+                <button type="button" aria-label="안내 닫기" title="닫기(분석은 계속돼요)" onClick={() => setHideWait(request)} className="absolute right-2.5 top-2.5 flex size-8 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-paper-2 hover:text-ink"><X size={16} aria-hidden /></button>
+                <span className="mx-auto mb-3 flex size-11 items-center justify-center rounded-full bg-[#D97757]/12 text-[#C8643F]"><Spinner /></span>
+                <b className="block text-[15px]">LDA 주제 분석 중…</b>
+                <p className="mt-2 text-[13px] leading-relaxed text-ink-2">다른 단계로 이동해도 계속 진행돼요.<br />끝나면 여기서 바로 볼 수 있어요.</p>
+              </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>,
+        document.body,
+      )}
     </motion.section>
   );
+}
+
+/**
+ * 4단계(자료 분석하기)에 들어오면 LDA 를 미리 한 번 돌려 둔다(학생이 TF-IDF 그대로여도·「적용」을 안 눌러도).
+ * 결과는 분석 서버 캐시(phrases.py 의 lda-fit)에 남아, 나중에 LDA 로 바꾸면 바로 나온다. 화면은 기다리지 않는다.
+ * ponytail: 탭마다 같은 자료 묶음은 한 번만(sessionStorage). 반 전체가 동시에 들어오면 같은 계산이 겹칠 수 있다 — 붐비면 서버에 진행 중 잠금을 둔다.
+ */
+export function useLdaWarmup() {
+  const ctx = useRoomCtx();
+  const { materials } = useScopedMaterials();
+  const ids = useMemo(() => (materials ?? []).map((m) => m.id).join(","), [materials]);
+  const student = ctx.viewer.role === "student";
+  const personal = ctx.space.kind === "personal";
+  useEffect(() => {
+    if (!ids || !student) return;
+    const key = `ldaWarm:${ctx.groupId}:${personal ? "p" : "g"}:${ids}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch {}
+    // 되돌리지(abort) 않는다: 다른 단계로 가도 끝까지
+    api<Saved>("/api/mining-settings")
+      .then((s) => (s.settings.method === "lda" ? null : api("/api/mining-settings/preview", { method: "POST", json: { settings: { ...s.defaults, ...s.settings, method: "lda" }, materialIds: ids.split(","), personal, questions: [] } })))
+      .catch(() => { try { sessionStorage.removeItem(key); } catch {} });
+  }, [ids, student, personal, ctx.groupId]);
 }
