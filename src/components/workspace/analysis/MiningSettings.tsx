@@ -1,6 +1,6 @@
 "use client";
 
-import { Ban, Brain, ChevronDown, ChevronRight, CircleHelp, Layers, Maximize2, Minimize2, Network, RotateCcw, Sigma, Table2, X } from "lucide-react";
+import { Ban, Brain, ChevronDown, ChevronRight, CircleHelp, Layers, Maximize2, Minimize2, RotateCcw, Sigma, Table2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -27,16 +27,14 @@ type Settings = { method: "tfidf" | "lda" | "deep"; ratio: number; min: number; 
 /** deepAllowed: 선생님이 반 설정에서 「텍스트 마이닝 딥러닝」을 켰나(기본 꺼짐 — 꺼지면 딥러닝 카드 🔒) */
 type Saved = { settings: Settings; prev: Settings | null; defaults: Settings; deepAllowed?: boolean };
 type Status = "map" | "rank" | "below" | "excluded" | "folded" | "noise";
-type Row = { text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number; status: Status; rank: number | null; into: string | null; topic?: number | null; words?: number };
+type Row = { text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number; status: Status; rank: number | null; into: string | null; topic?: number | null; words?: number; /** 낱말 개성을 이 자료 안에서 순위 백분위(0~1)로 늘린 표시값 */ dn?: number };
 type Side = { nodes: { id?: string; text: string }[]; links?: { source: string; target: string; w: number; semantic?: boolean }[]; table: Row[]; top: number; phraseStages?: { all: number; twoPlus: number; kept: number; afterNoise: number; afterFold: number; onMap: number; longAll: number; longTwoPlus: number; longAfterFold: number; longOnMap: number }; threshold: number; docs: number; method: string; methodUsed?: string; notice?: string | null; sentences?: number; ldaBlocked?: string | null; topics?: { id: number; name: string; size: number; words: { text: string }[]; sentences: { sentence: string }[] }[]; backgroundDocs: number };
 type Preview = { before: Side; after: Side };
-type Tool = "table" | "map" | "excluded";
+type Tool = "table";
 type Col = "rank" | "text" | "count" | "distinctiveness" | "influence" | "status";
 
 const TOOLS: Record<Tool, { label: string; icon: typeof Table2 }> = {
   table: { label: "낱말 표", icon: Table2 },
-  map: { label: "지도 미리보기", icon: Network },
-  excluded: { label: "뺀 낱말", icon: Ban },
 };
 const STATUS: Record<Status, { label: string; tone: string; order: number }> = {
   map: { label: "지도에 보임", tone: "bg-ok/15 text-ok", order: 0 },
@@ -73,22 +71,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, M
 const NARROW = 520;
 
 function presetFor(_: "default", W: number, H: number): Layout<Tool> {
-  if (W < 1100) {
-    // 좁은 칸: 표를 위에 가로로 꽉, 아래에 지도 미리보기와 뺀 낱말을 나란히 — 모두 한 화면 안에 들어오게 높이를 나눈다
-    const half = Math.round((W - G * 3) / 2);
-    const low = H < 540 ? 170 : 230;
-    const th = Math.max(200, H - G * 3 - low);
-    return { wins: { table: { x: G, y: G, w: W - G * 2, h: th }, map: { x: G, y: G * 2 + th, w: half, h: low }, excluded: { x: G * 2 + half, y: G * 2 + th, w: W - G * 3 - half, h: low } }, order: ["excluded", "map", "table"], max: null };
-  }
-  // 넓은 칸: 왼쪽 낱말 표(약 66%), 오른쪽 위 지도 미리보기 · 아래 뺀 낱말
-  const left = Math.round((W - G * 3) * 0.66);
-  const right = W - G * 3 - left;
-  const top = Math.round((H - G * 3) * 0.64);
-  return {
-    wins: { table: { x: G, y: G, w: left, h: H - G * 2 }, map: { x: G * 2 + left, y: G, w: right, h: top }, excluded: { x: G * 2 + left, y: G * 2 + top, w: right, h: H - G * 3 - top } },
-    order: ["excluded", "map", "table"],
-    max: null,
-  };
+  // 낱말 표 하나가 작업대를 꽉 채우고, 지도 미리보기·뺀 낱말은 그 안(표 옆·표 위 띠)에 들어 있다
+  return { wins: { table: { x: G, y: G, w: W - G * 2, h: H - G * 2 } }, order: ["table"], max: null };
 }
 const homeOf = (tool: Tool, W: number, H: number): Win => presetFor("default", W, H).wins[tool]!;
 
@@ -199,11 +183,12 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [picked, setPicked] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
+  const [onlyOut, setOnlyOut] = useState(false); // 거름: 뺀 낱말만
   const [onlyPhrases, setOnlyPhrases] = useState<0 | 2 | 3>(0); // 거름: 0 전체, 2 구만, 3 세 묶음 넘는 구만
   const [wide, setWide] = useState(true);
   const [ask, setAsk] = useState<{ kind: "discard" } | { kind: "leave"; go: () => void } | null>(null); // 확인 창
   const pass = useRef(false); // 확인 뒤 다시 누르는 동안은 지킴이를 건너뛴다 // 작업대 크게: 페이지 칸을 벗어나 화면 폭(최대 1280)까지
-  const L = useLayout<Tool, "default">({ storageKey: `miningWin3:${ctx.viewer.id}`, initialPreset: "default", presetFor, homeOf });
+  const L = useLayout<Tool, "default">({ storageKey: `miningWin4:${ctx.viewer.id}`, initialPreset: "default", presetFor, homeOf });
 
   const ids = useMemo(() => (materials ?? []).map((m) => m.id), [materials]);
   const request = materials ? JSON.stringify({ settings: draft, materialIds: ids, personal: ctx.space.kind === "personal", questions, applied: saved.settings }) : "";
@@ -238,18 +223,21 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
     const before = new Set(preview?.before.nodes.map((n) => n.text));
     // 서버 답이 오기 전에도 기준 손잡이를 끄는 대로 흐려지게: 한 낱말인데 횟수가 기준 아래면 미리 「기준 미달」로
     const live = (r: Row): Status => ((r.status === "map" || r.status === "rank") && r.kind !== "predicate" && !r.text.includes(" ") && r.count < need ? "below" : r.status === "below" && r.count >= need ? "rank" : r.status);
-    const all = rows.map((r) => ({ ...r, status: live(r), mark: (live(r) === "map") === before.has(r.text) ? null : before.has(r.text) ? ("gone" as const) : ("new" as const) }));
+    // 낱말 개성은 0.99~1 에 몰리기 쉬워서, 표에는 이 자료 안 순위 백분위(0~1)로 늘려 보인다(정렬 순서는 그대로). 뺀·잡음 줄은 제외한 후보끼리 견준다.
+    const ref = rows.filter((r) => r.status !== "excluded" && r.status !== "noise").map((r) => r.distinctiveness).sort((x, y) => x - y);
+    const pct = (v: number) => { if (ref.length < 2) return v; let lo = 0, eq = 0; for (const x of ref) { if (x < v - 1e-9) lo++; else if (Math.abs(x - v) <= 1e-9) eq++; } return (lo + Math.max(0, eq - 1) / 2) / (ref.length - 1); };
+    const all = rows.map((r) => ({ ...r, dn: pct(r.distinctiveness), status: live(r), mark: (live(r) === "map") === before.has(r.text) ? null : before.has(r.text) ? ("gone" as const) : ("new" as const) }));
     const texts = new Set(all.map((r) => r.text));
     const kids = new Map<string, typeof all>();
     for (const r of all) if (r.status === "folded" && r.into && texts.has(r.into)) kids.set(r.into, [...(kids.get(r.into) ?? []), r]);
     const isPhrase = (r: Row) => r.kind !== "predicate" && r.text.includes(" ");
-    const tops = all.filter((r) => !(r.status === "folded" && r.into && texts.has(r.into)) && (!onlyPhrases || (isPhrase(r) && (r.words ?? 2) >= onlyPhrases)));
+    const tops = all.filter((r) => !(r.status === "folded" && r.into && texts.has(r.into)) && (!onlyPhrases || (isPhrase(r) && (r.words ?? 2) >= onlyPhrases)) && (!onlyOut || r.status === "excluded"));
     const dir = sort.asc ? 1 : -1;
     const val = (r: (typeof all)[number]) => (sort.col === "rank" ? (r.rank ?? 9999) : sort.col === "status" ? STATUS[r.status].order : r[sort.col]);
     if (sort.col !== "rank" || !sort.asc) tops.sort((x, y) => { const a = val(x), b = val(y); return (typeof a === "string" ? a.localeCompare(b as string, "ko") : (a as number) - (b as number)) * dir; });
     const tally = Object.fromEntries((Object.keys(STATUS) as Status[]).map((k) => [k, all.filter((r) => r.status === k).length])) as Record<Status, number>;
     return { tops, kids, tally, most: Math.max(1, ...all.map((r) => r.count)), onMap: all.filter((r) => r.status === "map"), below: all.filter((r) => r.status === "below").sort((x, y) => y.count - x.count).slice(0, 20) }; // ponytail: 미리보기엔 미달 낱말 20개까지(작은 창이라 많으면 지도가 화면 밖으로 퍼진다)
-  }, [preview, sort, need, onlyPhrases]);
+  }, [preview, sort, need, onlyPhrases, onlyOut]);
 
   // 되돌리기(⌘Z)·다시 하기(⌘⇧Z): 설정을 바꿀 때마다 앞 상태를 쌓는다. 슬라이더를 끄는 동안(0.6초 안 같은 값)은 한 단계로 묶는다.
   const history = useRef<{ undo: Settings[]; redo: Settings[]; last: { key: string; at: number } | null }>({ undo: [], redo: [], last: null });
@@ -352,11 +340,12 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const boostOf = (r: Row) => { const n = nWords(r); return n < 2 ? 1 : n === 2 ? draft.phraseBoost : 1 + ((draft.phraseBoost - 1) * 5) / 3 + draft.longPhrase * 0.5 * (n - 2); };
   const bgDocs = preview?.after.backgroundDocs ?? 0;
   const basis = <span className="mt-2 block text-[11.5px] text-ink-3">바탕: 지금 자료 {ids.length}개 · 문장 {preview?.after.sentences ?? 0}개{used !== "lda" ? ` · 주제가 다른 배경 글 ${bgDocs}편` : ""} (분석 서버 analysis/phrases.py 계산 그대로)</span>;
+  const relNote = (r: Row) => <span key="rel" className="block">표에 보이는 숫자 <b>{f2(r.dn ?? r.distinctiveness)}</b> = 이 자료의 후보들 가운데 순위 백분위(0 맨 아래~1 맨 위). 값이 0.99~1 에 몰려 차이가 안 보여서 순위로 늘려 보여요. 원래 값은 <b>{f2(r.distinctiveness)}</b>.</span>;
   const distinctTip = (r?: Row) => {
     const k = preview?.after.topics?.length ?? 0;
     if (used === "lda" && (!r || typeof r.topic === "number")) {
       const lam = draft.ldaLambda;
-      return <TipBody title={`낱말 개성 (LDA)${r ? ` · ${r.text}` : ""}`} lines={["= 이 낱말이 어느 한 주제에만 몰려 나오는 정도(0~1)", <F key="f">(가장 큰 주제 몫 − 1/k) ÷ (1 − 1/k) ÷ (가장 몰린 낱말의 값), k = 주제 수 {k}</F>, "낱말이 나온 글 묶음마다 그 묶음의 주제 비중으로 주제별 횟수를 세고, 가짜 1번(주제 크기대로)을 더해 한두 번 나온 말이 우연히 100%가 되지 않게 해요. 그래서 자주 나왔다고 높아지지도, 드물다고 낮아지지도 않아요.", "1이면 가장 한 주제에만, 0이면 모든 주제에 고루 나와요. 「치료」「평가」처럼 어느 이야기에나 쓰이는 말은 낮고, 한 맥락에서만 쓰는 말(구)은 높아요.", ...(lam < 1 ? [`개성 기준 λ = ${lam.toFixed(2)} → 이 값에 (1−λ) 만큼 「주제가 다른 글과 비교한 개성」을 섞었어요.`] : []), ...(r ? [<span key="v">이 낱말 <b>{f2(r.distinctiveness)}</b> → 주제 {(r.topic ?? 0) + 1} 쪽으로 몰려 있어요.</span>, basis] : [basis])]} />;
+      return <TipBody title={`낱말 개성 (LDA)${r ? ` · ${r.text}` : ""}`} lines={["= 이 낱말이 어느 한 주제에만 몰려 나오는 정도(0~1)", <F key="f">(가장 큰 주제 몫 − 1/k) ÷ (1 − 1/k) ÷ (가장 몰린 낱말의 값), k = 주제 수 {k}</F>, "낱말이 나온 글 묶음마다 그 묶음의 주제 비중으로 주제별 횟수를 세고, 가짜 1번(주제 크기대로)을 더해 한두 번 나온 말이 우연히 100%가 되지 않게 해요. 그래서 자주 나왔다고 높아지지도, 드물다고 낮아지지도 않아요.", "1이면 가장 한 주제에만, 0이면 모든 주제에 고루 나와요. 「치료」「평가」처럼 어느 이야기에나 쓰이는 말은 낮고, 한 맥락에서만 쓰는 말(구)은 높아요.", ...(lam < 1 ? [`개성 기준 λ = ${lam.toFixed(2)} → 이 값에 (1−λ) 만큼 「주제가 다른 글과 비교한 개성」을 섞었어요.`] : []), ...(r ? [<span key="v">이 낱말 <b>{f2(r.distinctiveness)}</b> → 주제 {(r.topic ?? 0) + 1} 쪽으로 몰려 있어요.</span>, relNote(r), basis] : [basis])]} />;
     }
     return (
       <TipBody title={`낱말 개성${used === "lda" ? " (TF-IDF 계열 — 흔한 말이라 주제 모형에서 뺌)" : ""}${r ? ` · ${r.text}` : ""}`} lines={[
@@ -364,6 +353,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
         <F key="f">1 − (배경 글에서 나온 비율 ÷ 지금 자료에서 나온 비율)</F>,
         <span key="b">· 배경 글 = 주제가 다른 글 {bgDocs}편 + 흔한 뉴스 말 목록(공식·사업·발표…). 지금 자료 = {ids.length}개.<br />· 지금 자료에서 드문 말(10편 중 3편 아래)은 30%와 견줘요. 0보다 작으면 0.<br />· 구(여러 낱말)는 그 안에서 개성이 가장 큰 낱말을 따라요.</span>,
         ...(r ? [<span key="v">이 낱말 <b>{f2(r.distinctiveness)}</b> → {r.distinctiveness <= 0 ? "배경 글에도 지금 자료만큼(또는 더) 흔하게 나와요." : <>배경 글에서 나오는 비율이 지금 자료의 약 <b>{Math.round((1 - r.distinctiveness) * 100)}%</b>뿐이라는 뜻이에요.</>}<br /><span className="text-ink-3">(낱말마다 배경 글 몇 편에 나왔는지는 서버만 알아서 여기엔 결과만 보여요.)</span></span>] : []),
+        ...(r ? [relNote(r)] : []),
         basis,
       ]} />
     );
@@ -465,7 +455,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
         </td>
         <td className="whitespace-nowrap px-1 py-1.5"><span className={clsx("rounded-full px-1.5 py-0.5 text-[11.5px] font-semibold", STATUS[r.status].tone)}>{r.status === "rank" ? `${draft.top}위 밖` : STATUS[r.status].label}</span></td>
         <td className={clsx("relative px-2 py-1.5 text-right tabular-nums", dim && "opacity-45")} title={r.total !== r.count ? `긴 말에 든 자리를 빼기 전 ${r.total}회` : undefined}><Bar value={r.count / table.most} mark={need / table.most} /><span className="relative">{r.count}</span></td>
-        <td className={clsx("relative px-2 py-1.5 text-right tabular-nums", dim && "opacity-45")}><Bar value={r.distinctiveness} tone="bg-[#59a14f]/25" /><Hint className="relative" tip={() => distinctTip(r)}>{r.distinctiveness.toFixed(2)}</Hint></td>
+        <td className={clsx("relative px-2 py-1.5 text-right tabular-nums", dim && "opacity-45")}><Bar value={r.dn ?? r.distinctiveness} tone="bg-[#59a14f]/25" /><Hint className="relative" tip={() => distinctTip(r)}>{(r.dn ?? r.distinctiveness).toFixed(2)}</Hint></td>
         <td className={clsx("relative px-2 py-1.5 text-right tabular-nums", dim && "opacity-45")}><Bar value={r.influence} tone="bg-[#f59e0b]/25" /><Hint className="relative" tip={() => influenceTip(r)}>{r.influence.toFixed(2)}</Hint></td>
       </tr>
     );
@@ -474,8 +464,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const layout = L.layout;
   const top = layout?.order[layout.order.length - 1] ?? null;
   const narrow = L.size.w > 0 && L.size.w < NARROW;
-  const content: Record<Tool, React.ReactNode> = {
-    table: (
+  const tableEl = (
       <div className={clsx("transition-opacity duration-200", loading && "opacity-60")} data-testid="ms-table">
         <p className="border-b border-line bg-paper-2 px-3 py-1.5 text-[12px] text-ink-2"><b className="text-[#C8643F]">최소 횟수</b> — 이보다 적게 나온 낱말은 지도에서 뺍니다. 열 머리를 누르면 정렬, 줄의 「빼기」로 낱말을 뺄 수 있어요.
           <label className="ml-2 inline-flex cursor-pointer items-center gap-1 whitespace-nowrap font-semibold text-ink"><Hint tip={T.filter}>보기</Hint>
@@ -525,23 +514,32 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
           </tbody>
         </table>
       </div>
-    ),
-    map: <MiniMap rows={table.onMap} below={table.below} focus={focus} onPick={(t) => setPicked(t)} topics={preview?.after.topics} side={preview?.after} onOut={editable ? exclude : undefined} />,
-    excluded: (
-      <div className="p-3.5">
-        <p className="text-[12.5px] text-ink-3">자동으로 못 거른 말을 손으로 빼요. ✕를 누르면 되살아나요.</p>
-        <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); exclude(word); setWord(""); }}>
-          <input value={word} onChange={(e) => setWord(e.target.value)} maxLength={40} disabled={!editable} placeholder="(예시) 공식" aria-label="뺄 낱말" className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 text-sm disabled:opacity-50" />
-          <Button size="sm" type="submit" className="cursor-pointer" disabled={!editable || !word.trim()}>빼기</Button>
-        </form>
-        <div className="mt-2 flex flex-wrap gap-1.5">
+  );
+  const side = L.size.w >= 900;
+  const content: Record<Tool, React.ReactNode> = {
+    table: (
+      <div className="flex h-full min-h-0 flex-col">
+        {/* 뺀 낱말: 따로 창 없이 표 위 띠에 — 직접 쓰기 · 칩(✕ 되살리기) · 「뺀 것만 보기」 */}
+        <div data-testid="ms-excluded" className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-surface px-3 py-1.5">
+          <Ban size={14} aria-hidden className="text-bad" />
+          <b className="text-[12.5px]">뺀 낱말 {draft.exclude.length}개</b>
+          <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); exclude(word); setWord(""); }}>
+            <input value={word} onChange={(e) => setWord(e.target.value)} maxLength={40} disabled={!editable} placeholder="뺄 낱말 (예: 공식)" aria-label="뺄 낱말" className="h-7 w-36 rounded-lg border border-line bg-surface px-2 text-[12.5px] disabled:opacity-50" />
+            <Button size="sm" type="submit" className="cursor-pointer" disabled={!editable || !word.trim()}>빼기</Button>
+          </form>
           {draft.exclude.map((w) => (
-            <span key={w} className="inline-flex items-center gap-1 rounded-full bg-paper-2 py-1 pl-3 pr-1.5 text-[13px]">
+            <span key={w} className="inline-flex items-center gap-1 rounded-full bg-bad/10 py-0.5 pl-2.5 pr-1 text-[12.5px]">
               {w}
               <button type="button" disabled={!editable} onClick={() => restore(w)} aria-label={`${w} 되살리기`} title="되살리기" className="flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-paper-3 hover:text-ink"><X size={12} /></button>
             </span>
           ))}
-          {!draft.exclude.length ? <span className="text-[12.5px] text-ink-3">아직 뺀 낱말이 없어요. 표의 「빼기」를 눌러도 돼요.</span> : null}
+          <label className="ml-auto flex cursor-pointer items-center gap-1 whitespace-nowrap text-[12px]"><input type="checkbox" checked={onlyOut} onChange={(e) => setOnlyOut(e.target.checked)} />뺀 낱말만 보기</label>
+        </div>
+        <div className={clsx("flex min-h-0 flex-1", !side && "flex-col")}>
+          <div className="min-h-0 min-w-0 flex-1 overflow-auto">{tableEl}</div>
+          <div data-testid="ms-map-pane" className={clsx("flex shrink-0 flex-col border-line", side ? "w-[320px] border-l" : "h-60 border-t")}>
+            <MiniMap rows={table.onMap} below={table.below} focus={focus} onPick={(t) => setPicked(t)} topics={preview?.after.topics} side={preview?.after} onOut={editable ? exclude : undefined} />
+          </div>
         </div>
       </div>
     ),
@@ -651,7 +649,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
 
       <div className="flex min-h-0 flex-1">
         <ToolPalette
-          groups={[{ step: 1, label: "조정", tools: [{ key: "table" as Tool, ...TOOLS.table }] }, { step: 2, label: "결과", tools: (["map", "excluded"] as Tool[]).map((k) => ({ key: k, ...TOOLS[k] })) }]}
+          groups={[{ step: 1, label: "조정", tools: [{ key: "table" as Tool, ...TOOLS.table }] }]}
           openTools={new Set(layout?.order ?? [])}
           topTool={top}
           onPick={(t) => L.open(t)}
@@ -664,7 +662,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
             if (!layout || !win || i < 0) return null;
             const isTop = t === top;
             return (
-              <WindowFrame key={t} title={t === "table" ? `낱말 표 · 후보 ${preview?.after.table.length ?? 0}개 중 지도에 ${table.tally.map}개` : t === "excluded" ? `뺀 낱말 ${draft.exclude.length}개` : TOOLS[t].label} icon={TOOLS[t].icon} win={win} z={i + 1} top={isTop}
+              <WindowFrame key={t} title={`낱말 표 · 후보 ${preview?.after.table.length ?? 0}개 중 지도에 ${table.tally.map}개`} icon={TOOLS[t].icon} win={win} z={i + 1} top={isTop}
                 maximized={narrow || layout.max === t || (!!layout.max && isTop)} hidden={(narrow || !!layout.max) && !isTop} bounds={L.size}
                 onFocus={() => L.focus(t)} onPlace={(p) => L.place(t, p)} onClose={() => L.close(t)} onCollapse={() => L.toggleCollapse(t)} onMax={() => L.toggleMax(t)} bodyClassName="p-0">
                 {!ids.length ? <Notice className="m-3">자료가 아직 없어요. 「자료 찾기」에서 자료를 넣으면 볼 수 있어요.</Notice> : content[t]}
