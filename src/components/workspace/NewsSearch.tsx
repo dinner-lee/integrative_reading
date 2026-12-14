@@ -84,7 +84,7 @@ function useNewsState(key: string) {
  * step 부터 차례로 받아 새 기사 MAX_NEWS 건을 모은다. seen 에 든 주소(이미 받은 기사)는 뺀다. next = 다음 step(null = 더 없음)
  * ponytail: 「다음 20건」은 원래 검색어만 더 넘긴다(비슷한 말 검색어는 1쪽씩만). 더 필요하면 질의마다 쪽 번호를 따로 둔다.
  */
-async function fetchPages(queries: string[], ex: string[], step: number, seen: Set<string>, onFound: (n: number) => void) {
+async function fetchPages(queries: string[], ex: string[], step: number, seen: Set<string>, onFound: (n: number) => void, signal: AbortSignal) {
   const hits: NewsHit[] = [];
   const removed: Removed[] = [];
   const nq = queries.length, total = nq + MAX_PAGES - 1;
@@ -92,7 +92,8 @@ async function fetchPages(queries: string[], ex: string[], step: number, seen: S
   let next: number | null = step;
   while (next !== null && next < total && hits.length < MAX_NEWS) {
     const { q, page, main } = at(next);
-    const r = await api<{ items: NewsHit[]; removed: (NewsHit & { hit: string })[]; received: number }>(`/api/materials/news?${new URLSearchParams({ q, exclude: ex.join("\n"), page: String(page) })}`);
+    const r = await api<{ items: NewsHit[]; removed: (NewsHit & { hit: string })[]; received: number }>(`/api/materials/news?${new URLSearchParams({ q, exclude: ex.join("\n"), page: String(page) })}`, { signal });
+    signal.throwIfAborted();
     if (!r.received && main && page > 0) { next = null; break; } // 원래 검색어의 쪽이 끝남
     hits.push(...r.items.filter((h) => !seen.has(h.url) && seen.add(h.url)));
     removed.push(...r.removed.filter((h) => !seen.has(h.url) && seen.add(h.url)).map((h) => ({ title: h.title, url: h.url, source: h.source, hit: h.hit })));
@@ -206,6 +207,9 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   const [busy, setBusy] = useState<string | null>(null);
   const [found, setFound] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cancelNote, setCancelNote] = useState(false);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => { if (!cancelNote) return; const t = window.setTimeout(() => setCancelNote(false), 3000); return () => window.clearTimeout(t); }, [cancelNote]);
   const lastClick = useRef<number | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const [now, setNow] = useState(0);
@@ -302,7 +306,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
     const more = (cur: string[], raw: string) => [...cur, ...raw.split(",").map((w) => w.trim()).filter((w) => w && !cur.includes(w))];
     const terms = selected ? [selected] : more(s.terms, typing.terms), ex = more(s.ex, typing.ex);
     if (!terms.length && !run) { setEmptyTip(true); termsInput.current?.focus(); return; }
-    if (!terms.length || run) return;
+    if (!terms.length || run || busy) return;
     setEmptyTip(false);
     setTyping({ terms: "", ex: "" });
     write(storeKey, { terms, ex, q: terms.join(mode === "any" ? " | " : " ") });
@@ -318,9 +322,13 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
     setBusy("기사 찾는 중");
     setFound(0);
     setError(null);
+    setCancelNote(false);
+    const request = new AbortController();
+    controller.current = request;
     try {
       // 쪽(약 10건)마다 받아 진행률을 올린다. 20건이 차거나 더 없으면 멈춘다.
-      const { hits: result, removed, next } = await fetchPages(queries, ex, 0, new Set(), setFound);
+      const { hits: result, removed, next } = await fetchPages(queries, ex, 0, new Set(), setFound, request.signal);
+      request.signal.throwIfAborted();
       write(storeKey, { items: markDuplicates(result, existing), removed, picked: [], scroll: 0, next });
       const words = queryWords(terms).filter((w) => !w.startsWith('"'));
       if (s.expand !== false && mode === "all" && words.length) void expandMore(id, terms, words, ex);
@@ -328,8 +336,10 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
       saveHistory([{ term, terms, ex, mode, items: result, removed, time: Date.now() }, ...history.filter((h) => !(h.term.replace(/\s/g, "") === term.replace(/\s/g, "") && JSON.stringify(h.ex ?? []) === JSON.stringify(ex) && (h.mode ?? "all") === mode))].slice(0, 20));
       lastClick.current = null;
     } catch (err) {
-      setError((err as Error).message);
+      if ((err as Error).name === "AbortError") setCancelNote(true);
+      else setError((err as Error).message);
     } finally {
+      controller.current = null;
       setBusy(null);
       setFound(null);
     }
@@ -342,13 +352,19 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
     setBusy("다음 기사 찾는 중");
     setFound(0);
     setError(null);
+    setCancelNote(false);
+    const request = new AbortController();
+    controller.current = request;
     try {
       const seen = new Set([...items.map((it) => it.url), ...s.removed.map((r) => r.url)]);
-      const r = await fetchPages(queries, s.ex, s.next ?? 0, seen, setFound);
+      const r = await fetchPages(queries, s.ex, s.next ?? 0, seen, setFound, request.signal);
+      request.signal.throwIfAborted();
       write(storeKey, (cur) => ({ items: [...(cur.items ?? []), ...markDuplicates(r.hits, existing)], removed: [...cur.removed, ...r.removed], next: r.hits.length ? r.next : null }));
     } catch (err) {
-      setError((err as Error).message);
+      if ((err as Error).name === "AbortError") setCancelNote(true);
+      else setError((err as Error).message);
     } finally {
+      controller.current = null;
       setBusy(null);
       setFound(null);
     }
@@ -425,9 +441,10 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
           </select>
           </span>
         ) : null}
-        <Button type="submit" variant="primary" className="shrink-0 cursor-pointer whitespace-nowrap" disabled={!!busy || !!run}>
+        {busy ? <Button type="button" className="shrink-0 cursor-pointer whitespace-nowrap" aria-label="취소" onClick={() => controller.current?.abort()}>✕ 취소</Button> : <Button type="submit" variant="primary" className="shrink-0 cursor-pointer whitespace-nowrap" disabled={!!run}>
           <Search size={15} /> 찾기
-        </Button>
+        </Button>}
+        {cancelNote ? <span className="text-ink-3 text-[12px]" data-testid="news-cancel-note">취소했어요</span> : null}
         <div className="order-last flex basis-full">
           <Chips label="제외할 단어" tone="bad" words={s.ex} onChange={(ex) => write(storeKey, { ex })} pending={typing.ex} onPending={(v) => setTyping((t) => ({ ...t, ex: v }))} placeholder="이 말이 든 기사는 빼요 — Enter·쉼표로 여러 개" disabled={!!run} />
         </div>
@@ -692,6 +709,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                 <span className="block h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${Math.max(4, (found / MAX_NEWS) * 100)}%` }} />
               </span>
             ) : null}
+            <Button type="button" className="cursor-pointer" aria-label="취소" onClick={() => controller.current?.abort()}>✕ 취소</Button>
           </span>
         </div>
       ) : null}
