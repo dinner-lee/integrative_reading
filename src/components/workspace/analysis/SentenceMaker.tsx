@@ -595,7 +595,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
           </AnimatePresence>
         </fieldset> : null}
         {/* 12/14 사장님 「직접 쓰기는 하단 고정 · 위에 그림자 살짝」: ③ 과 단추 줄을 한 덩어리로 창 바닥에 붙인다(흐름 안이라 마지막 항목을 가리지 않음) */}
-        <div data-testid="own-sticky" className="sticky -bottom-5 z-10 -mx-5 -mb-5 border-t border-line bg-surface px-5 pb-5 pt-3 shadow-[0_-8px_16px_-8px_rgba(0,0,0,0.18)]">
+        <div data-testid="own-sticky" className="sticky -bottom-4 z-10 -mx-4 -mb-4 border-t border-line bg-surface px-4 pb-4 pt-3 shadow-[0_-8px_16px_-8px_rgba(0,0,0,0.18)]">
         <fieldset>
           <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">③ 직접 쓰기</legend>
           {/* 12/14 사장님 「문장 직접만들기 할때 어떤 키워드 누른상태인지 보여줘야지」: 고른 낱말 배지, 내 글에 넣은 낱말은 ✓ */}
@@ -618,14 +618,14 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
           <div className="mt-1.5 flex flex-nowrap items-center gap-1">
             <div role="group" aria-label="다듬기 정도" data-testid="polish-level" className="flex shrink-0 items-center gap-1 rounded-full bg-paper-2 px-1.5 py-1" title={POLISH_LEVELS[level - 1].tip}>
               <input type="range" min={1} max={3} step={1} value={level} onChange={(e) => setLevel(Number(e.target.value) as PolishLevel)} aria-label="다듬기 정도 (1 살짝 · 2 중간 · 3 세련되게)" aria-valuetext={`${level} ${POLISH_LEVELS[level - 1].label}`} className="w-12 cursor-pointer accent-[#D97757]" />
-              <span data-testid={`polish-level-${level}`} className="whitespace-nowrap rounded-full bg-[#D97757] px-1.5 py-0.5 text-center text-[11px] font-semibold text-white">{level} {POLISH_LEVELS[level - 1].label}</span>
+              <span data-testid={`polish-level-${level}`} className="whitespace-nowrap rounded-full bg-[#D97757] px-1.5 py-0.5 text-center text-[11px] font-semibold text-white">{level}<span className="hidden @[340px]:inline"> {POLISH_LEVELS[level - 1].label}</span></span>
             </div>
             <Button variant="ghost" className="shrink-0 whitespace-nowrap !px-1 text-[12px]" data-testid="polish-run" disabled={own.trim().length < 2 || polish.state === "loading"} onClick={runPolish} title={own.trim().length < 2 ? "먼저 문장을 써요" : POLISH_LEVELS[level - 1].tip}>
-              {polish.state === "loading" ? <><Spinner /> 다듬는 중…</> : "✨ 다듬기"}
+              {polish.state === "loading" ? <><Spinner /> 다듬는 중…</> : <>✨<span className="hidden @[340px]:inline"> 다듬기</span></>}
             </Button>
             <span className="flex-1" />
             <div data-testid="sentence-footer" className="flex shrink-0 items-center gap-1">
-              <Button variant="ghost" className="whitespace-nowrap !px-1 text-[12px]" onClick={onClose}>닫기</Button>
+              <Button variant="ghost" className="whitespace-nowrap !px-1.5 text-[12px]" onClick={onClose} aria-label="닫기" title="닫기"><X size={14} className="@[340px]:hidden" /><span className="hidden @[340px]:inline">닫기</span></Button>
               <Button variant="primary" className="whitespace-nowrap !px-1.5 text-[12px]" data-testid="sentence-start" disabled={!text} onClick={start} title={!text ? "문장을 하나 이상 골라요" : picked.length > 1 ? `고른 ${picked.length}개 문장을 이어 붙여 짝 판 ① 내 주장에 넣어요` : "짝 판에 새 줄을 만들고 이 문장을 ① 내 주장에 넣어요"}>글에 넣기{picked.length > 1 ? ` (${picked.length})` : ""}</Button>
             </div>
           </div>
@@ -711,7 +711,7 @@ function SidePanel({ open, onClose, title, children }: { open: boolean; onClose:
         <p className="min-w-0 flex-1 truncate text-[14px] font-semibold" title={title}>{title}</p>
         <button type="button" onClick={onClose} aria-label="닫기" title="닫기 (Esc)" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-black/5 hover:text-ink"><X size={15} /></button>
       </header>
-      <div className="min-h-0 flex-1 overflow-auto p-5">{children}</div>
+      <div className="@container min-h-0 flex-1 overflow-auto p-4">{children}</div>
     </motion.section>,
     document.body,
   );
