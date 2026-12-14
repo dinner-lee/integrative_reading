@@ -448,6 +448,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
         {importing && importFrom === "news" ? (
           <NewsSearch
             storeKey={`${ctx.groupId}:analyze2`}
+            ranked={[0, 1, 2].map((i) => questions[i] ?? "")}
             existing={list}
             onDone={(created, skipped, results) => {
               setImporting(false);
