@@ -496,15 +496,13 @@ export function useIndividualView() {
 
 /** 학급 전체 진행 요약을 한 줄로 (학생별 현황 머리 오른쪽) */
 export function ProgressSummary() {
-  const { c, students, progress } = useClassroom();
+  const { students, progress } = useClassroom();
   if (!progress) return null;
-  const genInd = c.stageModes.generate === "individual";
-  const adopted = genInd ? progress.reduce((a, g) => a + g.members.filter((m) => m.adoptedRun).length, 0) : progress.filter((g) => g.adoptedRun).length;
   const sum = (f: (g: NonNullable<typeof progress>[number]) => number) => progress.reduce((a, g) => a + f(g), 0);
   const items = [
     ["학생", `${students.length}`],
     ["자료", `${sum((g) => g.materials)}`],
-    ["분석", `${sum((g) => g.runs)}회 · 채택 ${adopted}${genInd ? "명" : "모둠"}`],
+    ["분석", `${sum((g) => g.runs)}회`],
     ["선정", `${sum((g) => g.decisions.selected)} · 제외 ${sum((g) => g.decisions.excluded)}`],
   ];
   return (
@@ -519,26 +517,22 @@ export function ProgressSummary() {
 }
 
 export function GroupProgress() {
-  const { classroomId, c, students, groups, progress, loadProgress } = useClassroom();
-  const individualView = useIndividualView();
-  const unassigned = students.filter((s) => !s.groupId);
-  const genInd = c.stageModes.generate === "individual";
-  const adopted = genInd ? (progress ?? []).reduce((a, g) => a + g.members.filter((m) => m.adoptedRun).length, 0) : (progress ?? []).filter((g) => g.adoptedRun).length;
+  const { classroomId, c, students, progress, loadProgress } = useClassroom();
   return (
     <div>
       {progress ? (
         <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="학급 요약">
           {[
-            { label: "학생", value: students.length, sub: `모둠 없음 ${unassigned.length}` },
-            { label: "수집 자료", value: progress.reduce((a, g) => a + g.materials, 0), sub: `모둠 ${groups.length}개` },
-            { label: "분석 실행", value: progress.reduce((a, g) => a + g.runs, 0), sub: `채택 ${adopted}${genInd ? "명" : "모둠"}` },
+            { label: "학생", value: students.length, sub: "" },
+            { label: "수집 자료", value: progress.reduce((a, g) => a + g.materials, 0), sub: "" },
+            { label: "분석 실행", value: progress.reduce((a, g) => a + g.runs, 0), sub: "" },
             { label: "선정한 자료", value: progress.reduce((a, g) => a + g.decisions.selected, 0), sub: `제외 ${progress.reduce((a, g) => a + g.decisions.excluded, 0)}` },
           ].map((s) => (
             <Card key={s.label} className="px-5 py-4">
               <p className="text-sm text-ink-3">{s.label}</p>
               <div className="mt-2 flex items-end justify-between gap-2">
                 <p className="text-3xl font-semibold tabular-nums tracking-tight">{s.value}</p>
-                <Badge>{s.sub}</Badge>
+                {s.sub ? <Badge>{s.sub}</Badge> : null}
               </div>
             </Card>
           ))}
@@ -559,7 +553,7 @@ export function GroupProgress() {
         <table className="w-full min-w-[860px] text-sm">
           <thead className="bg-surface-2 text-left text-[13px] text-ink-3">
             <tr>
-              <th className="px-3 py-2 font-semibold">{individualView ? "모둠 · 학생" : "모둠"}</th>
+              <th className="px-3 py-2 font-semibold">학생</th>
               <th className="px-3 py-2 font-semibold">화제</th>
               <th className="px-3 py-2 text-right font-semibold">자료</th>
               <th className="px-3 py-2 text-right font-semibold">분석</th>
@@ -572,30 +566,24 @@ export function GroupProgress() {
             </tr>
           </thead>
           <tbody>
-            {(progress ?? []).map((g) =>
-              individualView ? (
-                <IndividualRows key={g.id} g={g} classroomId={classroomId} />
-              ) : (
-                <tr key={g.id} className="border-t border-line">
-                  <td className="px-3 py-2">
-                    <p className="font-semibold">{g.name}</p>
-                    <p className="text-xs text-ink-3">{g.students.map((s) => s.name).join(", ") || "학생 없음"}</p>
-                  </td>
-                  <SpaceCells p={g} show={{ plan: true, generate: true, organize: true, write: true }} />
-                  <td className="px-3 py-2 text-ink-2">{ago(g.lastActivity)}</td>
-                  <td className="px-3 py-2">
-                    <ViewGroup classroomId={classroomId} groupId={g.id} />
-                  </td>
-                </tr>
-              ),
-            )}
-            {progress && progress.length === 0 ? (
-              <tr>
-                <td colSpan={10} className="px-3 py-6 text-center text-ink-3">
-                  모둠이 없어요. 학급 설정에서 모둠을 만들어 주세요.
-                </td>
-              </tr>
-            ) : null}
+            {students.map((student) => {
+              const g = progress?.find((item) => item.id === student.groupId);
+              const member = g?.members.find((item) => item.id === student.id);
+              const group = g?.group;
+              const plan = c.stageModes.plan === "group" ? group : member;
+              const generate = c.stageModes.generate === "group" ? group : member;
+              const organize = c.stageModes.organize === "group" ? group : member;
+              const write = c.writingMode === "group" ? group : member;
+              const empty = { topic: "", materials: 0, runs: 0, clusters: 0, namedClusters: 0, decisions: { selected: 0, hold: 0, excluded: 0 }, outlineSections: 0, outlinePlaced: 0, draftChars: 0 };
+              const p = { ...empty, topic: plan?.topic ?? "", materials: generate?.materials ?? 0, runs: generate?.runs ?? 0, clusters: generate?.clusters ?? 0, namedClusters: generate?.namedClusters ?? 0, decisions: generate?.decisions ?? empty.decisions, outlineSections: organize?.outlineSections ?? 0, outlinePlaced: organize?.outlinePlaced ?? 0, draftChars: write?.draftChars ?? 0 };
+              return <tr key={student.id} className="border-t border-line">
+                <td className="px-3 py-2 font-medium">{student.name}</td>
+                <SpaceCells p={p} show={{ plan: !!plan, generate: !!generate, organize: !!organize, write: !!write }} />
+                <td className="px-3 py-2 text-ink-2">{ago(member?.lastActivity ?? g?.lastActivity ?? null)}</td>
+                <td className="px-3 py-2">{g ? <ViewGroup classroomId={classroomId} groupId={g.id} /> : null}</td>
+              </tr>;
+            })}
+            {!students.length ? <tr><td colSpan={10} className="px-3 py-6 text-center text-ink-3">등록된 학생이 없습니다.</td></tr> : null}
           </tbody>
         </table>
       </Card>
@@ -604,42 +592,6 @@ export function GroupProgress() {
 }
 
 type Show = { plan: boolean; generate: boolean; organize: boolean; write: boolean };
-
-/** 개별 현황: 모둠 줄(모둠으로 하는 단계의 값) + 학생 줄(개별로 하는 단계의 값) */
-function IndividualRows({ g, classroomId }: { g: NonNullable<ReturnType<typeof useClassroom>["progress"]>[number]; classroomId: string }) {
-  const { c } = useClassroom();
-  const m = c.stageModes;
-  const groupShow: Show = { plan: m.plan === "group", generate: m.generate === "group", organize: m.organize === "group", write: c.writingMode !== "individual" };
-  const memberShow: Show = { plan: m.plan === "individual", generate: m.generate === "individual", organize: m.organize === "individual", write: c.writingMode !== "group" };
-  return (
-    <>
-      <tr className="border-t border-line bg-paper-2/50">
-        <td className="px-3 py-2">
-          <p className="font-semibold">{g.name}</p>
-          <p className="text-xs text-ink-3">{g.students.length ? `학생 ${g.students.length}명` : "학생 없음"}</p>
-        </td>
-        <SpaceCells p={g.group} show={groupShow} />
-        <td className="px-3 py-2 text-ink-2">{ago(g.lastActivity)}</td>
-        <td className="px-3 py-2">
-          <ViewGroup classroomId={classroomId} groupId={g.id} />
-        </td>
-      </tr>
-      {g.members.map((s) => (
-        <tr key={s.id} className="border-t border-line/60">
-          <td className="py-2 pl-7 pr-3">
-            <span className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ink-3/50" aria-hidden />
-              <span className="font-medium">{s.name}</span>
-            </span>
-          </td>
-          <SpaceCells p={s} show={memberShow} />
-          <td className="px-3 py-2 text-ink-2">{ago(s.lastActivity)}</td>
-          <td />
-        </tr>
-      ))}
-    </>
-  );
-}
 
 /** 화제·자료·분석·묶음 이름·선정·개요·초고 칸. 이 줄에서 보이지 않는 단계는 '—' */
 function SpaceCells({ p, show }: { p: { topic: string; materials: number; runs: number; clusters: number; namedClusters: number; decisions: { selected: number; hold: number; excluded: number }; outlineSections: number; outlinePlaced: number; draftChars: number }; show: Show }) {

@@ -7,7 +7,7 @@ import { api } from "@/lib/client/api";
 import { STAGE_COLORS } from "@/lib/colors";
 import { STAGES } from "@/lib/stages";
 import { Badge, Button, Empty, Modal, Notice, Section, Sections, Spinner, clsx } from "../ui";
-import { GroupProgress, ProgressSummary, useIndividualView } from "./ClassroomPages";
+import { GroupProgress, ProgressSummary } from "./ClassroomPages";
 import { LiveWork, type StudentMeta } from "./LiveWork";
 import { PageHeader } from "./TeacherShell";
 
@@ -25,7 +25,7 @@ type Activity = { now: number; date: string; today: string; days: string[]; grou
 type GroupProgress = { id: string; materials: number; runs: number; outlineSections: number; draftChars: number; namedClusters: number; clusters: number };
 
 type Flag = { text: string; tone: "warn" | "bad" };
-type Row = ActivityStudent & { tl: Timeline; group: string; flags: Flag[]; lastAction: number | null };
+type Row = ActivityStudent & { tl: Timeline; flags: Flag[]; lastAction: number | null };
 
 const REFRESH_MS = 10_000;
 
@@ -46,7 +46,7 @@ const ACTION_LABEL: [RegExp, string][] = [
   [/^reflection\./, "성찰 쓰기"],
   [/^plan\./, "계획 쓰기"],
   [/^generate\./, "자료 생성"],
-  [/^group\./, "모둠 고르기"],
+  [/^group\./, "활동"],
 ];
 const actionLabel = (type: string) => ACTION_LABEL.find(([re]) => re.test(type))?.[1] ?? "활동";
 
@@ -84,9 +84,9 @@ function flagsOf(s: ActivityStudent, tl: Timeline, now: number, g: GroupProgress
     if (acts < 3) out.push({ text: `${stageShort(c.stage)} 단계 ${fmtDur(inStage)}째 진행 적음`, tone: "warn" });
   }
 
-  // 단계별 모둠 진행 (모둠 산출물이 비어 있는데 그 단계에 오래 있음)
+  // 단계별 모둠 진행 (산출물이 비어 있는데 그 단계에 오래 있음)
   if (g && !c.peer && inStage >= 5 * MIN) {
-    if (c.stage === "collect" && g.materials < 3 && inStage >= 10 * MIN) out.push({ text: `모둠 자료 ${g.materials}개`, tone: "warn" });
+    if (c.stage === "collect" && g.materials < 3 && inStage >= 10 * MIN) out.push({ text: `자료 ${g.materials}개`, tone: "warn" });
     if (c.stage === "analyze" && g.runs === 0) out.push({ text: "아직 분석 실행 안 함", tone: "warn" });
     if (c.stage === "analyze" && g.runs > 0 && g.clusters > 0 && g.namedClusters === 0 && inStage >= 15 * MIN) out.push({ text: "묶음 이름 아직 없음", tone: "warn" });
     if (c.stage === "organize" && g.outlineSections === 0) out.push({ text: "개요 아직 없음", tone: "warn" });
@@ -98,7 +98,6 @@ function flagsOf(s: ActivityStudent, tl: Timeline, now: number, g: GroupProgress
 /* ───────────── 화면 ───────────── */
 
 export function TeacherDashboard({ classroomId }: { classroomId: string }) {
-  const individualView = useIndividualView();
   const [name, setName] = useState("");
   const [date, setDate] = useState<string | null>(null);
   const [data, setData] = useState<Activity | null>(null);
@@ -154,14 +153,12 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
 
   const dayStart = Date.parse(`${data.date}T00:00:00+09:00`);
   const dayEnd = dayStart + 86_400_000;
-  const groupName = new Map(data.groups.map((g) => [g.id, g.name]));
   const prog = new Map(progress.map((g) => [g.id, g]));
   const rows: Row[] = data.students.map((s) => {
     const tl = buildTimeline(s.events, { now, lastSeenAt: s.lastSeenAt, live, dayEnd });
     return {
       ...s,
       tl,
-      group: s.groupId ? (groupName.get(s.groupId) ?? "모둠 없음") : "모둠 없음",
       flags: live ? flagsOf(s, tl, now, s.groupId ? prog.get(s.groupId) : undefined) : [],
       lastAction: s.actions.last?.t ?? null,
     };
@@ -278,12 +275,12 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
       <Sections>
         {live ? (
           <Section title="현재 단계">
-            <StageBoard rows={online} groups={data.groups} onOpen={setOpenId} now={now} />
+            <StageBoard rows={online} onOpen={setOpenId} now={now} />
           </Section>
         ) : null}
 
         {live && needHelp.length ? (
-          <Section title="도움 필요 학생" wideDesc desc="오래 화면을 벗어나 있거나, 입력·활동이 없거나, 단계에 오래 머무는데 모둠 산출물이 비어 있는 학생입니다.">
+          <Section title="도움 필요 학생" wideDesc desc="오래 화면을 벗어나 있거나, 입력·활동이 없거나, 단계에 오래 머무는데 산출물이 비어 있는 학생입니다.">
             <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {needHelp.map((r) => (
                 <li key={r.id} className="flex items-start gap-3 rounded-xl bg-surface-2 px-3.5 py-3 shadow-[0_0_0_1px_var(--line)]">
@@ -293,7 +290,7 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
                       {r.name}
                     </button>{" "}
                     <span className="text-[13px] text-ink-3">
-                      {r.group} · {r.tl.current.peer ? "다른 모둠 둘러보기" : stageLabel(r.tl.current.stage)}
+                      {r.tl.current.peer ? "다른 작업 둘러보기" : stageLabel(r.tl.current.stage)}
                     </span>
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {r.flags.map((f) => (
@@ -317,22 +314,22 @@ export function TeacherDashboard({ classroomId }: { classroomId: string }) {
           </Section>
         ) : (
           <Section title="학생별 현황" desc={`${data.date}의 기록이에요.`}>
-            <StudentTable rows={rows} groups={data.groups} live={live} now={now} onOpen={setOpenId} viewHref={viewHref} />
+            <StudentTable rows={rows} live={live} now={now} onOpen={setOpenId} viewHref={viewHref} />
           </Section>
         )}
 
         <Section title="활동 타임라인">
-          <Swimlane rows={rows} groups={data.groups} now={live ? now : null} onOpen={setOpenId} />
+          <Swimlane rows={rows} now={live ? now : null} onOpen={setOpenId} />
         </Section>
         {live ? null : (
-          <Section title={individualView ? "개별 현황" : "모둠 현황"} desc="모둠(학생)별 활동 수행 과정을 확인할 수 있습니다.">
+          <Section title="개별 현황" desc="학생별 활동 수행 과정을 확인할 수 있습니다.">
             <GroupProgress />
           </Section>
         )}
       </Sections>
 
-      <Modal open={!!open} onClose={() => setOpenId(null)} title={open ? `${open.name} · ${open.group}` : ""} wide>
-        {open ? <Detail row={open} live={live} now={now} groups={groupName} viewHref={viewHref(open)} classroomId={classroomId} date={data.date} /> : null}
+      <Modal open={!!open} onClose={() => setOpenId(null)} title={open ? open.name : ""} wide>
+        {open ? <Detail row={open} live={live} now={now} viewHref={viewHref(open)} classroomId={classroomId} date={data.date} /> : null}
       </Modal>
     </main>
   );
@@ -366,23 +363,21 @@ function StatusDot({ mode }: { mode: Mode | "offline" }) {
 function ViewLink({ href, label = "화면 보기" }: { href: string | null; label?: string }) {
   if (!href) return null;
   return (
-    <a href={href} target="_blank" rel="noreferrer" className="pressable inline-flex shrink-0 items-center gap-1 rounded-full bg-paper-2 px-2.5 py-1 text-[12.5px] font-medium text-ink-2 hover:bg-paper-3 hover:text-ink" title="학생이 있는 단계로 모둠 화면을 새 탭에서 열어요(실시간, 읽기 전용)">
+    <a href={href} target="_blank" rel="noreferrer" className="pressable inline-flex shrink-0 items-center gap-1 rounded-full bg-paper-2 px-2.5 py-1 text-[12.5px] font-medium text-ink-2 hover:bg-paper-3 hover:text-ink" title="학생이 있는 단계의 화면을 새 탭에서 열어요(실시간, 읽기 전용)">
       <Monitor size={13} /> {label}
     </a>
   );
 }
 
 /* 지금 단계별 학생 */
-function StageBoard({ rows, groups, onOpen, now }: { rows: Row[]; groups: { id: string; name: string }[]; onOpen: (id: string) => void; now: number }) {
+function StageBoard({ rows, onOpen, now }: { rows: Row[]; onOpen: (id: string) => void; now: number }) {
   if (!rows.length) return <Empty title="지금 접속한 학생이 없습니다">학생이 작업 화면을 열면 여기에 나타납니다.</Empty>;
-  const cols = [...STAGES.map((s) => ({ key: s.key as string, label: s.label })), { key: "peer", label: "다른 모둠 둘러보기" }];
-  const groupOrder = new Map(groups.map((g, i) => [g.id, i]));
+  const cols = [...STAGES.map((s) => ({ key: s.key as string, label: s.label })), { key: "peer", label: "다른 작업 둘러보기" }];
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
       {cols.map((c) => {
         const here = rows
-          .filter((r) => (c.key === "peer" ? !!r.tl.current.peer : !r.tl.current.peer && r.tl.current.stage === c.key))
-          .sort((a, b) => (groupOrder.get(a.groupId ?? "") ?? 99) - (groupOrder.get(b.groupId ?? "") ?? 99) || a.name.localeCompare(b.name));
+          .filter((r) => (c.key === "peer" ? !!r.tl.current.peer : !r.tl.current.peer && r.tl.current.stage === c.key));
         return (
           <div key={c.key} className="rounded-xl bg-surface-2 p-2.5 shadow-[0_0_0_1px_var(--line)]">
             <p className="mb-2 flex items-center gap-1.5 whitespace-nowrap px-0.5 text-[13px] font-semibold">
@@ -397,7 +392,6 @@ function StageBoard({ rows, groups, onOpen, now }: { rows: Row[]; groups: { id: 
                     <StatusDot mode={r.tl.current.mode} />
                     <span className="min-w-0 flex-1 truncate font-medium">{r.name}</span>
                     {r.flags.length ? <AlertTriangle size={13} className="shrink-0 text-warn" /> : null}
-                    <span className="shrink-0 text-[11.5px] text-ink-3">{r.group}</span>
                   </button>
                 </li>
               ))}
@@ -410,10 +404,7 @@ function StageBoard({ rows, groups, onOpen, now }: { rows: Row[]; groups: { id: 
 }
 
 /* 학생별 표 */
-function StudentTable({ rows, groups, live, now, onOpen, viewHref }: { rows: Row[]; groups: { id: string; name: string }[]; live: boolean; now: number; onOpen: (id: string) => void; viewHref: (r: Row) => string | null }) {
-  const sections = [...groups.map((g) => ({ id: g.id as string | null, name: g.name })), { id: null, name: "모둠 없음" }]
-    .map((g) => ({ ...g, rows: rows.filter((r) => r.groupId === g.id) }))
-    .filter((g) => g.rows.length);
+function StudentTable({ rows, live, now, onOpen, viewHref }: { rows: Row[]; live: boolean; now: number; onOpen: (id: string) => void; viewHref: (r: Row) => string | null }) {
   if (!rows.length) return <Empty title="등록된 학생이 없어요" />;
   return (
     <div className="overflow-x-auto rounded-xl shadow-[0_0_0_1px_var(--line)]">
@@ -433,14 +424,8 @@ function StudentTable({ rows, groups, live, now, onOpen, viewHref }: { rows: Row
             <th className="px-3 py-2" />
           </tr>
         </thead>
-        {sections.map((g) => (
-          <tbody key={g.id ?? "none"}>
-            <tr>
-              <th colSpan={9} className="border-t border-line bg-paper-2/60 px-3 py-1.5 text-left text-[12.5px] font-semibold text-ink-2">
-                {g.name} <span className="font-normal text-ink-3">{g.rows.filter((r) => r.tl.current.online).length}/{g.rows.length}명 접속</span>
-              </th>
-            </tr>
-            {g.rows.map((r) => {
+        <tbody>
+            {rows.map((r) => {
               const c = r.tl.current;
               const lastSeg = r.tl.segments.at(-1);
               const t = r.tl.totals;
@@ -514,8 +499,7 @@ function StudentTable({ rows, groups, live, now, onOpen, viewHref }: { rows: Row
                 </tr>
               );
             })}
-          </tbody>
-        ))}
+        </tbody>
       </table>
     </div>
   );
@@ -548,7 +532,7 @@ function axis(t0: number, t1: number) {
   return ticks;
 }
 
-function Swimlane({ rows, groups, now, onOpen }: { rows: Row[]; groups: { id: string; name: string }[]; now: number | null; onOpen: (id: string) => void }) {
+function Swimlane({ rows, now, onOpen }: { rows: Row[]; now: number | null; onOpen: (id: string) => void }) {
   const seen = rows.filter((r) => r.tl.segments.length);
   if (!seen.length) return <Empty title="해당 날짜의 접속 기록이 존재하지 않습니다" />;
   const t0raw = Math.min(...seen.map((r) => r.tl.segments[0].from));
@@ -558,8 +542,7 @@ function Swimlane({ rows, groups, now, onOpen }: { rows: Row[]; groups: { id: st
   const x = (t: number) => `${(((t - t0) / (t1 - t0)) * 100).toFixed(3)}%`;
   const w = (a: number, b: number) => `${Math.max(0.15, ((b - a) / (t1 - t0)) * 100).toFixed(3)}%`;
   const ticks = axis(t0, t1);
-  const order = new Map(groups.map((g, i) => [g.id, i]));
-  const sorted = [...seen].sort((a, b) => (order.get(a.groupId ?? "") ?? 99) - (order.get(b.groupId ?? "") ?? 99) || a.name.localeCompare(b.name));
+  const sorted = seen;
 
   return (
     <div className="rounded-xl bg-surface p-3 shadow-[0_0_0_1px_var(--line)]">
@@ -573,13 +556,12 @@ function Swimlane({ rows, groups, now, onOpen }: { rows: Row[]; groups: { id: st
             </span>
           ))}
         </div>
-        {sorted.map((r, i) => (
+        {sorted.map((r) => (
           <div key={r.id} className="contents">
-            <button onClick={() => onOpen(r.id)} className={clsx("flex h-7 min-w-0 items-center gap-1.5 text-left text-[12.5px] hover:text-accent", i && sorted[i - 1].groupId !== r.groupId && "mt-2")}>
+            <button onClick={() => onOpen(r.id)} className="flex h-7 min-w-0 items-center gap-1.5 text-left text-[12.5px] hover:text-accent">
               <span className="truncate font-medium">{r.name}</span>
-              <span className="shrink-0 text-[11px] text-ink-3">{r.group}</span>
             </button>
-            <div className={clsx("relative h-7", i && sorted[i - 1].groupId !== r.groupId && "mt-2")}>
+            <div className="relative h-7">
               {ticks.map((t) => (
                 <span key={t} className="absolute inset-y-0 w-px bg-line" style={{ left: x(t) }} />
               ))}
@@ -589,7 +571,7 @@ function Swimlane({ rows, groups, now, onOpen }: { rows: Row[]; groups: { id: st
                   key={j}
                   className="absolute top-1 bottom-1 rounded-[3px]"
                   style={{ left: x(s.from), width: w(s.from, s.to), ...segStyle(s) }}
-                  title={`${fmtClock(s.from)}–${fmtClock(s.to)} · ${s.peer ? "다른 모둠 둘러보기" : stageLabel(s.stage)} · ${MODE_LABEL[s.mode]} (${fmtDur(s.to - s.from)})`}
+                  title={`${fmtClock(s.from)}–${fmtClock(s.to)} · ${s.peer ? "다른 작업 둘러보기" : stageLabel(s.stage)} · ${MODE_LABEL[s.mode]} (${fmtDur(s.to - s.from)})`}
                 />
               ))}
               {r.actions.minutes
@@ -630,9 +612,9 @@ function Legend() {
 }
 
 /* 학생 한 명 자세히 */
-function Detail({ row, live, now, groups, viewHref, classroomId, date }: { row: Row; live: boolean; now: number; groups: Map<string, string>; viewHref: string | null; classroomId: string; date: string }) {
+function Detail({ row, live, now, viewHref, classroomId, date }: { row: Row; live: boolean; now: number; viewHref: string | null; classroomId: string; date: string }) {
   const t = row.tl.totals;
-  const lines = logLines(row.events, stageLabel, (id) => groups.get(id) ?? "다른 모둠");
+  const lines = logLines(row.events, stageLabel, () => "다른 작업");
   const stageKeys = [...STAGES.map((s) => s.key as string), "peer"].filter((k) => t.byStage[k]);
   const c = row.tl.current;
   return (
@@ -640,9 +622,9 @@ function Detail({ row, live, now, groups, viewHref, classroomId, date }: { row: 
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <StatusDot mode={c.mode} />
         <span className="font-medium">{live ? MODE_LABEL[c.mode] : row.tl.firstIn ? "접속함" : "접속 안 함"}</span>
-        {live && c.online ? <span className="text-ink-3">· {c.peer ? "다른 모둠 둘러보기" : stageLabel(c.stage)}{c.stageSince ? ` ${fmtDur(now - c.stageSince)}째` : ""}</span> : null}
+        {live && c.online ? <span className="text-ink-3">· {c.peer ? "다른 작업 둘러보기" : stageLabel(c.stage)}{c.stageSince ? ` ${fmtDur(now - c.stageSince)}째` : ""}</span> : null}
         <span className="ml-auto" />
-        <ViewLink href={viewHref} label="모둠 화면 보기" />
+        <ViewLink href={viewHref} label="화면 보기" />
       </div>
       {row.flags.length ? (
         <div className="flex flex-wrap gap-1">

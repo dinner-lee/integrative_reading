@@ -50,20 +50,13 @@ type RoomLive = { board: Board | null; others: Person[]; drafts: Record<string, 
 
 function LiveWorkInner({ meta }: { meta: Record<string, StudentMeta> }) {
   const { classroomId, c, groups, students } = useClassroom();
-  const unassigned = students.filter((s) => !s.groupId).map((s) => ({ id: s.id, name: s.name }));
-  const teams = [
-    ...groups.map((g) => ({ id: g.id, name: g.name, members: students.filter((s) => s.groupId === g.id).map((s) => ({ id: s.id, name: s.name })) })),
-    // 모둠이 없는 학생도 접속 상태는 보이게 (작업 내용 칸은 비움)
-    { id: "", name: "모둠 없음", members: unassigned },
-  ].filter((g) => g.members.length);
-  const materials = useGroupMaterials(teams.map((g) => g.id).filter(Boolean));
+  const materials = useGroupMaterials(groups.map((g) => g.id));
   const cols = columnsFor(c.stageModes, c.writingMode);
-  if (!teams.length) return <p className="text-sm text-ink-3">등록된 학생이 없습니다.</p>;
+  if (!students.length) return <p className="text-sm text-ink-3">등록된 학생이 없습니다.</p>;
   return (
     <div className="overflow-x-auto rounded-lg border border-line bg-surface">
       <table className="w-full min-w-[1240px] table-fixed border-collapse text-[12.5px] leading-snug [&_td]:border [&_td]:border-line [&_th]:border [&_th]:border-line" aria-label="학생별 현황">
         <colgroup>
-          <col className="w-[4.5rem]" />
           <col className="w-[6.2rem]" />
           <col className="w-[7.4rem]" />
           <col className="w-[3.4rem]" />
@@ -76,7 +69,6 @@ function LiveWorkInner({ meta }: { meta: Record<string, StudentMeta> }) {
         </colgroup>
         <thead className="sticky top-0 z-[1] bg-paper-2 text-[12px] text-ink-2">
           <tr>
-            <th className="px-2 py-1 text-left font-semibold">모둠</th>
             <th className="px-2 py-1 text-left font-semibold">학생</th>
             <th className="px-2 py-1 text-left font-semibold">상태</th>
             <th className="whitespace-nowrap px-2 py-1 text-left font-semibold">접속</th>
@@ -87,12 +79,11 @@ function LiveWorkInner({ meta }: { meta: Record<string, StudentMeta> }) {
               <th
                 key={col.key}
                 className="truncate px-2 py-1 text-left font-semibold"
-                title={`${col.label} · ${col.scope === "group" ? "모둠으로 하는 단계(모둠 칸 하나)" : "개별로 하는 단계(학생마다)"}${col.key === "analyze" ? " · 분석 횟수 · 선정/보류/제외 · 묶음" : ""}`}
+                title={`${col.label}${col.key === "analyze" ? " · 분석 횟수 · 선정/보류/제외 · 묶음" : ""}`}
               >
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-sm" style={{ background: STAGE_COLORS[col.stage] }} aria-hidden />
                   {col.label}
-                  <span className="font-normal text-ink-3">{col.scope === "group" ? "모둠" : "개별"}</span>
                 </span>
               </th>
             ))}
@@ -101,9 +92,10 @@ function LiveWorkInner({ meta }: { meta: Record<string, StudentMeta> }) {
           </tr>
         </thead>
         <tbody>
-          {teams.map((g) => (
-            <GroupRows key={g.id || "none"} classroomId={classroomId} group={g} materials={g.id ? (materials[g.id] ?? null) : []} cols={cols} writingMode={c.writingMode} anyPersonal={!!g.id && cols.some((x) => x.scope === "individual" && x.key !== "writeMine")} meta={meta} />
-          ))}
+          {students.map((student) => {
+            const id = student.groupId ?? "";
+            return <GroupRows key={student.id} classroomId={classroomId} group={{ id, name: "", members: [student] }} materials={id ? (materials[id] ?? null) : []} cols={cols} writingMode={c.writingMode} anyPersonal={!!id && cols.some((x) => x.scope === "individual" && x.key !== "writeMine")} meta={meta} />;
+          })}
         </tbody>
       </table>
     </div>
@@ -205,7 +197,7 @@ type Modes = ReturnType<typeof useClassroom>["c"]["stageModes"];
 type ColKey = "plan" | "collect" | "analyze" | "organize" | "writeGroup" | "writeMine";
 type Col = { key: ColKey; stage: StageKey; label: string; scope: "group" | "individual" };
 
-/** 단계마다 한 열. 모둠으로 하는 단계는 모둠의 학생 줄을 합친 칸, 개별 단계는 학생마다 칸. 표현하기가 '둘 다'면 모둠 글·개인 글 두 열 */
+/** 단계마다 한 열. 표현하기가 둘 다면 공용 글과 개인 글을 각각 표시한다. */
 function columnsFor(m: Modes, writingMode: "group" | "individual" | "both"): Col[] {
   const scope = (v: "group" | "individual") => v;
   const cols: Col[] = [
@@ -262,10 +254,8 @@ function GroupRows({
           key={mb.id}
           classroomId={classroomId}
           groupId={group.id}
-          groupName={group.name}
           member={mb}
           index={i}
-          rows={group.members.length}
           cols={cols}
           groupBoard={main.board}
           drafts={main.drafts}
@@ -288,10 +278,8 @@ function GroupRows({
 function MemberRow({
   classroomId,
   groupId,
-  groupName,
   member,
   index,
-  rows,
   cols,
   groupBoard,
   drafts,
@@ -308,10 +296,8 @@ function MemberRow({
 }: {
   classroomId: string;
   groupId: string;
-  groupName: string;
   member: Member;
   index: number;
-  rows: number;
   cols: Col[];
   groupBoard: Board | null;
   drafts: Record<string, string>;
@@ -332,16 +318,6 @@ function MemberRow({
   const stageLabel = stageNow ? STAGES.find((s) => s.key === stageNow)?.short : null;
   return (
     <tr className={clsx("align-top", first && "[&>td]:border-t-2 [&>td]:border-t-line-strong")}>
-      {first ? (
-        <td rowSpan={rows} className="whitespace-nowrap bg-paper-2/60 px-2 py-1 font-semibold">
-          <span className="flex items-center gap-1">
-            {groupName}
-            {noGroup ? null : <Link href={view()} target="_blank" className="text-ink-3 hover:text-accent" aria-label={`${groupName} 화면 보기`} title={`${groupName} 화면 보기`}>
-              <ExternalLink size={11} />
-            </Link>}
-          </span>
-        </td>
-      ) : null}
       <td className="px-2 py-1">
         <span className="flex items-center gap-1.5 whitespace-nowrap" title={online ? `${member.name}: ${stageLabel ? `${stageLabel} 중` : "접속 중"}` : `${member.name}: 접속 안 함`}>
           <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: online ? (stageNow ? STAGE_COLORS[stageNow] : "var(--ok)") : "var(--line-strong)" }} aria-hidden />
@@ -360,10 +336,9 @@ function MemberRow({
       {cols.map((col) => {
         if (noGroup) return <td key={col.key} className="px-2 py-1"><Dim /></td>;
         if (col.scope === "group") {
-          if (!first) return null;
           const here = presentAt(col.stage);
           return (
-            <Cell key={col.key} rowSpan={rows} href={view(col.stage)} present={here}>
+            <Cell key={col.key} href={view(col.stage)} present={here}>
               {cellFor(col.key, { board: groupBoard, materials, draft: drafts[GROUP_DRAFT_FIELD] ?? "", runs: groupRuns })}
             </Cell>
           );

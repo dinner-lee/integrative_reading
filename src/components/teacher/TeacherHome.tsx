@@ -60,7 +60,7 @@ function ClassGrid({ items }: { items: NonNullable<ReturnType<typeof useTeacherS
               </div>
               <p className="mt-1 flex items-center justify-between text-sm text-ink-3">
                 <span>
-                  모둠 {c._count.groups}, 학생 {c._count.students}. {new Date(c.createdAt).toLocaleDateString("ko-KR")} 만듦
+                  학생 {c._count.students}. {new Date(c.createdAt).toLocaleDateString("ko-KR")} 만듦
                 </span>
                 <ChevronRight size={16} className="shrink-0 transition-transform group-hover:translate-x-0.5" />
               </p>
