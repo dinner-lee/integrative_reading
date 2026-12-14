@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, RotateCcw, Search, Square, X } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, RotateCcw, Search, Square, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "@/lib/client/api";
 import { markDuplicates } from "@/lib/keyword-import";
@@ -19,14 +19,14 @@ type Done = Result & { skipped?: boolean; error?: string };
 type Run = { ids: number[]; done: Record<number, Done>; started: number; stop: boolean };
 type Removed = { title: string; url: string; source: string | null; hit: string };
 /** terms = 검색 단어 칩, mode = 모두 포함/하나라도 포함, ex = 제외할 단어 칩, removed = 제외 단어로 뺀 기사. q 는 불러온 자료의 메모에 적는 글(검색 단어를 이은 것). */
-type State = { q: string; terms: string[]; mode: "all" | "any"; ex: string[]; removed: Removed[]; items: Row[] | null; picked: number[]; scroll: number; run: Run | null; next?: number | null;
+type State = { q: string; terms: string[]; mode: "all" | "any"; ex: string[]; removed: Removed[]; items: Row[] | null; picked: number[]; scroll: number; run: Run | null; next?: number | null; cuts?: number[];
   /** 비슷한 말도 찾기(기본 켬) · syn = 이번 검색에 쓴 비슷한 말 · synOff = ✕로 뺀 「낱말:비슷한말」 · queries = 실제로 돌린 질의(첫째가 원래 검색어) · synNote = 비슷한 말 없이 찾은 까닭 */
   expand?: boolean; sort?: "rel" | "new"; syn?: Record<string, string[]> | null; synOff?: string[]; queries?: string[]; synNote?: string | null };
 type OnDone = (created: number, skipped: number, results: Result[]) => void;
 
 const EMPTY: State = { q: "", terms: [], mode: "all", ex: [], removed: [], items: null, picked: [], scroll: 0, run: null };
 /** 「새로 검색」·추가 끝: 검색어·결과만 비운다(next 는 undefined = 처음부터). 제외할 단어와 포함 방식은 모둠의 설정처럼 남긴다. */
-const RESET = { q: "", terms: [], removed: [], items: null, picked: [], scroll: 0, run: null, next: undefined, syn: undefined, synOff: [], queries: undefined, synNote: null } satisfies Partial<State>;
+const RESET = { q: "", terms: [], removed: [], items: null, picked: [], scroll: 0, run: null, next: undefined, cuts: [], syn: undefined, synOff: [], queries: undefined, synNote: null } satisfies Partial<State>;
 
 /*
  * 창을 닫아도(컴포넌트가 사라져도) 검색 상태와 본문 가져오기가 이어지도록 모듈에 둔다.
@@ -229,6 +229,8 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   useEffect(() => { const t = window.setTimeout(() => { try { setRankTip(!localStorage.getItem("newsRankTipSeen")); } catch { setRankTip(true); } }, 0); return () => window.clearTimeout(t); }, []);
   const closeRankTip = () => { setRankTip(false); try { localStorage.setItem("newsRankTipSeen", "1"); } catch { /* 이번 창에서만 닫힘 */ } };
   useEffect(() => { if (!emptyTip) return; const t = window.setTimeout(() => setEmptyTip(false), 4000); return () => window.clearTimeout(t); }, [emptyTip]);
+  const [openFull, setOpenFull] = useState<Set<string>>(new Set());
+  const [scrollBatch, setScrollBatch] = useState<number | null>(null);
   const [openSnip, setOpenSnip] = useState<Set<number>>(new Set());
   const [history, setHistory] = useState<{ term: string; terms?: string[]; ex?: string[]; mode?: "all" | "any"; items: NewsHit[]; removed: Removed[]; time: number }[]>([]);
   const [undo, setUndo] = useState<typeof history | null>(null);
@@ -263,7 +265,20 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   // 보여 줄 순서: 원래 낱말(조사 뗀)이 많이 든 기사가 위, 하나도 없으면 「관련 낮음」(접힘). 목록 자체(고른 번호)는 그대로 두고 보이는 순서만 바꾼다
   const synWords = s.expand !== false && s.syn ? Object.entries(s.syn).flatMap(([w, l]) => l.filter((x) => !(s.synOff ?? []).includes(`${w}:${x}`))) : [];
   const qWords = queryWords(s.terms).map((w) => w.replace(/"/g, ""));
-  const view = items ? orderHits(items, qWords, synWords, s.sort ?? "rel") : { main: [], low: [], sc: [] };
+  const boundaries = [0, ...(s.cuts ?? []).filter((cut) => cut > 0 && cut < (items?.length ?? 0)), items?.length ?? 0];
+  const batches = boundaries.slice(0, -1).map((start, n) => {
+    const batch = orderHits((items ?? []).slice(start, boundaries[n + 1]), qWords, synWords, s.sort ?? "rel");
+    return { main: batch.main.map((i) => i + start), low: batch.low.map((i) => i + start), sc: batch.sc };
+  });
+  const view = { main: batches.flatMap((b) => b.main), low: batches.flatMap((b) => b.low), sc: batches.flatMap((b) => b.sc) };
+  const batchStarts = new Set(batches.slice(1).map((b) => b.main[0] ?? b.low[0]).filter((i) => i !== undefined));
+  useLayoutEffect(() => {
+    if (scrollBatch === null) return;
+    const batch = batches[scrollBatch];
+    const first = batch?.main[0] ?? batch?.low[0];
+    if (first !== undefined) listRef.current?.querySelector(`[data-row="${first}"]`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setScrollBatch(null);
+  });
   const order = [...view.main, ...view.low];
 
   /**
@@ -294,7 +309,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
         if (id !== searchId.current) return;
         found.push(...got.items.filter((h) => !seen.has(h.url) && relevantHit(h, all, v.to) && seen.add(h.url)));
       }
-      write(storeKey, (c) => ({ items: [...(c.items ?? []), ...markDuplicates(found, existing)], synNote: (found.length ? `비슷한 말로 ${found.length}건 더 찾았어요(목록 아래)` : "비슷한 말로 더 찾은 기사는 없어요") + small }));
+      write(storeKey, (c) => ({ items: [...(c.items ?? []), ...markDuplicates(found, existing)], cuts: found.length && c.items?.length ? [...(c.cuts ?? []), c.items.length] : c.cuts, synNote: (found.length ? `비슷한 말로 ${found.length}건 더 찾았어요(목록 아래)` : "비슷한 말로 더 찾은 기사는 없어요") + small }));
     } finally {
       if (id === searchId.current) setSynBusy(false);
     }
@@ -329,7 +344,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
       // 쪽(약 10건)마다 받아 진행률을 올린다. 20건이 차거나 더 없으면 멈춘다.
       const { hits: result, removed, next } = await fetchPages(queries, ex, 0, new Set(), setFound, request.signal);
       request.signal.throwIfAborted();
-      write(storeKey, { items: markDuplicates(result, existing), removed, picked: [], scroll: 0, next });
+      write(storeKey, { items: markDuplicates(result, existing), cuts: [], removed, picked: [], scroll: 0, next });
       const words = queryWords(terms).filter((w) => !w.startsWith('"'));
       if (s.expand !== false && mode === "all" && words.length) void expandMore(id, terms, words, ex);
       const term = terms.join(mode === "any" ? " | " : " ");
@@ -359,7 +374,13 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
       const seen = new Set([...items.map((it) => it.url), ...s.removed.map((r) => r.url)]);
       const r = await fetchPages(queries, s.ex, s.next ?? 0, seen, setFound, request.signal);
       request.signal.throwIfAborted();
-      write(storeKey, (cur) => ({ items: [...(cur.items ?? []), ...markDuplicates(r.hits, existing)], removed: [...cur.removed, ...r.removed], next: r.hits.length ? r.next : null }));
+      const before = read(storeKey);
+      if (r.hits.length && before.items?.length) {
+        const batch = orderHits(r.hits, qWords, synWords, s.sort ?? "rel");
+        if (!batch.main.length) setShowLow(true);
+        setScrollBatch((before.cuts ?? []).length + 1);
+      }
+      write(storeKey, (cur) => ({ items: [...(cur.items ?? []), ...markDuplicates(r.hits, existing)], cuts: r.hits.length && cur.items?.length ? [...(cur.cuts ?? []), cur.items.length] : cur.cuts, removed: [...cur.removed, ...r.removed], next: r.hits.length ? r.next : null }));
     } catch (err) {
       if ((err as Error).name === "AbortError") setCancelNote(true);
       else setError((err as Error).message);
@@ -483,7 +504,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
         </div>
       ) : null}
       <SearchSuggestions topic={topic} focus={focus} questions={questions} onPick={addTerm} />
-      {history.length > 0 || undo ? <div data-testid="search-history" className="space-y-2 text-xs"><div className="flex items-center gap-3"><b>최근 검색</b>{undo ? <button type="button" className="cursor-pointer text-accent" onClick={() => { saveHistory(undo); setUndo(null); }}>되돌리기</button> : <button type="button" className="cursor-pointer text-ink-3" onClick={() => removeHistory([])}>전체 지우기</button>}</div><div className="flex flex-wrap gap-2">{history.map((h) => <span key={`${h.term}-${h.time}`} className="inline-flex items-center rounded-full border border-line"><button type="button" title={h.term} className="cursor-pointer px-2 py-1" onClick={() => { if (Date.now() - h.time > 86400000) { search(undefined, h.term); return; } write(storeKey, { q: h.term, terms: h.terms ?? [h.term], ex: h.ex ?? [], mode: h.mode ?? "all", items: markDuplicates(h.items, existing), removed: h.removed, picked: [], scroll: 0, next: 0, syn: undefined, queries: undefined, synNote: null }); setError(null); }}>{h.term}{Array.isArray(h.items) ? <span data-testid="history-count" className={clsx("ml-1 tabular-nums", h.items.length ? "text-ink-3" : "text-ink-3/70")}>({h.items.length ? `${h.items.length}건` : "검색 결과 0건"})</span> : null}</button><button type="button" aria-label={`${h.term} 지우기`} className="cursor-pointer px-2" onClick={() => removeHistory(history.filter((x) => x !== h))}>✕</button></span>)}</div></div> : null}
+      {history.length > 0 || undo ? <div data-testid="search-history" className="space-y-2 text-xs"><div className="flex items-center gap-3"><b>최근 검색</b>{undo ? <button type="button" className="cursor-pointer text-accent" onClick={() => { saveHistory(undo); setUndo(null); }}>되돌리기</button> : <button type="button" className="cursor-pointer text-ink-3" onClick={() => removeHistory([])}>전체 지우기</button>}</div><div className="flex flex-wrap gap-2">{history.map((h) => <span key={`${h.term}-${h.time}`} className="inline-flex items-center rounded-full border border-line"><button type="button" title={h.term} className="cursor-pointer px-2 py-1" onClick={() => { if (Date.now() - h.time > 86400000) { search(undefined, h.term); return; } write(storeKey, { q: h.term, terms: h.terms ?? [h.term], ex: h.ex ?? [], mode: h.mode ?? "all", items: markDuplicates(h.items, existing), cuts: [], removed: h.removed, picked: [], scroll: 0, next: 0, syn: undefined, queries: undefined, synNote: null }); setError(null); }}>{h.term}{Array.isArray(h.items) ? <span data-testid="history-count" className={clsx("ml-1 tabular-nums", h.items.length ? "text-ink-3" : "text-ink-3/70")}>({h.items.length ? `${h.items.length}건` : "검색 결과 0건"})</span> : null}</button><button type="button" aria-label={`${h.term} 지우기`} className="cursor-pointer px-2" onClick={() => removeHistory(history.filter((x) => x !== h))}>✕</button></span>)}</div></div> : null}
       {!items ? (
         <Notice>
           엑셀 없이 바로 찾아요(한 번에 20건, 「다음 20건 더 보기」로 더 불러와요). 고른 기사만 언론사 원문 페이지에서 본문을 가져와 <b>수업 안에서 분석용으로만</b> 써요. 언론사가 막아 둔 곳(robots.txt)은 요약과 원문 링크만 들어가요. 글에 옮길 땐 출처를 밝혀요.
@@ -552,7 +573,9 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
               const inRun = run?.ids.includes(i);
               const m = view.sc[i] && hitMatch(view.sc[i], qWords, synWords);
               return (
-                <li key={it.url} data-row={i} className={clsx("flex items-start gap-3 p-2.5", it.dup && "opacity-55", i === current && "bg-accent/6")}>
+                <li key={it.url} data-row={i} className={clsx("p-2.5", it.dup && "opacity-55", i === current && "bg-accent/6")}>
+                  {batchStarts.has(i) ? <div data-testid="news-new-batch" className="mb-2 flex items-center gap-2 text-[12px] text-accent"><span className="h-px flex-1 bg-current opacity-30" />여기부터 새 20건<span className="h-px flex-1 bg-current opacity-30" /></div> : null}
+                  <div className="flex items-start gap-3">
                   <input
                     type="checkbox"
                     className="mt-1 cursor-pointer"
@@ -631,6 +654,12 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                         </div>
                       );
                     })()}
+                    <div className="mt-1 flex items-center gap-3">
+                      <a href={it.url} target="_blank" rel="noreferrer" data-testid="news-open-original" onClick={(e) => e.stopPropagation()} className="inline-flex cursor-pointer items-center gap-0.5 text-[12px] text-accent">원문 <ExternalLink size={12} /></a>
+                      <button type="button" data-testid="news-full-toggle" aria-expanded={openFull.has(it.url)} onClick={(e) => { e.stopPropagation(); setOpenFull((old) => { const next = new Set(old); if (next.has(it.url)) next.delete(it.url); else next.add(it.url); return next; }); }} className="cursor-pointer text-[12px] text-accent">{openFull.has(it.url) ? "접기" : "전체 보기"}</button>
+                    </div>
+                    <div aria-hidden={!openFull.has(it.url)} className={clsx("grid transition-[grid-template-rows,opacity] duration-200", openFull.has(it.url) ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")}><div className="overflow-hidden"><div className="mt-1 whitespace-pre-wrap text-ink-2">{it.summary}</div></div></div>
+                  </div>
                   </div>
                 </li>
               );
