@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Pin, SquareArrowDownLeft, X } from "lucide-react";
@@ -9,7 +9,7 @@ import { clsx } from "../../ui";
 import type { MatchHit } from "../MatchDisplay";
 import { SourceLink } from "../SourceLink";
 import type { Material } from "../types";
-import { BasketPicker } from "../stages/BasketPicker";
+import { BasketAddButton } from "../stages/BasketPicker";
 import { FLOAT_RESET } from "../useFloatDrag";
 
 /*
@@ -78,9 +78,10 @@ export function openDetail(d: DetailData) {
   const at = state.wins.findIndex((w) => !w.pinned);
   if (at >= 0) return set({ ...state, wins: state.wins.map((w, i) => (i === at ? { ...w, ...d } : w)) });
   const W = window.innerWidth, H = window.innerHeight, n = state.wins.length;
-  // 처음 자리: 낱말 지도 창을 가리지 않게 그 왼쪽(자리가 없으면 오른쪽 위). 한 번 옮기면 그 자리를 기억한다
+  // 처음 자리: 낱말 지도 창을 가리지 않게 그 왼쪽, 없으면 그 오른쪽 아래, 그것도 없으면 오른쪽 위. 한 번 옮기면 그 자리를 기억한다
   const map = document.querySelector("[data-testid=wordmap-window]")?.getBoundingClientRect();
-  const g = state.geom ?? { w: 340, h: 420, x: map && map.left - 352 >= 8 ? map.left - 352 : W - 340 - 24, y: map && map.left - 352 >= 8 ? Math.max(96, H - 420 - 48) : 96 };
+  const leftOk = !!map && map.left - 352 >= 8, rightOk = !!map && map.right + 8 + 340 <= W - 8;
+  const g = state.geom ?? { w: 340, h: 420, x: leftOk ? map!.left - 352 : rightOk ? map!.right + 8 : W - 340 - 24, y: leftOk || rightOk ? Math.max(96, H - 420 - 48) : 96 };
   const wins = [...state.wins.slice(n >= MAX ? 1 : 0), { ...d, ...g, x: g.x - 28 * n, y: g.y + 28 * n, id: nextId++, pinned: false }];
   set({ ...state, wins });
 }
@@ -98,6 +99,51 @@ export function Mark({ text, forms }: { text: string; forms: string[] }) {
   return <>{text.split(re).map((part, i) => (i % 2 ? <mark key={i} className="rounded bg-[#ffd166] px-0.5 text-[#1e1e24]">{part}</mark> : part))}</>;
 }
 
+/** 「함께 나온 말 N」 배지 하나. 마우스를 올리면(누르면 고정) 세로 스크롤 목록이 뜨고, 항목을 누르면 그 낱말로 옮겨 간다 */
+function PairsBadge({ pairs, onGo }: { pairs: { other: string; count: number }[]; onGo: (term: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState({ x: 0, y: 0 });
+  const btn = useRef<HTMLButtonElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const show = () => {
+    clearTimeout(timer.current);
+    const r = btn.current?.getBoundingClientRect();
+    if (r) setPos({ x: Math.min(r.left, window.innerWidth - 210), y: r.bottom + 4 });
+    setOpen(true);
+  };
+  const hide = () => { timer.current = setTimeout(() => setOpen(false), 150); };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!open) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("keydown", k, true);
+    return () => document.removeEventListener("keydown", k, true);
+  }, [open]);
+  return (
+    <div className="mt-2">
+      <button ref={btn} type="button" data-testid="pairs-badge" aria-haspopup="listbox" aria-expanded={open} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide} onClick={() => (open ? setOpen(false) : show())} title="같은 문장에 함께 나온 낱말 목록" className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#454552] px-2.5 py-0.5 text-[12px] font-semibold hover:bg-[#5a5a68]">
+        🔗 함께 나온 말 <span className="rounded-full bg-white/90 px-1.5 text-[11px] text-[#292933]">{pairs.length}</span>
+      </button>
+      {typeof document !== "undefined" ? createPortal(
+        <AnimatePresence>
+          {open ? (
+            <motion.ul data-word-detail="" data-testid="pairs-list" role="listbox" onMouseEnter={show} onMouseLeave={hide} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} style={{ position: "fixed", left: pos.x, top: pos.y, zIndex: 100000 }} className="max-h-48 w-[200px] overflow-y-auto rounded-xl border border-[#6b6b78] bg-[#292933] p-1 text-[12.5px] text-white shadow-xl">
+              {pairs.map((l) => (
+                <li key={l.other} role="option" aria-selected={false}>
+                  <button type="button" onClick={() => { setOpen(false); onGo(l.other); }} title="이 말로 옮겨 가기" className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-left hover:bg-[#454552]">
+                    <span className="truncate">{l.other}</span><span className="shrink-0 text-gray-300">{l.count}번</span>
+                  </button>
+                </li>
+              ))}
+            </motion.ul>
+          ) : null}
+        </AnimatePresence>,
+        document.body,
+      ) : null}
+    </div>
+  );
+}
+
 /** 낱말 하나의 상세: 횟수·영향력·함께 나온 말·문장 목록(분류·본문으로 자세히). 낱말 지도 안 칸과 떠 있는 창이 같이 쓴다 */
 export function DetailBody({ d, ctx, onGo }: { d: DetailData; ctx: DetailLive | null; onGo?: (term: string) => void }) {
   return (
@@ -107,15 +153,7 @@ export function DetailBody({ d, ctx, onGo }: { d: DetailData; ctx: DetailLive | 
       </p>
       <p className="mt-0.5 text-[12px] text-gray-300">영향력 {Math.round(d.influence * 100)} · 낱말 개성 {Math.round(d.distinct * 100)}</p>
       {d.topic ? <p data-testid="detail-topic" className="mt-0.5 flex items-center gap-1.5 text-[12px] text-gray-300" title="지도에서 구의 색 = 주제. 같은 색 낱말은 같은 주제예요."><span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: d.topic.color }} />주제 {d.topic.no} · 대표 낱말 {d.topic.name}</p> : null}
-      {onGo && d.pairs.length ? (
-        <div className="mt-2 flex flex-wrap gap-1">
-          {d.pairs.map((l) => (
-            <button key={l.other} type="button" onClick={() => onGo(l.other)} title="이 말로 옮겨 가기" className="cursor-pointer rounded-full bg-[#454552] px-2 py-0.5 text-[12px] hover:bg-[#5a5a68]">
-              함께 나온 말: {l.other} · {l.count}번
-            </button>
-          ))}
-        </div>
-      ) : null}
+      {onGo && d.pairs.length ? <PairsBadge pairs={d.pairs} onGo={onGo} /> : null}
       {!ctx ? <p className="mt-2 rounded-lg bg-[#343440] px-2.5 py-1.5 text-[12px] text-gray-300">읽기만 돼요. 분류는 「3 자료 분석하기」에서 할 수 있어요.</p> : null}
       <ol className="mt-3 flex flex-col gap-2">
         {d.hits.map((h) => {
@@ -131,7 +169,7 @@ export function DetailBody({ d, ctx, onGo }: { d: DetailData; ctx: DetailLive | 
               <p className="mt-1 truncate text-[11.5px] text-gray-300" title={title}>{title}</p>
               {ctx ? (
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <BasketPicker dark small options={ctx.baskets} value={placed} onPick={(b) => ctx.onPut(hit, b)} />
+                  <BasketAddButton dark options={ctx.baskets} value={placed} onPick={(b) => ctx.onPut(hit, b)} />
                   {ctx.onDetail && material ? (
                     <button type="button" onClick={() => ctx.onDetail!(material, h.sentence, d.forms)} title="이 문장이 든 기사 본문 전체를 열고, 그 문장 자리로 가요" className="cursor-pointer rounded-full px-2 py-0.5 text-[11.5px] text-gray-200 underline decoration-dotted underline-offset-2 hover:bg-[#454552]">
                       본문으로 자세히

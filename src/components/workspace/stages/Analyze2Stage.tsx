@@ -4,7 +4,7 @@ import { revealSoon } from "../reveal";
 import { LiveObject } from "@liveblocks/client";
 import { useExampleLive, useMutation } from "../live";
 import { ChevronDown, Search, Undo2, X } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useAnimationControls } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
@@ -39,6 +39,18 @@ export const BASKETS: { key: BasketKey; label: string; desc: string; tone: strin
   { key: "other", label: "↔ 다른 관점", desc: "반대되거나 다르게 보는 문장", tone: "border-accent/50" },
   { key: "more", label: "❓ 더 알아볼 것", desc: "궁금하거나 확인이 필요한 문장", tone: "border-warn/50" },
 ];
+/** 바구니 칸 색: 쓸 근거 초록 · 다른 관점 주황 · 더 알아볼 것 파랑 (BasketPicker 조각 색과 같다) */
+const BASKET_HUE: Record<BasketKey, string> = { use: "#1a7f4b", other: "#b45309", more: "#2563c9" };
+/** n이 늘면(담길 때) 자식이 통 튄다 */
+function Bump({ n, className, style, children }: { n: number; className?: string; style?: React.CSSProperties; children: React.ReactNode }) {
+  const c = useAnimationControls();
+  const prev = useRef(n);
+  useEffect(() => {
+    if (n > prev.current) void c.start({ scale: [1, 1.06, 0.98, 1], transition: { duration: 0.4 } });
+    prev.current = n;
+  }, [n, c]);
+  return <motion.div animate={c} className={className} style={style}>{children}</motion.div>;
+}
 export type Item = { basket: BasketKey; materialId: string; sentenceNumber: number; sentence: string; question: string; why: string; at: number };
 export const PREFIX = "basket2:";
 const keyOf = (h: { materialId: string; sentenceNumber: number }) => `${PREFIX}${h.materialId}:${h.sentenceNumber}`;
@@ -376,27 +388,31 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
         </section>
 
         {/* 4. 바구니 3개 */}
-        <aside aria-label="바구니" className="space-y-3 lg:sticky lg:top-24 lg:self-start">
-          <div className="flex items-center justify-between">
-            <h2 className="text-[17px] font-bold"><StepNum n={4} stage="analyze" className="mr-1.5" />바구니</h2>
-            <span className="flex items-center gap-2 text-[12px] text-ink-3" role="status">
-              {baskets.status === "saving" ? "저장하는 중…" : baskets.status === "saved" ? "내 기록에 저장했어요" : baskets.status === "error" ? <span className="text-bad">저장하지 못했어요. 다시 해 주세요</span> : null}
-              <button type="button" onClick={() => baskets.back()} className="pressable flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 hover:bg-paper-2" title="직전 동작 되돌리기 (⌘Z)" aria-label="되돌리기">
+        <aside aria-label="바구니" data-testid="basket-aside" className="space-y-3 rounded-3xl border-2 border-line-strong bg-paper-2/60 p-3 shadow-sm lg:sticky lg:top-24 lg:self-start">
+          <Bump n={items.length} className="flex items-center justify-between rounded-2xl bg-ink px-3.5 py-2.5 text-white">
+            <h2 className="flex items-center gap-2 whitespace-nowrap text-[18px] font-extrabold"><span aria-hidden className="text-[22px]">🧺</span><StepNum n={4} stage="analyze" className="mr-0.5" />바구니<span data-testid="basket-total" className="rounded-full bg-white px-2 py-0.5 text-[12.5px] font-bold tabular-nums text-ink">{items.length}</span></h2>
+            <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-[12px] text-gray-200" role="status">
+              {baskets.status === "saving" ? "저장 중…" : baskets.status === "saved" ? "✓ 저장됨" : baskets.status === "error" ? <span className="text-bad">저장하지 못했어요. 다시 해 주세요</span> : null}
+              <button type="button" onClick={() => baskets.back()} className="pressable flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 hover:bg-white/15" title="직전 동작 되돌리기 (⌘Z)" aria-label="되돌리기">
                 <Undo2 size={13} /> ⌘Z
               </button>
             </span>
-          </div>
+          </Bump>
           {BASKETS.map((b) => {
             const mine = items.filter(([, it]) => it.basket === b.key).sort((x, y) => x[1].at - y[1].at);
             return (
-              <div
+              <Bump
                 key={b.key}
-                data-drop={b.key}
-                className={clsx("rounded-2xl border-2 border-dashed p-3 transition-[box-shadow,transform] duration-200", b.tone, drag.dragging && "drop-pulse", drag.over === b.key && "drop-over")}
+                n={mine.length}
+                style={{ borderColor: BASKET_HUE[b.key] }}
+                className={clsx("overflow-hidden rounded-2xl border-2 bg-surface transition-[box-shadow,transform] duration-200", drag.dragging && "drop-pulse", drag.over === b.key && "drop-over")}
               >
-                <p className="font-semibold">
-                  {b.label} <span className="text-ink-3">{mine.length}</span>
-                </p>
+               <div data-drop={b.key}>
+                <div className="flex items-center justify-between px-3 py-1.5 text-white" style={{ background: BASKET_HUE[b.key] }}>
+                  <p className="font-bold">{b.label}</p>
+                  <span data-testid={`basket-count-${b.key}`} className="min-w-[1.5rem] rounded-full bg-white px-1.5 text-center text-[12.5px] font-bold tabular-nums" style={{ color: BASKET_HUE[b.key] }}>{mine.length}</span>
+                </div>
+                <div className="p-3 pt-2">
                 <p className="text-[12.5px] text-ink-3">{b.desc}</p>
                 <ul className="mt-2 space-y-2">
                   <AnimatePresence initial={false}>
@@ -416,7 +432,9 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
                     ))}
                   </AnimatePresence>
                 </ul>
-              </div>
+                </div>
+               </div>
+              </Bump>
             );
           })}
         </aside>

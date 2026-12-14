@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, ChevronDown, CircleHelp, EyeOff, Maximize2, Minimize2, Minus, Settings, SquareArrowOutUpRight, Undo2, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, CircleHelp, EyeOff, Maximize2, Minimize2, Minus, PenLine, Settings, SquareArrowOutUpRight, Undo2, X } from "lucide-react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { Collapse, Notice, Spinner, clsx } from "../../ui";
@@ -384,7 +384,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
           {/* 지도 위에는 작은 단추 둘만(구·낱말을 가리지 않게). 범례는 지도 밖 아래에 펼친다 — 기본 접힘 */}
           <div className="absolute left-2 top-2 z-10 flex items-center gap-1 text-[12px] text-white">
             <button type="button" data-testid="wordmap-legend-toggle" onClick={() => setPrefs({ legendOpen: !prefs.legendOpen })} aria-expanded={prefs.legendOpen} aria-label="범례" title={prefs.legendOpen ? "범례 접기" : "범례 보기 (크기·진하기·색이 뜻하는 것) — 지도 아래에 펼쳐져요"} className={clsx("flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-200 hover:bg-[#454552]", prefs.legendOpen ? "bg-[#D97757]" : "bg-[#292933]/90")}>🎨</button>
-            {canCompose ? <button type="button" data-testid="wordmap-compose" onClick={() => { setCompose(!compose); track("wordsentence.mode", { on: !compose }, { stage: "analyze" }); }} aria-pressed={compose} title={compose ? "문장 만들기 끝내기 (고른 낱말은 남아요)" : "낱말을 골라 그 낱말이 모두 든 문장 만들기"} className={clsx("flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 transition-colors duration-200 hover:bg-[#454552]", compose ? "bg-[#D97757] font-semibold" : "bg-[#292933]/90")}>✏ 문장 만들기</button> : null}
+            {canCompose ? <button type="button" data-testid="wordmap-compose" onClick={() => { setCompose(!compose); track("wordsentence.mode", { on: !compose }, { stage: "analyze" }); }} aria-pressed={compose} title={compose ? "문장 만들기 끝내기 (고른 낱말은 남아요)" : "낱말을 골라 그 낱말이 모두 든 문장 만들기"} className={clsx("flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-[12.5px] font-bold shadow-md ring-2 transition-colors duration-200", compose ? "bg-white text-[#9a4a2c] ring-[#D97757]" : "bg-[#D97757] text-white ring-white/30 hover:bg-[#e08a6c]")}><PenLine size={14} aria-hidden />{compose ? "문장 만드는 중" : "문장 만들기"}</button> : null}
             <button type="button" data-testid="wordmap-help-toggle" onClick={() => setHelpOpen((v) => !v)} aria-expanded={helpOpen} aria-label="조작 안내" title="조작 안내 (키보드·마우스) · ? 키" className={clsx("flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-200 hover:bg-[#454552]", helpOpen ? "bg-[#D97757] text-white" : "bg-[#292933]/90 text-gray-300")}><CircleHelp size={14} /></button>
           </div>
           <AnimatePresence>
@@ -603,7 +603,8 @@ type Win = { r: number; b: number; w: number; h: number; mode: WinMode };
 const MIN_W = 300;
 const MIN_H = 220;
 // 오른쪽 아래 「예시 보기 · 읽기 전용」 띠(높이 28px)·알림 위로 띄운다
-const DEFAULT_WIN = (): Win => ({ r: 16, b: 48, w: 420, h: 320, mode: typeof window !== "undefined" && window.innerWidth < 900 ? "min" : "win" });
+// 기본 자리는 왼쪽 아래 — 오른쪽 ④ 바구니를 덮지 않게
+const DEFAULT_WIN = (): Win => ({ r: typeof window !== "undefined" ? Math.max(16, window.innerWidth - 420 - 16) : 16, b: 48, w: 420, h: 320, mode: typeof window !== "undefined" && window.innerWidth < 900 ? "min" : "win" });
 
 function parseWin(raw: string): Win {
   try {
