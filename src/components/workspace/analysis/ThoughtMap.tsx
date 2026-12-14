@@ -95,7 +95,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   const resetSeen = useRef(resetKey);
   // 「선택 노드 확대」: frames 동안 카메라를 목표로 끌어간다. prev = 누르기 전 보기(되돌릴 때 그대로)
   type Cam = { x: number; y: number; scale: number; angle: number; tilt: number };
-  const focusRef = useRef<{ id: string; set: Set<string>; prev: Cam & { autoFit: boolean }; pos: Map<string, { x: number; y: number }>; base: number; frames: number; restoring?: boolean } | null>(null);
+  const focusRef = useRef<{ id: string; set: Set<string>; prev: Cam & { autoFit: boolean }; pos: Map<string, { x: number; y: number }>; frames: number; restoring?: boolean } | null>(null);
   const [focusState, setFocusView] = useState<{ id: string; set: Set<string>; data: unknown; resetKey: number } | null>(null);
   const focusView = focusState && focusState.data === data && focusState.resetKey === resetKey ? focusState : null; // 지도가 바뀌거나 「처음으로」면 저절로 풀린다
   /** 화면 맞춤 여백(픽셀): 전체 맞춤과 「선택 노드 확대」가 같이 쓴다 */
@@ -175,21 +175,8 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     const simulation = forceSimulation<Point>(points).force("x", forceX<Point>((p) => anchor(p, "x")).strength(pull)).force("y", forceY<Point>((p) => anchor(p, "y")).strength(pull)).force("link", forceLink<Point, SimLink>(links).id((p) => p.id).distance(sphere ? 420 : 340).strength(linkStrength)).force("charge", forceManyBody<Point>().strength(sphere ? -3200 : -1800).distanceMin(30)).force("collide", forceCollide<Point>(collideR).strength(sphere ? 1 : 0.5).iterations(sphere ? 3 : 1)).alpha(regroup ? 0.9 : previous ? 0.3 : 1).alphaMin(0.001).alphaDecay(1 - Math.pow(0.001, 1 / 300)).alphaTarget(0).velocityDecay(0.4).stop();
     // 화면 기준 겹침 막기(낱말 지도): 구 크기는 화면 픽셀로 고정이라 세계 좌표 충돌만으로는 확대 배율·3D 원근에 따라 겹친다.
     // 지금 맞춤 배율로 화면에서 두 구가 반지름 합 + 4px 보다 가까우면 세계 좌표에서 밀어낸다(3D 는 처음 보는 방향의 원근 f 까지 넣어서)
-    if (sphere) simulation.force("screen", (alpha: number) => {
-      const s = view.current.target, m = model.current;
-      if (!s || !m || !autoFit.current) return;
-      const proj = projection.current, ext = view.current.ext || 1, cam = ext * CAMERA;
-      const pk = clamp(Math.min(sizeRef.current.width, sizeRef.current.height) / 420, 0.5, 1) * ballRef.current * zoomBoost(s);
-      const list = points.filter((p) => !p.ghost).map((p) => { const f = cam / (cam - zOf(p) * ext * DEPTH * proj); return { p, f, r: radiusPx(p) * clamp(f, 0.7, 1.4) * pk }; });
-      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-        const a = list[i], b = list[j];
-        const dx = (b.p.x * b.f - a.p.x * a.f) * s, dy = (b.p.y * b.f - a.p.y * a.f) * s, d = Math.hypot(dx, dy) || 0.01, need = a.r + b.r + 4;
-        if (d >= need) continue;
-        const push = ((need - d) / 2 / s) * (alpha > 0.2 ? 0 : 0.4), ux = dx / d, uy = dy / d;
-        if (a.p.fx == null) { a.p.x -= (ux * push) / a.f; a.p.y -= (uy * push) / a.f; }
-        if (b.p.fx == null) { b.p.x += (ux * push) / b.f; b.p.y += (uy * push) / b.f; }
-      }
-    });
+    // ponytail: separateScreen 은 아래에 선언되지만 힘은 tick 때(선언 뒤) 불리므로 괜찮다
+    if (sphere) simulation.force("screen", (alpha: number) => { if (view.current.target && autoFit.current && alpha <= 0.2) separateScreen(view.current.target, 1, 0.4, 4); });
     sim.current = simulation;
     // 3D 낱말 지도 첫 배치: 화면에서 실제로 겹친 구를 프레임을 그리기 직전에 몇 번 더 밀어낸다.
     // 시뮬레이션 힘(충돌·묶음 당김)만으로는 30구가 45쌍 겹친 채 6~8초 걸리므로, 첫 2.5초는 여러 번·세게,
@@ -200,6 +187,11 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       const proj = projection.current, ext = view.current.ext || 1, cam = ext * CAMERA;
       const pk = clamp(Math.min(sizeRef.current.width, sizeRef.current.height) / 420, 0.5, 1) * ballRef.current * zoomBoost(s);
       const list = points.filter((p) => !p.ghost).map((p) => { const f = cam / (cam - zOf(p) * ext * DEPTH * proj); return { p, f, r: radiusPx(p) * clamp(f, 0.7, 1.4) * pk }; });
+      // 밀어내도 지금 낱말 무리의 테두리(세계 좌표) 밖으로는 못 나간다. 화면 맞춤이 켜져 있으면 테두리가 커질수록 배율이 같은 비율로 작아져
+      // 화면 거리는 그대로라 다시 겹치고 또 밀어 → 무리가 끝없이 커지고 지도는 「맞춤」 누를 때마다 작아졌다(배율 하한 1/128 까지)
+      let bx0 = Infinity, bx1 = -Infinity, by0 = Infinity, by1 = -Infinity;
+      for (const { p } of list) { bx0 = Math.min(bx0, p.x); bx1 = Math.max(bx1, p.x); by0 = Math.min(by0, p.y); by1 = Math.max(by1, p.y); }
+      const keep = (p: Point) => { p.x = clamp(p.x, bx0, bx1); p.y = clamp(p.y, by0, by1); };
       let moved = false;
       for (let pass = 0; pass < passes; pass++) {
         let passMoved = false;
@@ -208,8 +200,8 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
           const dx = (b.p.x * b.f - a.p.x * a.f) * s, dy = (b.p.y * b.f - a.p.y * a.f) * s, d = Math.hypot(dx, dy) || 0.01, need = a.r + b.r + margin;
           if (d >= need) continue;
           const push = ((need - d) / 2 / s) * strength, ux = dx / d, uy = dy / d;
-          if (a.p.fx == null) { a.p.x -= (ux * push) / a.f; a.p.y -= (uy * push) / a.f; moved = passMoved = true; }
-          if (b.p.fx == null) { b.p.x += (ux * push) / b.f; b.p.y += (uy * push) / b.f; moved = passMoved = true; }
+          if (a.p.fx == null) { a.p.x -= (ux * push) / a.f; a.p.y -= (uy * push) / a.f; keep(a.p); moved = passMoved = true; }
+          if (b.p.fx == null) { b.p.x += (ux * push) / b.f; b.p.y += (uy * push) / b.f; keep(b.p); moved = passMoved = true; }
         }
         if (!passMoved) break; // 더 밀 것이 없으면 그만(풀린 상태 유지)
       }
@@ -274,8 +266,8 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
           let hx = 1, hy = 1;
           for (const p of turned) if (fo.set.has(p.id)) { hx = Math.max(hx, Math.abs(p.x - c.x)); hy = Math.max(hy, Math.abs(p.y - c.y)); }
           const { width, height } = sizeRef.current, { right, padX, padTop, padBottom } = pads();
-          // ponytail: 작은 지도에서 가장자리 구는 2칸 이웃이 지도 절반이라 「가운데 + 다 담기」를 지키면 오히려 작아진다 → 누를 때보다 최소 1.4배는 확대(먼 이웃 몇 개는 가장자리에 걸칠 수 있음, 흐리게 표시로 구분)
-          const s = clamp(Math.max(Math.min(Math.max(width - padX, width * 0.35) / (2 * hx), Math.max(height - padTop - padBottom, height * 0.35) / (2 * hy)), fo.base * 1.4), 1 / 128, 3);
+          // 이웃(2~3칸) 전부가 여백 안에 들어오는 배율 — 멀리 있으면 오히려 작아질 수 있다(사장님 12/14 「이웃 전부 담기」)
+          const s = clamp(Math.min(Math.max(width - padX, width * 0.35) / (2 * hx), Math.max(height - padTop - padBottom, height * 0.35) / (2 * hy)), 1 / 128, 3);
           goal = { x: -c.x * s - right / 2, y: -c.y * s - (padBottom - padTop) / 2, scale: s, angle: v.angle, tilt: v.tilt };
         }
         // 되돌리는 동안 구 자리도 누르기 전 자리로(확대 중엔 충돌 크기가 달라 배치가 흐트러진다)
@@ -401,7 +393,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     for (const l of data.links) { adj.set(l.source, [...(adj.get(l.source) ?? []), l.target]); adj.set(l.target, [...(adj.get(l.target) ?? []), l.source]); }
     const within = (depth: number) => { const seen = new Set([p.id]); let edge = [p.id]; for (let d = 0; d < depth; d++) { const next: string[] = []; for (const id of edge) for (const n of adj.get(id) ?? []) if (!seen.has(n)) { seen.add(n); next.push(n); } edge = next; } return seen; };
     const three = within(3), set = three.size <= 16 ? three : within(2);
-    focusRef.current = { id: p.id, set, prev: f?.prev ?? { x: vv.x, y: vv.y, scale: vv.scale, angle: vv.angle, tilt: vv.tilt, autoFit: autoFit.current }, pos: f?.pos ?? new Map((model.current?.points ?? []).map((q) => [q.id, { x: q.x, y: q.y }])), base: f?.base ?? Math.max(vv.scale, vv.target), frames: 42 }; // 42프레임 ≈ 0.7초
+    focusRef.current = { id: p.id, set, prev: f?.prev ?? { x: vv.x, y: vv.y, scale: vv.scale, angle: vv.angle, tilt: vv.tilt, autoFit: autoFit.current }, pos: f?.pos ?? new Map((model.current?.points ?? []).map((q) => [q.id, { x: q.x, y: q.y }])), frames: 42 }; // 42프레임 ≈ 0.7초
     autoFit.current = false;
     setFocusView({ id: p.id, set, data, resetKey });
     track("analyze2.wordmap_focus", { term: p.id, size: set.size }, { stage: "analyze" });
