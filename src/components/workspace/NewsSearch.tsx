@@ -306,7 +306,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
     const more = (cur: string[], raw: string) => [...cur, ...raw.split(",").map((w) => w.trim()).filter((w) => w && !cur.includes(w))];
     const terms = selected ? [selected] : more(s.terms, typing.terms), ex = more(s.ex, typing.ex);
     if (!terms.length && !run) { setEmptyTip(true); termsInput.current?.focus(); return; }
-    if (!terms.length || run || busy) return;
+    if (!terms.length || run || busy || controller.current) return;
     setEmptyTip(false);
     setTyping({ terms: "", ex: "" });
     write(storeKey, { terms, ex, q: terms.join(mode === "any" ? " | " : " ") });
@@ -339,7 +339,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
       if ((err as Error).name === "AbortError") setCancelNote(true);
       else setError((err as Error).message);
     } finally {
-      controller.current = null;
+      if (controller.current === request) controller.current = null;
       setBusy(null);
       setFound(null);
     }
@@ -347,7 +347,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
 
   /** 「다음 20건」: 같은 검색어로 다음 쪽부터 새 기사 20건을 받아 목록 아래에 붙인다(이미 받은 기사는 빼고, 고른 것은 그대로) */
   async function more() {
-    if (!items || s.next === null || run || busy) return;
+    if (!items || s.next === null || run || busy || controller.current) return;
     const queries = s.queries?.length ? s.queries : [buildNewsQuery(s.terms, mode, [])];
     setBusy("다음 기사 찾는 중");
     setFound(0);
@@ -364,7 +364,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
       if ((err as Error).name === "AbortError") setCancelNote(true);
       else setError((err as Error).message);
     } finally {
-      controller.current = null;
+      if (controller.current === request) controller.current = null;
       setBusy(null);
       setFound(null);
     }
