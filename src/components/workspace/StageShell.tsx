@@ -29,6 +29,8 @@ import { PlanStage } from "./stages/PlanStage";
 import { SurveyStage } from "./stages/SurveyStage";
 import { WriteStage } from "./stages/WriteStage";
 import { StageWordMap } from "./stages/Analyze2Stage";
+import { useSentenceBoxActive } from "./write/sentencePanel";
+import { PanelSwitch } from "./write/SentenceBox";
 
 /**
  * 상단: 왼쪽 로고 + 수업 제목, 가운데 둥근 막대 stepper, 오른쪽 '설정' 버튼 하나.
@@ -76,6 +78,7 @@ export function StageShell({
   const enteredAt = useRef(0);
   const stage = (openStages.includes(chosen) ? chosen : firstOpen) as StageKey;
   // 낱말 지도가 뜨는 단계(분석·조직·표현). 한 번 떴으면 단계를 떠나도 숨기기만 하고 계속 살려 둔다
+  const boxActive = useSentenceBoxActive();
   const mapOn = stage === "analyze" || stage === "organize" || stage === "write";
   const [mapSeen, setMapSeen] = useState(false);
   useEffect(() => {
@@ -173,7 +176,7 @@ export function StageShell({
           </motion.div>
         </AnimatePresence>
         {/* 낱말 지도: 분석·조직·표현하기 사이를 오가도 다시 만들지 않게 단계 밖에 한 번만 둔다(다른 단계에선 숨기기만) */}
-        {mapSeen ? <KeepSpace stage={stage === "organize" ? "organize" : "analyze"}><StageWordMap hidden={!mapOn} composeFirst={stage === "organize" && !!me?.classroom.sandbox} /></KeepSpace> : null}
+        {mapSeen ? <KeepSpace stage={stage === "organize" ? "organize" : "analyze"}><StageWordMap hidden={!mapOn || (stage === "write" && boxActive)} headerExtra={stage === "write" && !!me?.classroom.sandbox ? <PanelSwitch /> : undefined} composeFirst={stage === "organize" && !!me?.classroom.sandbox} /></KeepSpace> : null}
       </main>
       {/* 낱말 상세 창: 핀을 켜면 다른 단계로 가도 남아야 해서 단계 밖(여기)에 둔다 */}
       {v2on ? <WordDetailWindows viewerId={viewer.id} /> : null}

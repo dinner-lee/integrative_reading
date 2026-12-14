@@ -743,7 +743,8 @@ const subscribeWin = (f: () => void) => {
   };
 };
 
-export function FloatingWordMap<B extends string>(props: Parameters<typeof WordMap<B>>[0]) {
+export function FloatingWordMap<B extends string>(props: Parameters<typeof WordMap<B>>[0] & { headerExtra?: React.ReactNode }) {
+  const { headerExtra, ...mapProps } = props;
   const { viewer } = useRoomCtx();
   const exampleView = useExampleLive();
   const key = `wordmapWin:${viewer.id}`;
@@ -874,13 +875,14 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
           <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#454552] bg-[#1e1e24]/40">
             <header onPointerDown={big ? undefined : drag("move")} onDoubleClick={() => setWin({ ...win, mode: big ? "win" : "big" }, big ? "shrink" : "enlarge")} className={clsx("flex shrink-0 items-center gap-1 bg-[#292933] py-1.5 pl-3.5 pr-1.5 text-white select-none", !big && "cursor-move")}>
               <p className="min-w-0 flex-1 truncate text-[13px] font-semibold" title="자료에서 같은 문장에 함께 나온 말">🕸 낱말 지도 <span className="font-normal text-gray-300">· 함께 나온 말</span></p>
+              {headerExtra}
               {!exampleView ? <button type="button" className={clsx(iconBtn, "w-auto gap-1 px-2 text-[12px]")} onClick={openSettings} title="텍스트 마이닝 설정 열기" aria-label="설정"><Settings size={14} /> 설정</button> : null}
               <button type="button" className={iconBtn} onClick={() => setWin({ ...win, mode: big ? "win" : "big" }, big ? "shrink" : "enlarge")} title={big ? "작게 (원래 자리로)" : "크게 (가운데 큰 창)"} aria-label={big ? "작게" : "크게"}>{big ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
               <button type="button" className={iconBtn} onClick={() => setWin({ ...win, mode: "min" }, "minimize")} title="최소화" aria-label="최소화"><Minus size={15} /></button>
               <button type="button" className={iconBtn} onClick={() => setWin({ ...win, mode: "closed" }, "close")} title="닫기" aria-label="닫기"><X size={15} /></button>
             </header>
             <div className="min-h-0 flex-1 bg-transparent">
-              <WordMap {...props} />
+              <WordMap {...mapProps} />
             </div>
           </div>
         </motion.section>
