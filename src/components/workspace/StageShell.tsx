@@ -147,7 +147,7 @@ export function StageShell({
 
           {/* 오른쪽: 설정 */}
           <div className="flex items-center justify-end lg:order-last">
-            {stage !== "presurvey" && stage !== "postsurvey" && !right ? <button type="button" onClick={() => window.print()} aria-label="PDF로 백업" title="PDF로 백업" className="pressable flex h-11 items-center gap-1 rounded-full border border-line px-3 text-sm"><span aria-hidden>🖨</span><span className="hidden sm:inline">PDF로 백업</span></button> : null}
+            {stage !== "presurvey" && stage !== "postsurvey" && !right ? <button type="button" onClick={() => window.print()} aria-label="PDF로 백업" title="PDF로 백업" className="pressable flex h-11 w-auto shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-line px-3 text-sm"><span className="whitespace-nowrap lg:hidden">🖨 백업</span><span className="hidden whitespace-nowrap lg:inline">PDF로 백업</span></button> : null}
             {right ?? <SettingsMenu>{settings}</SettingsMenu>}
           </div>
 
