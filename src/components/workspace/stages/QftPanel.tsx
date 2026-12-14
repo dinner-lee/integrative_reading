@@ -281,7 +281,7 @@ export function QftPanel() {
     } else if (action === "reason") {
       data.set("reason", value); trackDebounced("qft.reason", "qft.reason_edit", { chars: value.length }, { stage: "plan" });
     } else if (action === "apply") {
-      const texts = data.get("selectedIds").map((id) => map.get(id)?.get("text")).filter((v): v is string => !!v);
+      const texts = extra ? extra.split("\n") : data.get("selectedIds").map((id) => map.get(id)?.get("text")).filter((v): v is string => !!v);
       if (addToMyPlan(storage, texts)) track("qft.apply", { questionIds: data.get("selectedIds"), mode: "append" }, { stage: "plan" });
     }
   }, [viewer, sandbox]);
@@ -361,6 +361,21 @@ export function QftPanel() {
   const myQuestions = (memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? "").split(/\r?\n/).map((t) => t.trim()).filter(Boolean);
   /** 순위에 골랐지만 아직 내 계획에 없는 질문(모둠원이 순위를 고른 경우 등). 있으면 1-5 단추가 주황으로 깜빡인다 */
   const applyLeft = selected.map((id) => questions.find((q) => q.id === id)?.text.trim() ?? "").filter((t) => t && !myQuestions.includes(t));
+  // 「내 계획에 추가」를 못 누른 학생도 열면 바로 채운다(사장님 12/14). 한 질문은 이 브라우저에서 한 번만 —
+  // 학생이 🗑 로 뺀 줄을 다시 넣지 않게. ponytail: 기기를 바꾸면 뺀 줄이 한 번 다시 들어올 수 있음, 막으려면 memberPlans 에 기록
+  const filledKey = `qftAutoPlan:${userKey(viewer.role, viewer.id)}`;
+  const pickedTexts = selected.map((id) => questions.find((q) => q.id === id)?.text.trim() ?? "").filter(Boolean);
+  const autoKey = `${pickedTexts.join("\n")}|${applyLeft.join("\n")}`;
+  useEffect(() => {
+    if (!editable || viewer.role !== "student" || memberPlans == null || !pickedTexts.length) return;
+    let done: string[] = [];
+    try { done = JSON.parse(localStorage.getItem(filledKey) ?? "[]"); } catch {}
+    const todo = applyLeft.filter((t) => !done.includes(t));
+    if (todo.length) mutate("apply", "", todo.join("\n"));
+    // 지금 순위에 있고 계획에 들어간(또는 방금 넣은) 질문은 「한 번 넣음」으로 기억 — 나중에 학생이 빼도 다시 안 넣는다
+    const seen = pickedTexts.filter((t) => myQuestions.includes(t) || todo.includes(t)).filter((t) => !done.includes(t));
+    if (seen.length) try { localStorage.setItem(filledKey, JSON.stringify([...done, ...seen].slice(-50))); } catch {}
+  }, [autoKey, editable, memberPlans == null]); // eslint-disable-line react-hooks/exhaustive-deps
   return <div className="space-y-5">
     {block("focus", <>
       <p className="text-ink-3">상황을 읽고 떠오른 질문을 직접 만들어 자료 찾기로 이어 가요.</p>
