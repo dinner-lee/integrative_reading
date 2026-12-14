@@ -18,7 +18,7 @@ import { useMutation, useStorage } from "../live";
 import { GO_STAGE } from "../Missing";
 import type { Material } from "../types";
 import { groupByWords } from "./shared";
-import { besideMap } from "./WordDetail";
+import { CopyButton, besideMap } from "./WordDetail";
 
 /*
  * 낱말 지도 「✏ 문장 만들기」(시험용 반 88888 에서만): 이어진 낱말 2~4개를 고르면
@@ -255,7 +255,7 @@ function DraftBox({ draft, words, onSend, dark }: { draft: ReturnType<typeof use
 }
 
 /** 고른 낱말 칩 줄(지도 위). 끝에 해시태그식 입력칸: 치면 지도 낱말 자동완성, 목록에 없는 말·문장도 Enter 로 칩 */
-export function PickBar({ words, linked, all, onRemove, onClear, onOpen, onRelated, onAdd, onAddText, below, onHeight }: { /** 고른 낱말 줄 바로 밑(지도 쪽)에 띄울 안내 */ below?: ReactNode; words: PickWord[]; linked: boolean; all: PickWord[]; onRemove: (id: string) => void; onClear: () => void; /** 작은 「🔒 예시 문장」: 예전 창(자료·AI 예시·직접 쓰기)을 지도 옆 창으로 */ onOpen: () => void; /** 「관련 문장 보기」: 고른 낱말이 든 자료 문장을 지도 옆 창으로(여러 구 고르기 창과 같은 창) */ onRelated: () => void; onAdd: (id: string) => void; onAddText: (text: string) => void; /** 이 줄의 높이(지도 맞춤이 그 밑으로 구를 놓게) */ onHeight?: (h: number) => void }) {
+export function PickBar({ words, linked, all, onRemove, onClear, onRelated, onAdd, onAddText, below, onHeight }: { /** 고른 낱말 줄 바로 밑(지도 쪽)에 띄울 안내 */ below?: ReactNode; words: PickWord[]; linked: boolean; all: PickWord[]; onRemove: (id: string) => void; onClear: () => void; /** 「관련 문장 보기」: 예시 문장 창(① 자료 ② AI 예시 ③ 직접 쓰기)을 지도 옆 창으로 */ onRelated: () => void; onAdd: (id: string) => void; onAddText: (text: string) => void; /** 이 줄의 높이(지도 맞춤이 그 밑으로 구를 놓게) */ onHeight?: (h: number) => void }) {
   const made = usePairWordCounts();
   const draft = useSentenceDraft();
   const send = useSendToPairs();
@@ -357,9 +357,8 @@ export function PickBar({ words, linked, all, onRemove, onClear, onOpen, onRelat
         ) : null}
         <span className="flex-1" />
         {words.length ? <button type="button" onClick={onClear} className="cursor-pointer rounded-full px-2 py-0.5 text-ink-3 hover:bg-paper-2 hover:text-ink">모두 빼기</button> : null}
-        {/* 12/14 사장님: 예시 문장 보기는 아주 작게·잠긴 것처럼(그래도 눌림 → 예전 창을 지도 옆 창으로), 그 자리엔 「관련 문장 보기」 */}
-        <button type="button" data-testid="sentence-open" disabled={words.length < 2} onClick={onOpen} title={words.length < 2 ? "낱말을 2개 이상 골라요" : "예시 문장 보기 — 자료 문장·AI 예시·직접 쓰기 창을 지도 옆에 열어요"} className="flex cursor-pointer items-center gap-0.5 rounded-full border border-dashed border-line px-1.5 py-0.5 text-[10px] text-ink-3 opacity-60 transition-opacity duration-200 hover:opacity-100 disabled:cursor-default disabled:opacity-30">🔒 예시 문장</button>
-        <button type="button" data-testid="sentence-related" disabled={!words.length} onClick={onRelated} title={words.length ? "고른 낱말이 든 자료 문장을 지도 옆 창에 모아 봐요 — 📋 로 복사해 아래 칸에 붙여 넣을 수 있어요" : "낱말을 먼저 골라요"} className={clsx("flex cursor-pointer items-center gap-1.5 rounded-full bg-[#D97757] px-4 py-1.5 text-[13.5px] font-bold text-white shadow-[0_2px_10px_rgba(217,119,87,0.55)] ring-2 ring-[#D97757]/40 transition-[background-color,box-shadow] duration-200 hover:bg-[#C8643F] hover:shadow-[0_2px_14px_rgba(217,119,87,0.8)] disabled:cursor-default disabled:opacity-40 disabled:shadow-none disabled:ring-0", words.length >= 1 && "animate-[pulse_2s_ease-in-out_2]")}><Sparkles size={15} /> 관련 문장 보기</button>
+        {/* 12/14 사장님 「관련 문장 보기 = 예전 예시 문장 창 형태」: 창은 하나(🔒 예시 문장 단추는 없앰) */}
+        <button type="button" data-testid="sentence-related" disabled={!words.length} onClick={onRelated} title={words.length ? "고른 낱말의 자료 문장·AI 예시·직접 쓰기를 지도 옆 창에 열어요 — 📋 로 문장을 복사할 수 있어요" : "낱말을 먼저 골라요"} className={clsx("flex cursor-pointer items-center gap-1.5 rounded-full bg-[#D97757] px-4 py-1.5 text-[13.5px] font-bold text-white shadow-[0_2px_10px_rgba(217,119,87,0.55)] ring-2 ring-[#D97757]/40 transition-[background-color,box-shadow] duration-200 hover:bg-[#C8643F] hover:shadow-[0_2px_14px_rgba(217,119,87,0.8)] disabled:cursor-default disabled:opacity-40 disabled:shadow-none disabled:ring-0", words.length >= 1 && "animate-[pulse_2s_ease-in-out_2]")}><Sparkles size={15} /> 관련 문장 보기</button>
       </div>
       {/* 12/14 사장님 「같은 문장에 함께 나온 낱말 거기에 문장을 직접 쓸 수 있는 칸 · 타이핑할 때마다 자동 저장」 */}
       {/* 지도 창이 작아도 구가 보이게 한 줄짜리 칸(넘치면 칸 안에서 스크롤) */}
@@ -585,6 +584,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
                             <label key={id} className={clsx(PICK, sel ? pickedCls : idleCls)} data-choice="data" data-selected={sel || undefined}>
                               <input type="checkbox" checked={sel} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
                               <span className="min-w-0"><span className="block"><Marked text={e.hit.sentence} words={e.words} /></span><span className="text-[12px] text-ink-3">📄 {byId.get(e.hit.materialId)?.title ?? "자료"} · {e.hit.sentenceNumber}번째 문장 · 나온 낱말: {e.words.map((w) => w.text).join(", ")}</span></span>
+                              <CopyButton text={e.hit.sentence} />
                             </label>
                           );
                         })}
@@ -607,6 +607,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
                   <label key={key(h)} className={clsx(PICK, on ? pickedCls : idleCls)} data-choice="data" data-selected={on || undefined}>
                     <input type="checkbox" checked={on} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
                     <span className="min-w-0"><span className="block">{h.sentence}</span><span className="text-[12px] text-ink-3">📄 {byId.get(h.materialId)?.title ?? "자료"} · {h.sentenceNumber}번째 문장 · 고르면 근거 카드로도 붙어요</span></span>
+                    <CopyButton text={h.sentence} />
                   </label>
                 );
               })}
@@ -639,6 +640,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
                     <label key={i} className={clsx(PICK, on ? pickedCls : idleCls)} data-choice="ai" data-selected={on || undefined}>
                       <input type="checkbox" checked={on} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
                       <span className="min-w-0 flex-1">{s} <span className="ml-1 inline-block whitespace-nowrap rounded-full border border-line px-2 py-0.5 align-middle text-[11px] text-ink-3" title={`AI(${ai.model})가 만든 예시예요`}>예시 · AI가 만든 문장</span></span>
+                      <CopyButton text={s} />
                     </label>
                   );
                 })}

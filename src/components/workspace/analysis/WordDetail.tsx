@@ -214,7 +214,7 @@ function HitItem({ h, forms, ctx, note }: { h: DetailHit; forms: string[]; ctx: 
 }
 
 /** 📋 문장 복사 — ClipboardGuard 가 진짜 글을 사이트 클립보드에 두므로 앱 안 글칸에는 ⌘V·「붙여넣기」 말풍선으로 들어간다 */
-function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text }: { text: string }) {
   const [done, setDone] = useState(0);
   useEffect(() => {
     if (!done) return;
@@ -229,7 +229,7 @@ function CopyButton({ text }: { text: string }) {
   };
   return (
     <span className="relative ml-auto">
-      <button type="button" data-testid="hit-copy" onClick={copy} aria-label="문장 복사" title="이 문장 복사 — 문장 쓰기 칸에 붙여 넣을 수 있어요" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[14px] hover:bg-[#454552]">{done ? "✓" : "📋"}</button>
+      <button type="button" data-testid="hit-copy" onClick={(e) => { e.preventDefault(); e.stopPropagation(); copy(); }} aria-label="문장 복사" title="이 문장 복사 — 문장 쓰기 칸에 붙여 넣을 수 있어요" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[14px] hover:bg-[#454552]">{done ? "✓" : "📋"}</button>
       <AnimatePresence>
         {done ? <motion.span key={done} data-testid="copy-toast" role="status" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="pointer-events-none absolute bottom-full right-0 mb-1 whitespace-nowrap rounded-full bg-[#59a14f] px-2 py-0.5 text-[11.5px] font-semibold text-white shadow-lg">복사됨</motion.span> : null}
       </AnimatePresence>
