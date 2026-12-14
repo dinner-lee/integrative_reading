@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ApiError, handle, requireOwnClassroom } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { isSandbox } from "@/lib/sandbox";
+import { isDemo } from "@/lib/demo";
 import { latestDrafts, readBoard, readPersonalBoard } from "@/lib/teacher-data";
 import { SURVEY_ITEMS } from "@/lib/survey-items";
 
@@ -31,6 +32,7 @@ export const GET = handle(async (req: Request, { params }: Ctx) => {
   const { classroom } = await requireOwnClassroom(id);
   const type = new URL(req.url).searchParams.get("type") ?? "events";
   const stamp = new Date().toISOString().slice(0, 10);
+  if (isDemo(classroom)) throw new ApiError(403, "시연용 반은 예시로 채운 반이라 연구 데이터 내보내기에서 빠져요.");
 
   // 앱 안 설문 답: 학생 한 명·설문 한 번이 한 줄. 시험용 반에서도 받을 수 있다(교사가 설문을 미리 해 보도록)
   if (type === "surveys") {

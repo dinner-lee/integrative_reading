@@ -12,7 +12,7 @@ import { logEvent } from "./log";
 import { citation } from "./media";
 import { GROUP_DRAFT_FIELD, groupRoomId } from "./rooms";
 import { SEED_AUTHOR } from "./sandbox";
-import { EXAMPLES } from "./scaffold-examples";
+import { EXAMPLES, type ExampleSet } from "./scaffold-examples";
 
 /*
  * 시험용 반(88888) 모둠에 「예시 보기」 모범작 한 벌(EXAMPLES)을 실제 자료로 넣는다.
@@ -84,7 +84,7 @@ async function mergeAnswers(studentIds: string[], add: Answers) {
   const wrote: [string, string[]][] = [];
   for (const studentId of studentIds) {
     const cur = ((await db.reflection.findUnique({ where: { studentId } }))?.answers as Answers) ?? {};
-    const keys = Object.keys(add).filter((k) => !cur[k]?.trim());
+    const keys = Object.keys(add).filter((k) => add[k] && !cur[k]?.trim());
     if (!keys.length) continue;
     const answers = { ...cur, ...Object.fromEntries(keys.map((k) => [k, add[k]])) };
     await db.reflection.upsert({ where: { studentId }, create: { studentId, answers }, update: { answers } });
@@ -140,7 +140,7 @@ export async function clearGroup(t: Target) {
   if (d.frag.length) { d.frag.delete(0, d.frag.length); await sendDraft(room, d); }
 }
 
-export type SeedJob = Target & { set: number; scope: SeedScope; mode: SeedMode; by: { id: string; name: string } };
+export type SeedJob = Target & { set: number; scope: SeedScope; mode: SeedMode; by: { id: string; name: string }; /** 시연 반(src/lib/demo.ts): set 번 예시를 손본 판. 분석 기록은 set 번 것을 그대로 쓴다 */ example?: ExampleSet };
 
 /**
  * 단계별로 넣고 단계마다 상태를 적는다. 실패하면 이번에 넣은 것을 거꾸로 되돌린다.
@@ -148,7 +148,7 @@ export type SeedJob = Target & { set: number; scope: SeedScope; mode: SeedMode; 
  */
 export async function runSeed(job: SeedJob, failAt?: number) {
   const { set, scope, mode } = job;
-  const e = EXAMPLES[set];
+  const e = job.example ?? EXAMPLES[set];
   const total = stepsOf(scope);
   const base = { total, set, scope, mode };
   const lb = liveblocks();
