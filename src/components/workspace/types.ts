@@ -26,6 +26,8 @@ export type Me = {
   student: { id: string; name: string };
   group: { id: string; name: string; roomId: string } | null;
   members: { id: string; name: string }[];
+  /** 개인 프로젝트(학생 한 명짜리 모둠) 목록. 시험용 반은 없음(모둠으로 씀) */
+  projects?: { id: string; name: string }[];
   classroom: {
     id: string;
     name: string;

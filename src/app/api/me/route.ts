@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { handle, requireStudent } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { groupRoomId } from "@/lib/rooms";
+import { myProjects } from "@/lib/project";
 import { isSandbox } from "@/lib/sandbox";
 import { seedStates } from "@/lib/sandbox-seed";
 import { normalizeFeatures, normalizeOpenStages, normalizeStageModes } from "@/lib/stages";
@@ -24,11 +25,14 @@ export const GET = handle(async () => {
       })
     : [];
   // 시험용 반: 모둠별 「예시 채우기」 진행 상태
+  // 개인 프로젝트(시험용 반 빼고 모든 반): 내가 만든 프로젝트 목록
+  const projects = isSandbox(c) ? undefined : await myProjects(st);
   const seeds = isSandbox(c) ? await seedStates(c.id, groups.map((g) => g.id)) : null;
   return NextResponse.json({
     student: { id: st.id, name: st.name },
     group: st.group ? { id: st.group.id, name: st.group.name, roomId: groupRoomId(c.id, st.group.id) } : null,
     members,
+    projects,
     classroom: {
       id: c.id,
       name: c.name,

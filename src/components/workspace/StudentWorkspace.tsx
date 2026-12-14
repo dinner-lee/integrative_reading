@@ -20,6 +20,7 @@ import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { StageShell } from "./StageShell";
 import { resetAllFloats } from "./useFloatDrag";
 import { SandboxGroups } from "./SandboxGroups";
+import { ProjectPicker, ProjectTitleSync } from "./Projects";
 import { SchoolAiPanel, SchoolAiSetting } from "./SchoolAiPanel";
 import type { Me } from "./types";
 
@@ -84,6 +85,8 @@ export function StudentWorkspace({ solo = false }: { solo?: boolean } = {}) {
   }
 
   const others = me.groups.filter((g) => g.id !== me.group!.id);
+  // 개인 프로젝트(내가 만든 1인 모둠)면 제목을 머리에 보이고 1위 질문을 따라 바꾼다. 선생님이 정한 모둠은 그대로
+  const project = me.projects?.find((p) => p.id === me.group!.id);
 
   return (
     <Wrap
@@ -105,12 +108,13 @@ export function StudentWorkspace({ solo = false }: { solo?: boolean } = {}) {
         }}
       >
         <ClipboardGuard />
+        {project ? <ProjectTitleSync key={project.id} name={project.name} onSaved={reload} /> : null}
         <ExampleGuide />
         {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.stepGuide && <StepGuide />}
         {me.classroom.sandbox ? <SchoolAiPanel /> : null}
         <StageShell
           openStages={me.classroom.openStages}
-          title={me.classroom.name}
+          title={project ? `「${project.name}」 프로젝트` : me.classroom.name}
           settings={
             <>
               <MenuSection>
@@ -130,6 +134,11 @@ export function StudentWorkspace({ solo = false }: { solo?: boolean } = {}) {
                   <span className="text-[13px] text-ink-3">{me.members.map((m) => m.name).join(", ")}</span>
                 </div>
               </MenuSection>
+              {me.projects ? (
+                <MenuSection title="내 프로젝트">
+                  <ProjectPicker me={me} onChosen={reload} />
+                </MenuSection>
+              ) : null}
               {me.classroom.sandbox ? (
                 <MenuSection title="시험용 반 · 모둠">
                   <SandboxGroups me={me} reload={reload} />
@@ -202,7 +211,13 @@ function NoGroup({ me, onChosen }: { me: Me; onChosen: () => void }) {
       <Card className="w-full max-w-md p-6">
         <p className="text-sm text-ink-3">{me.classroom.name}</p>
         <h1 className="mt-1 text-xl font-bold">{me.student.name}님, 반가워요</h1>
-        {me.classroom.selfSelectGroup && me.groups.length ? (
+        {me.projects ? (
+          <>
+            {/* 12/14 사장님 「모둠 보다는 개인별이니까 프로젝트」: 시험용 반 말고는 모둠 고르기 대신 내 프로젝트 */}
+            <p className="mb-4 mt-2 text-sm text-ink-2">{me.projects.length ? "들어갈 프로젝트를 골라 주세요." : "새 프로젝트를 만들어 시작해요. 1위 탐구 질문을 정하면 그 질문이 프로젝트 제목이 돼요."}</p>
+            <ProjectPicker me={me} onChosen={onChosen} />
+          </>
+        ) : me.classroom.selfSelectGroup && me.groups.length ? (
           <>
             <p className="mb-4 mt-2 text-sm text-ink-2">함께할 모둠을 골라 주세요.</p>
             <div className="grid grid-cols-2 gap-2">
