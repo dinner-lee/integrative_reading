@@ -700,7 +700,7 @@ function SidePanel({ open, onClose, title, children }: { open: boolean; onClose:
     }
   } else if (map && pickbar && pickbar.width > 0 && pickbar.bottom <= map.top - 7) {
     const right = Math.max(map.right, basket?.right ?? map.right) + 8;
-    if (W - 8 - right >= 280) { x = right; w = Math.min(380, W - 8 - right); y = 8; h = H - 16; }
+    if (W - 8 - right >= 260) { x = right; w = Math.min(380, W - 8 - right); y = 8; h = H - 16; }
     else if (pickbar.top - 16 >= 220) { x = pickbar.left; w = pickbar.width; y = 8; h = pickbar.top - 16; }
   }
   return createPortal(
