@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { track } from "@/lib/client/logger";
 import { clsx } from "../../ui";
 import { MiningSettings, useLdaWarmup } from "../analysis/MiningSettings";
+import { WORDMAP_FOLD, WORDMAP_UNFOLD } from "../analysis/WordMap";
 import { Analyze2Stage } from "./Analyze2Stage";
 
 /**
@@ -30,7 +31,10 @@ export function Analyze2Tabs() {
   }, [tab]);
   // 낱말 지도 창 등 다른 곳에서 「설정 열기」를 부를 수 있게: window.dispatchEvent(new Event("analyze2:open-settings"))
   useEffect(() => {
-    const open = () => setTab("settings");
+    const open = () => {
+      window.dispatchEvent(new Event(WORDMAP_FOLD));
+      setTab("settings");
+    };
     window.addEventListener("analyze2:open-settings", open);
     return () => window.removeEventListener("analyze2:open-settings", open);
   }, []);
@@ -53,6 +57,14 @@ export function Analyze2Tabs() {
       mine.forEach((pill) => document.querySelector<HTMLButtonElement>(pill)?.click());
     };
   }, [tab]);
+  // 낱말 지도 창도 같은 방식: 설정 탭으로 가기 직전(위 단추·analyze2:open-settings)에 알약으로 접고, 자료 찾기로 돌아오거나 이 화면을 떠나면 접기 전 모양으로 되살린다.
+  // 학생이 먼저 접어 둔 지도는 그대로 접힌 채 둔다(WordMap 이 판단).
+  useEffect(() => {
+    if (tab !== "settings") return;
+    return () => {
+      window.dispatchEvent(new Event(WORDMAP_UNFOLD));
+    };
+  }, [tab]);
   return (
     <div className="mx-auto max-w-6xl">
       {/* 화면 가운데 큰 알약 탭 두 개(고른 쪽 채움) */}
@@ -64,6 +76,7 @@ export function Analyze2Tabs() {
             role="tab"
             aria-selected={tab === t.key}
             onClick={() => {
+              if (t.key === "settings") window.dispatchEvent(new Event(WORDMAP_FOLD)); // 탭이 바뀌기 전에: 지금 보이는 자리·크기를 기억시킨다
               setTab(t.key);
               track("analyze2.tab", { tab: t.key }, { stage: "analyze" });
             }}
@@ -87,13 +100,7 @@ export function Analyze2Tabs() {
       <div hidden={tab !== "find"}>
         <Analyze2Stage refresh={applied} />
       </div>
-      {tab === "settings" ? (
-        <>
-          {/* ponytail: 낱말 지도 창은 body 로 나가 있어 숨긴 칸 밖에 남는다 → 설정 탭에서는 CSS로 가린다. WordMap 이 visible 값을 받게 되면 이 줄은 지운다. */}
-          <style>{"[data-testid=wordmap-window],[data-testid=wordmap-pill]{display:none}"}</style>
-          <MiningSettings onClose={() => setTab("find")} onSaved={() => setApplied((n) => n + 1)} />
-        </>
-      ) : null}
+      {tab === "settings" ? <MiningSettings onClose={() => setTab("find")} onSaved={() => setApplied((n) => n + 1)} /> : null}
     </div>
   );
 }

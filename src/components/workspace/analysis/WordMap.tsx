@@ -641,6 +641,9 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
  */
 type WinMode = "win" | "big" | "min" | "closed";
 type Win = { r: number; b: number; w: number; h: number; mode: WinMode };
+/** 「텍스트 마이닝 설정」 탭이 열리면 창을 알약으로 접고(FOLD), 자료 찾기로 돌아오면 접기 전 모양으로 되돌린다(UNFOLD) */
+export const WORDMAP_FOLD = "wordmap:fold";
+export const WORDMAP_UNFOLD = "wordmap:unfold";
 const MIN_W = 300;
 const MIN_H = 220;
 // 오른쪽 아래 「예시 보기 · 읽기 전용」 띠(높이 28px)·알림 위로 띄운다
@@ -707,6 +710,38 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
     window.addEventListener(FLOAT_RESET, f);
     return () => window.removeEventListener(FLOAT_RESET, f);
   }, [key]);
+  // 설정 탭을 열기 직전에 창(win·big)만 알약으로 접어 둔다(신호는 탭이 바뀌기 전에 온다 — 바뀐 뒤엔 바구니가 숨어 기본 자리가 다시 계산된다).
+  // 학생이 이미 접었거나 닫은 상태면 건드리지 않는다. 돌아올 때는 「우리가 접은 것」이고 아직 알약이면 접기 직전 자리·크기 그대로 펼친다
+  // (설정 안에서 학생이 직접 펼쳤으면 그대로 둔다). 학생이 최소화 → 펼치기를 한 것과 같은 저장이라 기본 자리 재계산은 그때부터 멈춘다.
+  const shown = useRef<Win | null>(null);
+  useEffect(() => {
+    shown.current = win;
+  });
+  const folded = useRef<Win | null>(null);
+  useEffect(() => {
+    const put = (next: Win, log: string) => {
+      try { localStorage.setItem(key, JSON.stringify(next)); } catch {}
+      winSubs.forEach((g) => g());
+      track("analyze2.wordmap_window", { action: log }, { stage: "analyze" });
+    };
+    const fold = () => {
+      const cur = shown.current;
+      if (!cur || (cur.mode !== "win" && cur.mode !== "big")) return;
+      folded.current = cur;
+      put({ ...cur, mode: "min" }, "auto_fold");
+    };
+    const unfold = () => {
+      const was = folded.current;
+      folded.current = null;
+      if (was && parseWin(localStorage.getItem(key) ?? "").mode === "min") put(was, "auto_unfold");
+    };
+    window.addEventListener(WORDMAP_FOLD, fold);
+    window.addEventListener(WORDMAP_UNFOLD, unfold);
+    return () => {
+      window.removeEventListener(WORDMAP_FOLD, fold);
+      window.removeEventListener(WORDMAP_UNFOLD, unfold);
+    };
+  }, [key]);
   if (!win) return null;
 
   /** 끌기: move = 위치, 나머지 = 왼쪽(dx)·위(dy) 가장자리로 크기 조절(오른쪽 아래 모서리는 그대로) */
@@ -749,7 +784,7 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
           exit={{ opacity: 0, scale: 0.9 }}
           transition={{ duration: 0.2 }}
           onClick={() => setWin({ ...win, mode: "win" }, win.mode === "min" ? "restore" : "reopen")}
-          className={clsx("fixed z-[45] touch-none whitespace-nowrap rounded-full px-4 py-2 text-[13px] font-semibold shadow-lg", pillF.dragging ? "cursor-grabbing" : "cursor-pointer", win.mode === "min" ? "bg-[#292933] text-white hover:bg-[#343440]" : "border border-line bg-surface text-ink-2 hover:bg-paper-2")}
+          className={clsx("fixed z-[45] touch-none whitespace-nowrap rounded-full px-5 py-2.5 text-[14px] font-semibold shadow-lg", pillF.dragging ? "cursor-grabbing" : "cursor-pointer", win.mode === "min" ? "bg-[#292933] text-white ring-2 ring-primary ring-offset-2 ring-offset-surface hover:bg-[#343440]" : "border border-line bg-surface text-ink-2 hover:bg-paper-2")}
           style={pillStyle}
           title={`${win.mode === "min" ? "낱말 지도 펼치기" : "낱말 지도 다시 열기"} · 끌어서 옮겨요 · 오른쪽 클릭: 처음 자리로`}
         >
