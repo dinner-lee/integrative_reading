@@ -30,7 +30,7 @@ import { SurveyStage } from "./stages/SurveyStage";
 import { WriteStage } from "./stages/WriteStage";
 import { StageWordMap } from "./stages/Analyze2Stage";
 import { useSentenceBoxActive } from "./write/sentencePanel";
-import { PanelSwitch } from "./write/SentenceBox";
+import { PanelSwitch, SentenceBox } from "./write/SentenceBox";
 
 /**
  * 상단: 왼쪽 로고 + 수업 제목, 가운데 둥근 막대 stepper, 오른쪽 '설정' 버튼 하나.
@@ -177,6 +177,7 @@ export function StageShell({
         </AnimatePresence>
         {/* 낱말 지도: 분석·조직·표현하기 사이를 오가도 다시 만들지 않게 단계 밖에 한 번만 둔다(다른 단계에선 숨기기만) */}
         {mapSeen ? <KeepSpace stage={stage === "organize" ? "organize" : "analyze"}><StageWordMap hidden={!mapOn || (stage === "write" && boxActive)} headerExtra={stage === "write" && !!me?.classroom.sandbox ? <PanelSwitch /> : undefined} composeFirst={stage === "organize" && !!me?.classroom.sandbox} /></KeepSpace> : null}
+        {me?.classroom.sandbox && viewer.role === "student" ? <SentenceBox visible={stage === "write"} /> : null}
       </main>
       {/* 낱말 상세 창: 핀을 켜면 다른 단계로 가도 남아야 해서 단계 밖(여기)에 둔다 */}
       {v2on ? <WordDetailWindows viewerId={viewer.id} /> : null}

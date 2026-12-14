@@ -19,8 +19,9 @@ import { DraftEditor } from "../write/DraftEditor";
 import { KoToolbar } from "../write/KoToolbar";
 import { RefSidebar } from "../write/RefSidebar";
 import { WrapTool } from "../write/WrapTool";
-import { SentenceBox } from "../write/SentenceBox";
-import { setSentenceBoxActive, useWritePanel } from "../write/sentencePanel";
+import { setWriteBridge } from "../write/sentencePanel";
+import { useStorage } from "../live";
+import type { MySentence } from "@/lib/pairs";
 
 type DocTab = { key: string; label: string; field: string; editable: boolean };
 const SIDEBAR_W = 300;
@@ -64,12 +65,12 @@ export function WriteStage() {
   }
   const [active, setActive] = useState(tabs[0]?.key);
   const tab = tabs.find((t) => t.key === active) ?? tabs[0];
-  const [writePanel] = useWritePanel();
-  const boxActive = !!materials && !!tab?.editable && !!me?.classroom.sandbox && viewer.role === "student" && writePanel === "sentences";
+  const mine = useStorage((root) => (root.mySentences ?? []) as readonly MySentence[]);
+  const canBox = !!materials && !!tab?.editable && !!me?.classroom.sandbox && viewer.role === "student";
   useEffect(() => {
-    setSentenceBoxActive(boxActive);
-    return () => setSentenceBoxActive(false);
-  }, [boxActive]);
+    setWriteBridge(canBox ? { editor, mine } : null);
+    return () => setWriteBridge(null);
+  }, [canBox, editor, mine]);
 
   if (!materials) {
     return (
@@ -160,7 +161,6 @@ export function WriteStage() {
               </button>
             ) : null}
             {tab?.editable ? <KoToolbar editor={editor} /> : <span className="text-[13px] text-ink-3">읽기 전용. 글자를 골라 댓글을 남길 수 있어요.</span>}
-            {boxActive ? <SentenceBox key={tab?.field} editor={editor} canInsert /> : null}
             {tab && me?.classroom.sandbox ? <WrapTool key={tab.field} editor={editor} field={tab.field} canInsert={tab.editable && viewer.role === "student"} /> : null}
             <div className="ml-auto flex items-center gap-2">
               {tabs.length > 1 ? (
