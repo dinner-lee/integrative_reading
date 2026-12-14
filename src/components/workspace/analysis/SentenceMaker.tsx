@@ -3,7 +3,7 @@
 import { LiveList, LiveObject } from "@liveblocks/client";
 import { AnimatePresence, motion } from "motion/react";
 import { nanoid } from "nanoid";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, NotebookPen, Pencil, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import { diffWords } from "@/lib/word-diff";
 import { api } from "@/lib/client/api";
@@ -103,7 +103,7 @@ const iGa = (w: string) => { const c = w.trim().charCodeAt(w.trim().length - 1) 
 const Made = ({ n }: { n?: number }) => (n ? <sup data-testid="word-made" title={`이 낱말로 만든 문장 ${n}개`} className="ml-0.5 text-[10px] font-semibold tabular-nums opacity-80">{n}</sup> : null);
 
 /** 고른 낱말 칩 줄(지도 위). 끝에 해시태그식 입력칸: 치면 지도 낱말 자동완성, 목록에 없는 말·문장도 Enter 로 칩 */
-export function PickBar({ words, linked, all, onRemove, onClear, onOpen, onAdd, onAddText }: { words: PickWord[]; linked: boolean; all: PickWord[]; onRemove: (id: string) => void; onClear: () => void; onOpen: () => void; onAdd: (id: string) => void; onAddText: (text: string) => void }) {
+export function PickBar({ words, linked, all, onRemove, onClear, onOpen, onAdd, onAddText, below }: { /** 고른 낱말 줄 바로 밑(지도 쪽)에 띄울 안내 */ below?: ReactNode; words: PickWord[]; linked: boolean; all: PickWord[]; onRemove: (id: string) => void; onClear: () => void; onOpen: () => void; onAdd: (id: string) => void; onAddText: (text: string) => void }) {
   const made = usePairWordCounts();
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
@@ -129,6 +129,7 @@ export function PickBar({ words, linked, all, onRemove, onClear, onOpen, onAdd, 
   };
   return (
     <motion.div data-testid="sentence-pickbar" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2 }} className="absolute inset-x-2 top-[54px] z-10 rounded-[12px] border border-line bg-surface p-2.5 text-[12px] text-ink shadow-lg">
+      {below}
       {/* 12/14 사장님 「같은 문장에 함께 나온말 옆 키워드 배지랑 헷갈려 줄바꿈해」: 윗줄 = 고른 낱말, 아랫줄 = 두 낱말 관계·단추 */}
       <div className="flex flex-wrap items-center gap-1.5" title="구를 다시 누르면 빼요 · 4개까지">
         <span className="mr-0.5 text-[11px] font-semibold text-ink-3">고른 낱말</span>

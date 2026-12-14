@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, ChevronDown, CircleHelp, EyeOff, Maximize2, Minimize2, Minus, Pencil, Settings, SquareArrowOutUpRight, Undo2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ChevronDown, CircleHelp, EyeOff, Maximize2, Minimize2, Minus, Pencil, Settings, SquareArrowOutUpRight, Undo2, X } from "lucide-react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { Collapse, Notice, Spinner, clsx } from "../../ui";
@@ -160,6 +160,8 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const [compose, setCompose] = useState(composeFirst);
   const [picked, setPicked] = useState<string[]>([]);
   const [chooser, setChooser] = useState(false);
+  /** 문장 만들기를 켠 뒤 첫 구를 누르기 전까지 「낱말 구 아무거나 눌러 보세요 ↘」 */
+  const [tapHint, setTapHint] = useState(composeFirst);
   // 우선순위: 문장 만들기가 켜져 있으면 「선택 노드 확대」는 잠시 끈다(학생이 고른 값 prefs.nodeDrag 는 그대로 → 끝나면 돌아온다)
   const pickedSet = useMemo(() => new Set(picked), [picked]);
   /** 켜져 있는 동안 계속 도는 주황 고리(문장 만들기 · 선택 노드 확대) */
@@ -406,7 +408,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
           <div className="absolute left-2 top-2 z-10 flex items-center gap-1 text-[12px] text-white">
             <button type="button" data-testid="wordmap-legend-toggle" onClick={() => setPrefs({ legendOpen: !prefs.legendOpen })} aria-expanded={prefs.legendOpen} aria-label="범례" title={prefs.legendOpen ? "범례 접기" : "범례 보기 (크기·진하기·색이 뜻하는 것) — 지도 아래에 펼쳐져요"} className={clsx("flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-200 hover:bg-[#454552]", prefs.legendOpen ? "bg-[#D97757]" : "bg-[#292933]/90")}>🎨</button>
             <style>{"@keyframes wm-pulse{0%{box-shadow:0 0 0 0 rgba(217,119,87,.8)}100%{box-shadow:0 0 0 8px rgba(217,119,87,0)}}"}</style>
-            {canCompose ? <button type="button" data-testid="wordmap-compose" onClick={() => { setCompose(!compose); track("wordsentence.mode", { on: !compose }, { stage: "analyze" }); }} aria-pressed={compose} title={compose ? "문장 만들기 끝내기 (고른 낱말은 남아요)" : "낱말을 골라 그 낱말이 모두 든 문장 만들기"} className={clsx("relative flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-bold transition-[background-color,box-shadow] duration-200", compose ? "bg-[#292933] text-[#ffb59a] ring-2 ring-[#D97757]" : "bg-[#D97757] text-white shadow-[0_0_0_3px_rgba(217,119,87,0.35),0_4px_14px_rgba(217,119,87,0.6)] hover:bg-[#C8643F] animate-[pulse_1.6s_ease-in-out_3]")}>{compose ? pulseRing : null}<Pencil size={14} /> {compose ? "문장 만들기 끝내기" : "문장 만들기"}</button> : null}
+            {canCompose ? <button type="button" data-testid="wordmap-compose" onClick={() => { const on = !compose; setCompose(on); setTapHint(on); track("wordsentence.mode", { on }, { stage: "analyze" }); }} aria-pressed={compose} title={compose ? "문장 만드는 중 — 다시 누르면 끝나요 (고른 낱말은 남아요)" : "낱말을 골라 그 낱말이 모두 든 문장 만들기"} className={clsx("relative flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-bold transition-[background-color,box-shadow] duration-200", compose ? "bg-white text-[#C8643F] ring-2 ring-[#D97757] hover:bg-[#fff3ee]" : "bg-[#D97757] text-white shadow-[0_0_0_3px_rgba(217,119,87,0.35),0_4px_14px_rgba(217,119,87,0.6)] hover:bg-[#C8643F] animate-[pulse_1.6s_ease-in-out_3]")}>{compose ? pulseRing : null}<Pencil size={14} /> {compose ? "문장 만드는 중" : "문장 만들기"}</button> : null}
             <button type="button" data-testid="wordmap-help-toggle" onClick={() => setHelpOpen((v) => !v)} aria-expanded={helpOpen} aria-label="조작 안내" title="조작 안내 (키보드·마우스) · ? 키" className={clsx("flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-200 hover:bg-[#454552]", helpOpen ? "bg-[#D97757] text-white" : "bg-[#292933]/90 text-gray-300")}><CircleHelp size={14} /></button>
           </div>
           <AnimatePresence>
@@ -538,6 +540,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
                 return setMenu({ id: n.id, text: n.text, x: r ? r.right : 0, y: r ? r.bottom : 0, ghost: true });
               }
               if (compose) {
+                setTapHint(false);
                 if (!picked.includes(n.id) && picked.length >= 4) return toast({ message: "낱말은 4개까지 고를 수 있어요" });
                 setPicked((cur) => (cur.includes(n.id) ? cur.filter((x) => x !== n.id) : [...cur, n.id]));
                 track("wordsentence.word", { term: n.id, on: !picked.includes(n.id) }, { stage: "analyze" });
@@ -568,7 +571,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
                 Ctrl(⌘)을 누른 채 누르면 여러 개 고를 수 있어요
               </motion.p>
             ) : null}
-            {compose ? <PickBar key="pickbar" words={pickedWords} linked={linked} all={data.nodes} onAdd={addPick} onAddText={(t) => addPick(`c:${t}`)} onRemove={(id) => setPicked((cur) => cur.filter((x) => x !== id))} onClear={() => setPicked([])} onOpen={() => { setChooser(true); track("wordsentence.open", { words: pickedWords.map((w) => w.text), linked }, { stage: "analyze" }); }} /> : null}
+            {compose ? <PickBar key="pickbar" words={pickedWords} linked={linked} all={data.nodes} onAdd={addPick} onAddText={(t) => addPick(`c:${t}`)} onRemove={(id) => setPicked((cur) => cur.filter((x) => x !== id))} onClear={() => setPicked([])} onOpen={() => { setChooser(true); track("wordsentence.open", { words: pickedWords.map((w) => w.text), linked }, { stage: "analyze" }); }} below={tapHint ? <span data-testid="wordmap-compose-hint" className="pointer-events-none absolute left-1 top-full mt-2 flex items-center gap-1 rounded-full bg-[#292933] px-2.5 py-1 text-[11.5px] font-semibold text-[#ffb59a] shadow-lg ring-1 ring-[#D97757] animate-[wm-pulse_1.4s_ease-out_infinite] motion-reduce:animate-none"><ArrowDown size={13} aria-hidden className="animate-bounce motion-reduce:animate-none" />낱말 구 아무거나 눌러 보세요</span> : null} /> : null}
           </AnimatePresence>
           {chooser ? <SentenceChooser open={chooser} onClose={() => setChooser(false)} words={pickedWords} byId={byId} question={question ?? ""} onRemoveWord={(id) => setPicked((cur) => cur.filter((x) => x !== id))} /> : null}
         </div>
