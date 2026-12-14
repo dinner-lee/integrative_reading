@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, ChevronDown, CircleHelp, EyeOff, Maximize2, Minimize2, Minus, PenLine, Pencil, Settings, SquareArrowOutUpRight, Undo2, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, CircleHelp, EyeOff, Maximize2, Minimize2, Minus, Pencil, Settings, SquareArrowOutUpRight, Undo2, X } from "lucide-react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { Collapse, Notice, Spinner, clsx } from "../../ui";

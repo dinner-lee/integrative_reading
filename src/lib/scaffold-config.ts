@@ -12,7 +12,7 @@ export const SCAFFOLD_CONFIG = {
   dropPulse: true,
   exampleGuide: true,
   stepGuide: true,
-  coachApi: false,
+  coachApi: true,
   /** 「3단계 자료 분석하기 2.0」(내 질문 → 문장 카드 → 바구니 3개). false면 1.0 화면 그대로. 연구 비교용 */
   analyzeV2: true,
   /** 자료 불러오기 창의 「🔎 뉴스 검색」(키 없이 Bing 뉴스 RSS → 고른 기사만 원문 본문 추출). false면 숨김 */
