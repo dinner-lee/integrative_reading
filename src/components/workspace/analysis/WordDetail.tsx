@@ -91,9 +91,12 @@ export function openDetail(d: DetailData) {
 export function besideMap(): Geom | null {
   const map = document.querySelector("[data-testid=wordmap-window]")?.getBoundingClientRect();
   if (!map || map.height < MIN_H) return null;
-  const left = map.left - 16, right = window.innerWidth - map.right - 16;
-  if (left >= MIN_W) { const w = Math.min(map.width, left); return { w, h: map.height, x: map.left - 8 - w, y: map.top }; }
-  if (right >= MIN_W) return { w: Math.min(map.width, right), h: map.height, x: map.right + 8, y: map.top };
+  // 「문장 만드는 중」 새끼창이 지도 옆에 붙어 있으면 그 바깥쪽이 옆 창 자리(겹치지 않게)
+  const comp = document.querySelector("[data-testid=sentence-pickbar]")?.getBoundingClientRect();
+  const lx = comp && comp.width > 0 && comp.right <= map.left + 1 ? comp.left : map.left, rx = comp && comp.width > 0 && comp.left >= map.right - 1 ? comp.right : map.right;
+  const left = lx - 16, right = window.innerWidth - rx - 16;
+  if (left >= MIN_W) { const w = Math.min(map.width, left); return { w, h: map.height, x: lx - 8 - w, y: map.top }; }
+  if (right >= MIN_W) return { w: Math.min(map.width, right), h: map.height, x: rx + 8, y: map.top };
   return null;
 }
 

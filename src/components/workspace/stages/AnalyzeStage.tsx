@@ -24,7 +24,6 @@ import { KwicWindow, RelationsWindow, useKwicQuery } from "../analysis/Relations
 import { QuestionMatch } from "../analysis/QuestionMatch";
 import { MaterialDetail } from "../MaterialDetail";
 import { ClusterBoard } from "./GenerateStage";
-import { StageWordMap } from "./Analyze2Stage";
 import { useScopedMaterials } from "../Space";
 import type { Material, RunFull } from "../types";
 
@@ -152,7 +151,7 @@ function homeOf(tool: Tool, W: number, H: number, n: number): Win {
   return { x: Math.max(G, Math.round((W - w) / 2) + off), y: G * 2 + off, w, h };
 }
 
-export function AnalyzeStage({ showWordMap = true }: { showWordMap?: boolean } = {}) {
+export function AnalyzeStage() {
   const { groupId, canEdit, viewer, me, space } = useRoomCtx();
   // 개별 생성: 이 공간 주인이 모은 자료(+선생님이 준 자료)와 그 학생의 개인 분석 기록만
   const { materials, scopedTo } = useScopedMaterials();
@@ -285,7 +284,6 @@ export function AnalyzeStage({ showWordMap = true }: { showWordMap?: boolean } =
         <MaterialDetail material={viewing} onClose={() => setViewing(null)} stage="analyze" />
       </AnalyzeWorkbench>
       {/* 낱말 지도: 분석 2.0·조직하기와 같은 떠 있는 창(3D 기본·2D↔3D·묶음·문장 만들기) */}
-      {showWordMap ? <StageWordMap /> : null}
     </>
   );
 }

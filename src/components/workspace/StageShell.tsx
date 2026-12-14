@@ -17,7 +17,7 @@ import { prefetchGroup } from "./hooks";
 import { ScaffoldGuide } from "./ScaffoldGuide";
 import { GO_STAGE } from "./Missing";
 import { StepChecklist } from "./StepChecklist";
-import { StageSpace } from "./Space";
+import { StageSpace, KeepSpace } from "./Space";
 import { AnalyzeStage } from "./stages/AnalyzeStage";
 import { Analyze2Tabs } from "./stages/Analyze2Tabs";
 import { WordDetailWindows } from "./analysis/WordDetail";
@@ -28,6 +28,7 @@ import { OrganizeStage } from "./stages/OrganizeStage";
 import { PlanStage } from "./stages/PlanStage";
 import { SurveyStage } from "./stages/SurveyStage";
 import { WriteStage } from "./stages/WriteStage";
+import { StageWordMap } from "./stages/Analyze2Stage";
 
 /**
  * 상단: 왼쪽 로고 + 수업 제목, 가운데 둥근 막대 stepper, 오른쪽 '설정' 버튼 하나.
@@ -60,7 +61,7 @@ export function StageShell({
   /** 본문 맨 위에 덧붙일 줄 (예시 창의 예시 고르기) */
   top?: ReactNode;
 }) {
-  const { groupId, isOwnGroup, canEdit, viewer } = useRoomCtx();
+  const { groupId, isOwnGroup, canEdit, viewer, me } = useRoomCtx();
   // 단계마다 쓰는 데이터를 들어오자마자 받아 두어, 단계를 옮길 때 기다리지 않게 한다
   useEffect(() => {
     if (groupId) prefetchGroup(groupId, canEdit);
@@ -74,6 +75,13 @@ export function StageShell({
   const updatePresence = useUpdateMyPresence();
   const enteredAt = useRef(0);
   const stage = (openStages.includes(chosen) ? chosen : firstOpen) as StageKey;
+  // 낱말 지도가 뜨는 단계(분석·조직·표현). 한 번 떴으면 단계를 떠나도 숨기기만 하고 계속 살려 둔다
+  const mapOn = stage === "analyze" || stage === "organize" || stage === "write";
+  const [mapSeen, setMapSeen] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (mapOn) setMapSeen(true);
+  }, [mapOn]);
   const scrolled = useScrolled();
   const [version] = useAnalyzeVersion();
   const v2on = version === "2.0";
@@ -164,6 +172,8 @@ export function StageShell({
             </StageSpace></div>
           </motion.div>
         </AnimatePresence>
+        {/* 낱말 지도: 분석·조직·표현하기 사이를 오가도 다시 만들지 않게 단계 밖에 한 번만 둔다(다른 단계에선 숨기기만) */}
+        {mapSeen ? <KeepSpace stage={stage === "organize" ? "organize" : "analyze"}><StageWordMap hidden={!mapOn} composeFirst={stage === "organize" && !!me?.classroom.sandbox} /></KeepSpace> : null}
       </main>
       {/* 낱말 상세 창: 핀을 켜면 다른 단계로 가도 남아야 해서 단계 밖(여기)에 둔다 */}
       {v2on ? <WordDetailWindows viewerId={viewer.id} /> : null}

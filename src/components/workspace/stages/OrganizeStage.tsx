@@ -1,6 +1,5 @@
 "use client";
 
-import { StageWordMap } from "./Analyze2Stage";
 import { LiveList, LiveObject } from "@liveblocks/client";
 import { useRoom } from "@liveblocks/react";
 import { getYjsProviderForRoom } from "@liveblocks/yjs";
@@ -78,7 +77,7 @@ export function OrganizeStage() {
     return () => window.removeEventListener(ORGANIZE_TAB, on);
   }, []);
   // 낱말 지도: 분석 2.0 과 같은 떠 있는 창(시험용 반은 구를 누르면 「문장 만들기」로)
-  if (!sandbox) return <><OutlineStage /><StageWordMap /></>;
+  if (!sandbox) return <OutlineStage />;
   return (
     <div className="mx-auto max-w-6xl">
       {/* 분석하기 2.0 과 같은 큰 알약 탭 */}
@@ -113,7 +112,6 @@ export function OrganizeStage() {
       <div hidden={tab !== "outline"}>
         <OutlineStage />
       </div>
-      <StageWordMap composeFirst />
     </div>
   );
 }

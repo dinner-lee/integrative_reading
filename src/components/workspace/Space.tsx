@@ -213,6 +213,23 @@ export function useSource(process: ModeProcess, owner?: Owner | null) {
   return { parts, ready, individual, merged: parts.length > 1 };
 }
 
+/**
+ * 낱말 지도처럼 단계를 오가도 다시 만들지 않고 그대로 떠 있어야 하는 것의 자리(StageShell 에 한 번).
+ * 개별 단계면 내 개인 공간을(StageSpace 와 같은 방 id 라 같은 방을 함께 쓴다), 아니면 모둠 공간을 연다. 남의 공간·교사에겐 아무것도 안 씌운다.
+ */
+export function KeepSpace({ stage, children }: { stage: StageKey; children: ReactNode }) {
+  const ctx = useRoomCtx();
+  const me = ctx.members.find((m) => m.id === ctx.viewer.id);
+  if (!isIndividualStage(stage, ctx.stageModes) || !me || ctx.viewer.role !== "student" || !ctx.isOwnGroup) return <>{children}</>;
+  return (
+    <RoomProvider key={personalRoomId(ctx.classroomId, ctx.groupId, me.id)} id={personalRoomId(ctx.classroomId, ctx.groupId, me.id)} initialPresence={{ stage, focus: null }} initialStorage={initialStorage}>
+      <RoomCtxProvider value={{ ...ctx, space: { kind: "personal", owner: me }, canEdit: ctx.canEdit, canComment: true }}>
+        <ClientSideSuspense fallback={null}>{children}</ClientSideSuspense>
+      </RoomCtxProvider>
+    </RoomProvider>
+  );
+}
+
 const RANK: Record<string, number> = { selected: 3, hold: 2, excluded: 1, undecided: 0 };
 
 /** 여러 공간의 선정·보류·제외를 하나로: 자료를 모은 학생의 판단을 따르고, 선생님이 준 자료는 누구라도 선정하면 선정 */

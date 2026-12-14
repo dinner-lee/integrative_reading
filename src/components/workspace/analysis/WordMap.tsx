@@ -122,7 +122,7 @@ export function wordScores(nodes: PNode[], docs: number) {
 }
 
 const MULTI = "∗";
-export function WordMap<B extends string>({ question, materials, baskets, placedOf, onPut, onDetail, refresh = 0, composeFirst = false }: { question: string | null; materials: Material[]; baskets: readonly BasketOpt[]; placedOf: (h: MatchHit) => B | undefined; onPut: (h: MatchHit, b: B) => void; onDetail?: (m: Material, sentence: string) => void; refresh?: number; /** 조직하기: 처음부터 「문장 만들기」 — 구를 누르면 그 낱말이 문장 만들기에 들어간다 */ composeFirst?: boolean }) {
+export function WordMap<B extends string>({ question, materials, baskets, placedOf, onPut, onDetail, refresh = 0, composeFirst = false, offstage = false }: { question: string | null; materials: Material[]; baskets: readonly BasketOpt[]; placedOf: (h: MatchHit) => B | undefined; onPut: (h: MatchHit, b: B) => void; onDetail?: (m: Material, sentence: string) => void; refresh?: number; /** 조직하기: 처음부터 「문장 만들기」 — 구를 누르면 그 낱말이 문장 만들기에 들어간다 */ composeFirst?: boolean; /** 지도가 단계를 넘어 계속 떠 있는 동안 다른 단계(자료 찾기·계획 등)에서는 숨김 — 상태는 그대로 */ offstage?: boolean }) {
   const ctx = useRoomCtx();
   const request = materials.length ? JSON.stringify({ questions: question ? [question] : [], materialIds: materials.map((m) => m.id), personal: ctx.space.kind === "personal" }) : "";
   const [state, setState] = useState<{ key: string; req: string; data?: PhraseMap; error?: string }>({ key: "", req: "" });
@@ -162,6 +162,13 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const [chooser, setChooser] = useState(false);
   /** 문장 만들기를 켠 뒤 첫 구를 누르기 전까지 「낱말 구 아무거나 눌러 보세요 ↘」 */
   const [tapHint, setTapHint] = useState(composeFirst);
+  // 지도가 단계를 넘어 그대로 살아 있으므로, 조직하기로 들어올 때(composeFirst 가 켜질 때) 문장 만들기를 켠다. 끄는 건 학생 몫(✕)
+  useEffect(() => {
+    if (!composeFirst) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCompose(true);
+    setTapHint(true);
+  }, [composeFirst]);
   // 우선순위: 문장 만들기가 켜져 있으면 「선택 노드 확대」는 잠시 끈다(학생이 고른 값 prefs.nodeDrag 는 그대로 → 끝나면 돌아온다)
   const pickedSet = useMemo(() => new Set(picked), [picked]);
   /** 켜져 있는 동안 계속 도는 주황 고리(문장 만들기 · 선택 노드 확대) */
@@ -249,14 +256,21 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   /** 여러 개 고른 상태 = 상세 창의 낱말 id 가 MULTI + 「id\u0001id…」 */
   const multiIds = selected?.startsWith(MULTI) ? selected.slice(MULTI.length).split("\u0001") : [];
   useEffect(() => {
-    if (!selected) return;
+    if (!selected || offstage) return;
     const onKey = (e: KeyboardEvent) => {
       // 자료 창(Modal)이 열려 있으면 Esc는 그 창 몫
       if (e.key === "Escape" && document.documentElement.dataset.modal !== "open") back();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selected, back]);
+  }, [selected, back, offstage]);
+  // 숨겨지는 순간 옆 창(관련 문장·핀 안 켠 낱말 창)은 닫는다
+  useEffect(() => {
+    if (!offstage) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setChooser(false);
+    closeUnpinned();
+  }, [offstage]);
   useEffect(() => {
     if (!request || !ctx.canEdit) return;
     const controller = new AbortController();
@@ -375,7 +389,6 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   // 「관련 문장 보기」 창이 열려 있는 동안 낱말을 더 고르거나 빼면 그 창도 같이 바뀐다
   const relTerm = picked.length === 1 ? picked[0] : MULTI + picked.join("\u0001");
   const [related, setRelated] = useState(false);
-  const [pickH, setPickH] = useState(92); // 고른 낱말 줄 높이(지도 맞춤이 그 밑으로)
   useEffect(() => {
     if (!related || !compose) return;
     if (!picked.length) return closeUnpinned();
@@ -544,7 +557,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             onPin={(id, at, from) => { const was = pins.get(id); pin(id, at, was && !was.loose ? was : { ...from, loose: true }); track("analyze2.wordmap_pin", { term: id }, { stage: "analyze" }); }}
             onReset={resetLayout}
             resetKey={resetKey}
-            fitInset={compose ? { ...fitInset, top: 54 + pickH + 8 } : fitInset} // 「문장 만들기」 고른 낱말 줄 밑에도 구가 깔리지 않게
+            fitInset={fitInset}
             faded={faded}
             picked={compose ? pickedSet : multiIds.length ? new Set(multiIds) : undefined}
             onContext={canHide ? (n, x, y) => setMenu({ id: n.id, text: n.text, x, y, ghost: n.ghost }) : undefined}
@@ -587,7 +600,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
                 Ctrl(⌘)을 누른 채 누르면 여러 개 고를 수 있어요
               </motion.p>
             ) : null}
-            {compose ? <PickBar key="pickbar" words={pickedWords} linked={linked} all={data.nodes} onAdd={addPick} onAddText={(t) => addPick(`c:${t}`)} onRemove={(id) => setPicked((cur) => cur.filter((x) => x !== id))} onClear={() => setPicked([])} onHeight={setPickH} onRelated={() => { closeUnpinned(); setRelated(false); setChooser(true); track("wordsentence.related", { words: pickedWords.map((w) => w.text) }, { stage: "analyze" }); }} below={tapHint ? <span data-testid="wordmap-compose-hint" className="pointer-events-none absolute left-1 top-full mt-2 flex items-center gap-1 rounded-full bg-[#292933] px-2.5 py-1 text-[11.5px] font-semibold text-[#ffb59a] shadow-lg ring-1 ring-[#D97757] animate-[wm-pulse_1.4s_ease-out_infinite] motion-reduce:animate-none"><ArrowDown size={13} aria-hidden className="animate-bounce motion-reduce:animate-none" />낱말 구 아무거나 눌러 보세요</span> : null} /> : null}
+            {compose ? <PickBar key="pickbar" words={pickedWords} linked={linked} all={data.nodes} onAdd={addPick} onAddText={(t) => addPick(`c:${t}`)} onRemove={(id) => setPicked((cur) => cur.filter((x) => x !== id))} onClear={() => setPicked([])} hidden={offstage} onClose={() => { setCompose(false); setTapHint(false); }} onRelated={() => { closeUnpinned(); setRelated(false); setChooser(true); track("wordsentence.related", { words: pickedWords.map((w) => w.text) }, { stage: "analyze" }); }} below={tapHint ? <span data-testid="wordmap-compose-hint" className="pointer-events-none absolute left-1 top-full mt-2 flex items-center gap-1 rounded-full bg-[#292933] px-2.5 py-1 text-[11.5px] font-semibold text-[#ffb59a] shadow-lg ring-1 ring-[#D97757] animate-[wm-pulse_1.4s_ease-out_infinite] motion-reduce:animate-none"><ArrowDown size={13} aria-hidden className="animate-bounce motion-reduce:animate-none" />낱말 구 아무거나 눌러 보세요</span> : null} /> : null}
           </AnimatePresence>
           {chooser ? <SentenceChooser open={chooser} onClose={() => setChooser(false)} words={pickedWords} byId={byId} question={question ?? ""} onRemoveWord={(id) => setPicked((cur) => cur.filter((x) => x !== id))} /> : null}
         </div>
@@ -762,6 +775,7 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
     };
   }, [key]);
   if (!win) return null;
+  const hide = !!props.offstage;
 
   /** 끌기: move = 위치, 나머지 = 왼쪽(dx)·위(dy) 가장자리로 크기 조절(오른쪽 아래 모서리는 그대로) */
   const drag = (kind: "move" | "left" | "top" | "corner") => (e: RPointerEvent) => {
@@ -790,6 +804,7 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
   const pillStyle = { right: FLOAT_WIN().r, bottom: FLOAT_WIN().b, ...pillF.style };
 
   return createPortal(
+    <div hidden={hide}>
     <AnimatePresence mode="wait" initial={false}>
       {win.mode === "min" || win.mode === "closed" ? (
         <motion.button
@@ -844,7 +859,8 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
           </div>
         </motion.section>
       )}
-    </AnimatePresence>,
+    </AnimatePresence>
+    </div>,
     document.body,
   );
 }

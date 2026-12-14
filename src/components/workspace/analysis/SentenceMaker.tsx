@@ -12,7 +12,6 @@ import { track } from "@/lib/client/logger";
 import type { MySentence, PairEvidence, PairRow } from "@/lib/pairs";
 import { FEATURE_LOCKED } from "@/lib/stages";
 import { Button, Collapse, Spinner, Textarea, clsx } from "../../ui";
-import { readSiteClip } from "../ClipboardGuard";
 import { useRoomCtx } from "../context";
 import { useMutation, useStorage } from "../live";
 import { GO_STAGE } from "../Missing";
@@ -172,109 +171,23 @@ function useSendToPairs() {
   };
 }
 
-/** 글칸 안 커서(글자 입력 위치)의 좌표: 같은 글꼴·폭의 보이지 않는 거울 상자에 커서 앞 글을 넣고 잰다 */
-function caretXY(ta: HTMLTextAreaElement) {
-  const cs = getComputedStyle(ta);
-  const div = document.createElement("div");
-  for (const p of ["box-sizing", "width", "font-family", "font-size", "font-weight", "line-height", "letter-spacing", "padding-top", "padding-right", "padding-bottom", "padding-left", "border-top-width", "border-right-width", "border-bottom-width", "border-left-width", "border-style", "word-break", "overflow-wrap"]) div.style.setProperty(p, cs.getPropertyValue(p));
-  Object.assign(div.style, { position: "absolute", visibility: "hidden", whiteSpace: "pre-wrap", top: "0", left: "-9999px" });
-  div.textContent = ta.value.slice(0, ta.selectionStart ?? ta.value.length);
-  const mark = document.createElement("span");
-  mark.textContent = "​";
-  div.appendChild(mark);
-  document.body.appendChild(div);
-  const at = { x: Math.min(mark.offsetLeft, ta.clientWidth - 8), y: mark.offsetTop + mark.offsetHeight - ta.scrollTop };
-  div.remove();
-  return at;
-}
-/** 말풍선을 이미 보였거나 붙여 넣은 사이트 클립보드 글(복사 시각) — 같은 복사로 다시 뜨지 않게 */
-let pasteSeenAt = 0;
-
-/** 직접 문장 쓰기 칸: 자동 저장 · 「저장됨」 · 📋 로 복사한 뒤 칸을 누르면 커서 밑에 작은 「붙여넣기: 「…」」 말풍선(누르거나 ⌘V) */
-function DraftBox({ draft, words, onSend, dark }: { draft: ReturnType<typeof useSentenceDraft>; words: PickWord[]; onSend?: () => void; dark?: boolean }) {
-  const ta = useRef<HTMLTextAreaElement>(null);
-  const [hint, setHint] = useState<{ text: string; x: number; y: number } | null>(null);
-  useEffect(() => {
-    if (!hint) return;
-    const t = window.setTimeout(() => setHint(null), 6000);
-    return () => window.clearTimeout(t);
-  }, [hint]);
-  const maybeHint = () => {
-    const el = ta.current, clip = readSiteClip();
-    if (!el || !clip?.text?.trim() || clip.at <= pasteSeenAt || Date.now() - clip.at > 10 * 60_000) return;
-    pasteSeenAt = clip.at;
-    const at = caretXY(el);
-    setHint({ text: clip.text.trim(), x: el.offsetLeft + at.x, y: el.offsetTop + at.y + 2 });
-  };
-  const paste = () => {
-    const el = ta.current;
-    if (!el || !hint) return;
-    el.focus();
-    document.execCommand("insertText", false, hint.text); // 되돌리기(⌘Z)가 살아 있고 onChange 로 저장된다
-    setHint(null);
-    track("wordsentence.paste_hint", { len: hint.text.length }, { stage: "analyze" });
-  };
-  return (
-    <div className="relative">
-      <textarea
-        ref={ta}
-        data-testid="sentence-draft"
-        rows={1}
-        maxLength={300}
-        value={draft.text}
-        onChange={(e) => { draft.change(e.target.value); setHint(null); }}
-        onFocus={() => window.setTimeout(maybeHint, 0)}
-        onClick={maybeHint}
-        onKeyDown={(e) => { if (e.key === "Escape" && hint) { e.stopPropagation(); setHint(null); } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && onSend) { e.preventDefault(); onSend(); } }}
-        aria-label="직접 문장 쓰기 (칠 때마다 저장돼요)"
-        placeholder={words.length ? `${words.map((w) => w.text).join(", ")}${iGa(words[words.length - 1].text)} 들어간 내 문장을 직접 써요` : "고른 낱말을 넣어 내 문장을 직접 써요"}
-        className={clsx("block w-full resize-none rounded-[10px] border px-2.5 py-1 text-[13px] leading-5 outline-none focus:ring-1 focus:ring-[#D97757]", dark ? "border-[#454552] bg-[#1e1e24] text-white placeholder:text-gray-400" : "border-line bg-paper-2 text-ink placeholder:text-ink-3")}
-      />
-      <AnimatePresence>
-        {hint ? (
-          <motion.button
-            key="paste-hint"
-            type="button"
-            data-testid="paste-hint"
-            onMouseDown={(e) => e.preventDefault()} // 글칸 초점·커서 자리를 잃지 않게
-            onClick={paste}
-            title="눌러서 붙여넣기 (⌘V 도 돼요)"
-            initial={{ opacity: 0, y: -2, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.9 }}
-            transition={{ duration: 0.18 }}
-            style={{ left: hint.x, top: hint.y }}
-            className="absolute z-30 flex max-w-[16rem] cursor-pointer items-center gap-1 whitespace-nowrap rounded-full bg-[#D97757] px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-lg animate-[wm-pulse_1.4s_ease-out_infinite] motion-reduce:animate-none"
-          >
-            📋 붙여넣기: 「{[...hint.text].slice(0, 10).join("")}{[...hint.text].length > 10 ? "…" : ""}」
-          </motion.button>
-        ) : null}
-      </AnimatePresence>
-    </div>
-  );
-}
-
 /** 고른 낱말 칩 줄(지도 위). 끝에 해시태그식 입력칸: 치면 지도 낱말 자동완성, 목록에 없는 말·문장도 Enter 로 칩 */
-export function PickBar({ words, linked, all, onRemove, onClear, onRelated, onAdd, onAddText, below, onHeight }: { /** 고른 낱말 줄 바로 밑(지도 쪽)에 띄울 안내 */ below?: ReactNode; words: PickWord[]; linked: boolean; all: PickWord[]; onRemove: (id: string) => void; onClear: () => void; /** 「관련 문장 보기」: 예시 문장 창(① 자료 ② AI 예시 ③ 직접 쓰기)을 지도 옆 창으로 */ onRelated: () => void; onAdd: (id: string) => void; onAddText: (text: string) => void; /** 이 줄의 높이(지도 맞춤이 그 밑으로 구를 놓게) */ onHeight?: (h: number) => void }) {
+export function PickBar({ words, linked, all, onRemove, onClear, onRelated, onAdd, onAddText, below, hidden, onClose }: { /** 고른 낱말 줄 바로 밑(지도 쪽)에 띄울 안내 */ below?: ReactNode; words: PickWord[]; linked: boolean; all: PickWord[]; onRemove: (id: string) => void; onClear: () => void; /** 「관련 문장 보기」: 예시 문장 창(① 자료 ② AI 예시 ③ 직접 쓰기)을 지도 옆 창으로 */ onRelated: () => void; onAdd: (id: string) => void; onAddText: (text: string) => void; /** 지도가 다른 단계로 숨겨진 동안 */ hidden?: boolean; /** ✕: 문장 만들기 닫기 */ onClose?: () => void }) {
   const made = usePairWordCounts();
-  const draft = useSentenceDraft();
-  const send = useSendToPairs();
-  const box = useRef<HTMLDivElement>(null);
+  // 12/14 사장님 「문장 만드는 중 — 지도 왼쪽에 새끼창으로」: 지도 창 안이 아니라 지도 바로 옆(왼쪽, 자리가 없으면 오른쪽)에 붙는 따로 창. 지도를 옮기거나 키우면 따라간다
+  const [, relayout] = useState(0);
+  const [fold, setFold] = useState(false);
   useEffect(() => {
-    const el = box.current;
-    if (!el || !onHeight) return;
-    const ro = new ResizeObserver(() => onHeight(el.offsetHeight));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [onHeight]);
-  const sendDraft = () => {
-    const claim = draft.text.trim().slice(0, 300);
-    if (!claim) return;
-    const id = nanoid(8);
-    send({ id, claim, link: "", evidence: [], words: words.map((w) => w.text), from: "own" });
-    track("wordsentence.pick", { words: words.map((w) => w.text), kind: "own", count: 1, via: "pickbar", rowId: id }, { stage: "analyze" });
-    draft.clear();
-  };
+    let raf = 0, last = "";
+    const tick = () => {
+      const m = document.querySelector("[data-testid=wordmap-window]")?.getBoundingClientRect();
+      const sig = m ? `${m.left}|${m.top}|${m.width}|${m.height}|${window.innerWidth}|${window.innerHeight}` : "";
+      if (sig !== last) { last = sig; relayout((n) => n + 1); }
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, []);
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
   const [sugOpen, setSugOpen] = useState(false);
@@ -297,9 +210,22 @@ export function PickBar({ words, linked, all, onRemove, onClear, onRelated, onAd
     } else return;
     setQ(""); setAt(0); setSugOpen(false);
   };
-  return (
-    <motion.div ref={box} data-testid="sentence-pickbar" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2 }} className="absolute inset-x-2 top-[54px] z-10 rounded-[12px] border border-line bg-surface p-2.5 text-[12px] text-ink shadow-lg">
+  if (typeof document === "undefined") return null;
+  const map = document.querySelector("[data-testid=wordmap-window]")?.getBoundingClientRect();
+  const W = window.innerWidth, H = window.innerHeight, pw = Math.min(380, W - 16);
+  const x = map && map.left - 8 - pw >= 8 ? map.left - 8 - pw : map && map.right + 8 + pw <= W - 8 ? map.right + 8 : Math.max(8, W - pw - 16);
+  const y = map && map.height > 0 ? Math.max(8, map.top) : 80;
+  return createPortal(
+    <motion.section role="dialog" aria-label="문장 만드는 중" data-testid="sentence-pickbar" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={{ duration: 0.2 }} className="fixed z-[58] text-[12px] text-ink" style={{ left: x, top: y, width: pw, display: hidden ? "none" : undefined }}>
       {below}
+      <div className="flex flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl" style={{ maxHeight: H - y - 16 }}>
+        <header className="flex shrink-0 items-center gap-1 border-b border-line bg-paper-2 py-1 pl-3.5 pr-1.5">
+          <p className="min-w-0 flex-1 truncate text-[13px] font-semibold">✏ 문장 만드는 중</p>
+          <button type="button" onClick={() => setFold((v) => !v)} aria-expanded={!fold} aria-label={fold ? "펼치기" : "접기"} title={fold ? "펼치기" : "접기"} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-black/5 hover:text-ink"><ChevronDown size={15} className={clsx("transition-transform duration-200", fold && "-rotate-90")} /></button>
+          {onClose ? <button type="button" onClick={onClose} aria-label="닫기" title="문장 만들기 닫기" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-black/5 hover:text-ink"><X size={15} /></button> : null}
+        </header>
+        <Collapse open={!fold} className="min-h-0 overflow-y-auto">
+        <div className="p-2.5">
       {/* 12/14 사장님 「같은 문장에 함께 나온말 옆 키워드 배지랑 헷갈려 줄바꿈해」: 윗줄 = 고른 낱말, 아랫줄 = 두 낱말 관계·단추 */}
       <div className="flex flex-wrap items-center gap-1.5" title="구를 다시 누르면 빼요 · 4개까지">
         <span className="mr-0.5 text-[11px] font-semibold text-ink-3">고른 낱말</span>
@@ -360,17 +286,12 @@ export function PickBar({ words, linked, all, onRemove, onClear, onRelated, onAd
         {/* 12/14 사장님 「관련 문장 보기 = 예전 예시 문장 창 형태」: 창은 하나(🔒 예시 문장 단추는 없앰) */}
         <button type="button" data-testid="sentence-related" disabled={!words.length} onClick={onRelated} title={words.length ? "고른 낱말의 자료 문장·AI 예시·직접 쓰기를 지도 옆 창에 열어요 — 📋 로 문장을 복사할 수 있어요" : "낱말을 먼저 골라요"} className={clsx("flex cursor-pointer items-center gap-1.5 rounded-full bg-[#D97757] px-4 py-1.5 text-[13.5px] font-bold text-white shadow-[0_2px_10px_rgba(217,119,87,0.55)] ring-2 ring-[#D97757]/40 transition-[background-color,box-shadow] duration-200 hover:bg-[#C8643F] hover:shadow-[0_2px_14px_rgba(217,119,87,0.8)] disabled:cursor-default disabled:opacity-40 disabled:shadow-none disabled:ring-0", words.length >= 1 && "animate-[pulse_2s_ease-in-out_2]")}><Sparkles size={15} /> 관련 문장 보기</button>
       </div>
-      {/* 12/14 사장님 「같은 문장에 함께 나온 낱말 거기에 문장을 직접 쓸 수 있는 칸 · 타이핑할 때마다 자동 저장」 */}
-      {/* 지도 창이 작아도 구가 보이게 한 줄짜리 칸(넘치면 칸 안에서 스크롤) */}
-      <div className="mt-1.5 flex items-start gap-1.5 border-t border-line pt-1.5" data-testid="sentence-draft-row">
-        <div className="flex w-[4.5rem] shrink-0 flex-col pt-0.5 leading-tight">
-          <span className="text-[11px] font-semibold text-ink-3">✏ 직접 쓰기</span>
-          <span data-testid="draft-status" role="status" className={clsx("text-[10px] transition-opacity duration-200", draft.status === "idle" ? "opacity-0" : "opacity-100", draft.status === "fail" ? "text-bad" : "text-ok")}>{draft.status === "saving" ? "저장 중…" : draft.status === "fail" ? "⚠ 저장 실패" : "✓ 저장됨"}</span>
+      {/* 12/14 사장님 「관련문장보기 아래에 직접쓰기칸은 없애」: 직접 쓰기는 관련 문장 보기 창 ③ 에만 둔다(저장된 sentenceDrafts 는 그 칸이 그대로 읽는다) */}
         </div>
-        <div className="min-w-0 flex-1"><DraftBox draft={draft} words={words} onSend={sendDraft} /></div>
-        <button type="button" data-testid="draft-send" disabled={!draft.text.trim()} onClick={sendDraft} title={draft.text.trim() ? "짝 판에 새 줄을 만들고 이 문장을 ① 내 주장에 넣어요 (⌘Enter)" : "먼저 문장을 써요"} className="mt-0.5 shrink-0 cursor-pointer rounded-full bg-[#292933] px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-[#454552] disabled:cursor-default disabled:opacity-35">글에 넣기</button>
+        </Collapse>
       </div>
-    </motion.div>
+    </motion.section>,
+    document.body,
   );
 }
 

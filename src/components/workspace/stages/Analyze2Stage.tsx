@@ -5,7 +5,7 @@ import { LiveObject } from "@liveblocks/client";
 import { useExampleLive, useMutation } from "../live";
 import { ChevronDown, Search, Undo2, X } from "lucide-react";
 import { AnimatePresence, motion, useAnimationControls } from "motion/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { useToast } from "../../toast";
@@ -194,18 +194,29 @@ function useBasketPut(baskets: ReturnType<typeof useBaskets>, question: string |
   );
 }
 
+/**
+ * 낱말 지도는 단계(분석·조직·표현)를 오가도 다시 만들지 않게 StageShell 에 한 번만 떠 있다(StageWordMap).
+ * 단계 안에서만 아는 것 — 고른 질문·「본문으로 자세히」 열기·설정 적용 횟수 — 는 이 다리로 넘긴다.
+ */
+type WordMapBridge = { detail?: (m: Material, sentence: string, words?: string[]) => void; refresh: number; question: string | null };
+let wordMapBridge: WordMapBridge = { refresh: 0, question: null };
+const bridgeSubs = new Set<() => void>();
+const setBridge = (p: Partial<WordMapBridge>) => { wordMapBridge = { ...wordMapBridge, ...p }; bridgeSubs.forEach((f) => f()); };
+const useBridge = () => useSyncExternalStore((f) => { bridgeSubs.add(f); return () => { bridgeSubs.delete(f); }; }, () => wordMapBridge, () => wordMapBridge);
+
 /** 조직하기에도 분석 2.0 과 같은 낱말 지도. 숨긴 낱말·고정 자리·묶음 수·보기 설정은 같은 모둠 저장값을 이어받고, 구를 누르면 「문장 만들기」에 그 낱말이 들어간다 */
-export function StageWordMap({ composeFirst = false }: { composeFirst?: boolean }) {
+export function StageWordMap({ composeFirst = false, hidden = false }: { composeFirst?: boolean; hidden?: boolean }) {
   const ctx = useRoomCtx();
   const editable = ctx.canEdit && ctx.viewer.role === "student";
   const { materials } = useScopedMaterials();
   const { questions } = useMyQuestions();
   const list = useMemo(() => materials ?? [], [materials]);
-  const question = questions[0] ?? null;
+  const bridge = useBridge();
+  const question = bridge.question && questions.includes(bridge.question) ? bridge.question : (questions[0] ?? null);
   const baskets = useBaskets(editable);
   const put = useBasketPut(baskets, question);
   if (!editable) return null;
-  return <FloatingWordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} composeFirst={composeFirst} />;
+  return <FloatingWordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} onDetail={bridge.detail} refresh={bridge.refresh} composeFirst={composeFirst} offstage={hidden} />;
 }
 
 /** refresh = 텍스트 마이닝 설정을 적용·되돌린 횟수(낱말 지도만 다시 받는다 — 고른 질문·펼친 목록은 그대로) */
@@ -235,6 +246,11 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
     setViewing(m);
     track("analyze2.detail", { materialId: m.id }, { stage: "analyze" });
   }, []);
+  // 떠 있는 낱말 지도(StageShell)에 이 단계의 고른 질문·본문 열기·설정 적용을 알린다
+  useEffect(() => { setBridge({ detail: openAt }); return () => setBridge({ detail: undefined }); }, [openAt]);
+  useEffect(() => { if (question) setBridge({ question }); }, [question]);
+  const lastRefresh = useRef(refresh);
+  useEffect(() => { if (refresh !== lastRefresh.current) { lastRefresh.current = refresh; setBridge({ refresh: wordMapBridge.refresh + 1 }); } }, [refresh]);
   const [listError, setListError] = useState<string | null>(null);
   const toast = useToast();
   const pick = useMaterialSelect({
@@ -363,8 +379,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
       {pick.menuEl}
       <MaterialDetail material={viewing} onClose={() => setViewing(null)} stage="analyze" highlight={viewHl} words={viewWords} />
 
-      {/* 낱말 지도는 오른쪽 아래 떠 있는 창(PIP)으로 — ③은 문장 카드만 */}
-      {editable ? <FloatingWordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} onDetail={openAt} refresh={refresh} /> : null}
+      {/* 낱말 지도는 오른쪽 아래 떠 있는 창(PIP) — StageShell 에 한 번만 떠 있어 단계를 오가도 그대로(③은 문장 카드만) */}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         {/* 3. 질문별 문장 카드 */}
         <section aria-labelledby="a2-c">
@@ -448,7 +463,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
           <span className="font-semibold">더 깊이 보기</span>
           <span className="text-[13px] text-ink-3">자료를 묶어 보고, 말과 말의 연결·생각 지도를 살펴봐요</span>
         </button>
-        <Collapse open={deep}>{deep ? <div className="border-t border-line p-3"><AnalyzeStage showWordMap={false} /></div> : null}</Collapse>
+        <Collapse open={deep}>{deep ? <div className="border-t border-line p-3"><AnalyzeStage /></div> : null}</Collapse>
       </section>
 
       <Modal open={importing} onClose={() => setImporting(false)} title="🔎 자료 불러오기" wide>
