@@ -872,7 +872,7 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
               <div aria-hidden onPointerDown={drag("corner")} className="absolute -left-1.5 -top-1.5 z-30 h-5 w-5 cursor-nwse-resize" />
             </>
           ) : null}
-          <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-[#454552] bg-[#1e1e24]/40">
+          <div className={clsx("flex h-full flex-col overflow-hidden rounded-2xl border border-[#454552] transition-colors duration-200", big ? "bg-[#1e1e24]/85 backdrop-blur-md" : "bg-[#1e1e24]/40")}>{/* 크게 모드는 뒤 화면이 비쳐 어지러우니 거의 불투명 + 뒤 흐림, 작은 창은 바구니가 비치게 */}
             <header onPointerDown={big ? undefined : drag("move")} onDoubleClick={() => setWin({ ...win, mode: big ? "win" : "big" }, big ? "shrink" : "enlarge")} className={clsx("flex shrink-0 items-center gap-1 bg-[#292933] py-1.5 pl-3.5 pr-1.5 text-white select-none", !big && "cursor-move")}>
               <p className="min-w-0 flex-1 truncate text-[13px] font-semibold" title="자료에서 같은 문장에 함께 나온 말">🕸 낱말 지도 <span className="font-normal text-gray-300">· 함께 나온 말</span></p>
               {headerExtra}

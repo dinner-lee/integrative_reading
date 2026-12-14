@@ -44,8 +44,10 @@ function zOf(p: { id: string; r?: number }) {
   return p.r === undefined ? byName : 0.5 * byName + 0.5 * clamp(((p.r - 16) / 28) * 2 - 1, -1, 1);
 }
 /** 구 반지름 정규화(화면 px): 슬라이더를 최소로 해도 글자가 들어가는 구 크기 아래로는 안 내려가고, 너무 커지지도 않는다. 숨긴 낱말 점(ghost)은 그대로 작게 */
-const MIN_R = 21, MAX_R = 64;
-const shownR = (p: { ghost?: boolean }, raw: number) => (p.ghost ? raw : clamp(raw, MIN_R, MAX_R));
+const MIN_R = 21, MAX_R = 64, WINREF = 620;
+const shownR = (p: { ghost?: boolean }, raw: number, k = 1) => (p.ghost ? raw : clamp(raw, MIN_R * k, MAX_R));
+// 창이 작을수록 구를 줄인다(넓이 기준). 30구가 560×420 에 겹치지 않으려면 최소 반지름도 같이 줄어야 한다(MIN_R 21px 고정이 겹침의 원인)
+const winK = (w: number, h: number) => clamp(Math.sqrt(w * h) / WINREF, 0.6, 1);
 /** 「선택 노드 확대」 거미줄: 가운데 구(0) · 1칸 이웃(안쪽 타원) · 2칸 이웃(바깥 타원). 모두 화면 px, 가운데 구가 (0,0) */
 const WEB_R = { c: 46, a: 36, b: 30 };
 function webLayout(center: string, adj: Map<string, string[]>, areaW: number, areaH: number) {
@@ -116,6 +118,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   const gesture = useRef<{ id: string | null; x: number; y: number; lastX: number; lastY: number; moved: boolean; t?: number; from?: { x: number; y: number } } | null>(null);
   const pointer = useRef({ clientX: 0, clientY: 0, inside: false });
   const reduced = useRef(false);
+  const stretchX = useRef(1); // 3D: 낱말 지도 칸이 가로로 길면 구름도 가로로 늘려(위치만, 구는 둥글게) 칸을 채운다 — 둥근 구름은 짧은 쪽 길이에 묶여 구가 겹쳤다
   const autoFit = useRef(true); // 처음 열 때 그래프 전체를 창에 맞춘다. 학생이 줌·이동하면 멈춘다.
   const sizeRef = useRef({ width: 600, height: 440 });
   const insetRef = useRef(fitInset);
@@ -144,7 +147,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   const [snapshot, setSnapshot] = useState<{ model: { points: Point[]; byId: Map<string, Point>; opacity: Map<string, number>; links: number[]; label: Map<string, number> } | null; view: { x: number; y: number; scale: number; angle: number; tilt: number; bk?: number } }>({ model: null, view: { x: 0, y: 0, scale: 1, angle: 0, tilt: 0 } });
   const [size, setSize] = useState({ width: 600, height: 440 });
   // 구는 창이 작으면(떠 있는 작은 창) 같이 줄여서 서로 덜 가린다
-  const rpx = (p: { degree: number; size?: number; r?: number; k?: number; ghost?: boolean; id?: string }) => { const fr = p.id ? focusView?.web.get(p.id)?.r : undefined; return fr ?? shownR(p, radiusPx(p) * (p.k ?? 1) * ballScale * (sphere ? clamp(Math.min(size.width, size.height) / 420, 0.5, 1) : 1)); };
+  const rpx = (p: { degree: number; size?: number; r?: number; k?: number; ghost?: boolean; id?: string }) => { const fr = p.id ? focusView?.web.get(p.id)?.r : undefined; return fr ?? shownR(p, radiusPx(p) * (p.k ?? 1) * ballScale * (sphere ? winK(size.width, size.height) : 1), winK(size.width, size.height)); };
   const active = useRef<string | null>(null);
   useEffect(() => { active.current = hover ?? selected; }, [hover, selected]);
 
@@ -218,8 +221,8 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     // 2D 평면: 구 크기는 세계 좌표로 고정(flatW)이라 겹침을 세계 좌표에서 끝까지 풀 수 있다(지도 테두리 제한 없음 — 넓어지면 화면 맞춤이 같이 작아진다)
     const sepFlat = (passes: number, strength: number) => {
       if (!flatW) return false;
-      const pk = clamp(Math.min(sizeRef.current.width, sizeRef.current.height) / 420, 0.5, 1) * ballRef.current;
-      const list = points.filter((p) => !p.ghost).map((p) => ({ p, r: shownR(p, radiusPx(p) * pk) * flatW }));
+      const pk = winK(sizeRef.current.width, sizeRef.current.height) * ballRef.current;
+      const list = points.filter((p) => !p.ghost).map((p) => ({ p, r: shownR(p, radiusPx(p) * pk, winK(sizeRef.current.width, sizeRef.current.height)) * flatW }));
       let moved = false;
       for (let pass = 0; pass < passes; pass++) {
         let passMoved = false;
@@ -240,9 +243,9 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     let warmup = false; // 미리 돌리는 동안만 겹침을 여러 번·세게 푼다
     let tween: { f: number; from: Map<string, { x: number; y: number }>; to: Map<string, { x: number; y: number }> } | null = null; // 다시 배치될 때 옛 자리 → 새 자리로 부드럽게
     const separateScreen = (s: number, passes: number, strength: number, margin: number) => {
-      const proj = projection.current, ext = view.current.ext || 1, cam = ext * CAMERA;
-      const pk = clamp(Math.min(sizeRef.current.width, sizeRef.current.height) / 420, 0.5, 1) * ballRef.current;
-      const list = points.filter((p) => !p.ghost).map((p) => { const f = cam / (cam - zOf(p) * ext * DEPTH * proj); return { p, f, r: shownR(p, radiusPx(p) * clamp(f, 0.7, 1.4) * pk) * zoomBoost(s) }; });
+      const proj = projection.current, ext = view.current.ext || 1, cam = ext * CAMERA; const sx = stretchX.current;
+      const pk = winK(sizeRef.current.width, sizeRef.current.height) * ballRef.current;
+      const list = points.filter((p) => !p.ghost).map((p) => { const f = cam / (cam - zOf(p) * ext * DEPTH * proj); return { p, f, r: shownR(p, radiusPx(p) * clamp(f, 0.7, 1.4) * pk, winK(sizeRef.current.width, sizeRef.current.height)) * zoomBoost(s) }; });
       // 밀어내도 지금 낱말 무리의 테두리(세계 좌표) 밖으로는 못 나간다. 화면 맞춤이 켜져 있으면 테두리가 커질수록 배율이 같은 비율로 작아져
       // 화면 거리는 그대로라 다시 겹치고 또 밀어 → 무리가 끝없이 커지고 지도는 「맞춤」 누를 때마다 작아졌다(배율 하한 1/128 까지)
       let bx0 = Infinity, bx1 = -Infinity, by0 = Infinity, by1 = -Infinity;
@@ -253,11 +256,11 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
         let passMoved = false;
         for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
           const a = list[i], b = list[j];
-          const dx = (b.p.x * b.f - a.p.x * a.f) * s, dy = (b.p.y * b.f - a.p.y * a.f) * s, d = Math.hypot(dx, dy) || 0.01, need = a.r + b.r + margin;
+          const dx = (b.p.x * b.f - a.p.x * a.f) * s * sx, dy = (b.p.y * b.f - a.p.y * a.f) * s, d = Math.hypot(dx, dy) || 0.01, need = a.r + b.r + margin;
           if (d >= need) continue;
           const push = ((need - d) / 2 / s) * strength, ux = dx / d, uy = dy / d;
-          if (a.p.fx == null) { a.p.x -= (ux * push) / a.f; a.p.y -= (uy * push) / a.f; keep(a.p); moved = passMoved = true; }
-          if (b.p.fx == null) { b.p.x += (ux * push) / b.f; b.p.y += (uy * push) / b.f; keep(b.p); moved = passMoved = true; }
+          if (a.p.fx == null) { a.p.x -= (ux * push) / (a.f * sx); a.p.y -= (uy * push) / a.f; keep(a.p); moved = passMoved = true; }
+          if (b.p.fx == null) { b.p.x += (ux * push) / (b.f * sx); b.p.y += (uy * push) / b.f; keep(b.p); moved = passMoved = true; }
         }
         if (!passMoved) break; // 더 밀 것이 없으면 그만(풀린 상태 유지)
       }
@@ -296,23 +299,25 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       projection.current += ((dimensionRef.current === 3 && !webOn ? 1 : 0) - projection.current) * (reduced.current ? 1 : 0.24);
       const ext = v.ext = Math.max(1, ...m.points.map((p) => Math.max(Math.abs(p.x), Math.abs(p.y))));
       const ca = Math.cos(v.angle * projection.current), sa = Math.sin(v.angle * projection.current), ct = Math.cos(v.tilt * projection.current), st = Math.sin(v.tilt * projection.current), cam = ext * CAMERA;
+      { const { width: sw, height: sh } = sizeRef.current, ins = insetRef.current ?? { bottom: 0, right: 0 }; const aw = sw - ins.right, ah = sh - (44 + (ins.top ?? 0)) - (ins.bottom + 26); stretchX.current = sphere ? 1 + (clamp(aw / Math.max(60, ah), 1, 2.4) - 1) * projection.current : 1; }
+      const sx = stretchX.current;
       const turn = () => !sphere ? m.points.map((p) => ({ ...p })) : m.points.map((p) => {
         const z = zOf(p) * ext * DEPTH * projection.current;
         const x1 = p.x * ca + z * sa, z1 = -p.x * sa + z * ca;
         const y2 = p.y * ct - z1 * st, z2 = p.y * st + z1 * ct;
         const f = cam / (cam - z2);
-        return { ...p, x: x1 * f, y: y2 * f, f, k: clamp(f, 0.7, 1.4), depth: projection.current < 0.01 ? undefined : clamp((z2 / (ext * DEPTH) + 1) / 2, 0, 1) };
+        return { ...p, x: x1 * f * sx, y: y2 * f, f, k: clamp(f, 0.7, 1.4), depth: projection.current < 0.01 ? undefined : clamp((z2 / (ext * DEPTH) + 1) / 2, 0, 1) };
       }).sort((a, b) => (a.depth ?? 0) - (b.depth ?? 0)); // 뒤에 있는 구부터 그린다
       let turned: Point[] = turn();
       if (autoFit.current && m.points.some((p) => !p.ghost)) {
         const { width, height } = sizeRef.current, inset = insetRef.current ?? { bottom: 0, right: 0 };
         const top = 44 + (inset.top ?? 0), bottom = inset.bottom + 8 + 18, right = inset.right;
         const areaW = width - right, areaH = height - top - bottom, ox = -right / 2, oy = (top - bottom) / 2;
-        const winf = sphere ? clamp(Math.min(width, height) / 420, 0.5, 1) : 1;
+        const winf = sphere ? winK(width, height) : 1;
         const bounds = (s: number) => {
           let L = Infinity, R = -Infinity, T = Infinity, B = -Infinity;
           for (const p of turned) if (!p.ghost) {
-            const r = shownR(p, radiusPx(p) * (p.k ?? 1) * ballRef.current * winf) * (flatW ? flatW * s : zoomBoost(s));
+            const r = shownR(p, radiusPx(p) * (p.k ?? 1) * ballRef.current * winf, winK(width, height)) * (flatW ? flatW * s : zoomBoost(s));
             L = Math.min(L, p.x * s - r); R = Math.max(R, p.x * s + r);
             T = Math.min(T, p.y * s - r); B = Math.max(B, p.y * s + r);
           }
@@ -435,7 +440,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     if (!sphere || dimension === 2 || !cur || !f) return at;
     const vv = view.current, ca = Math.cos(vv.angle), sa = Math.sin(vv.angle), z = zOf(cur) * vv.ext * DEPTH;
     // ponytail: 옆에서 볼 때(cos ≈ 0)는 가로 끌기가 깊이 방향이라 x 를 못 정한다 → 그때는 x 그대로
-    const x = Math.abs(ca) > 0.2 ? (at.x / f - z * sa) / ca : cur.x;
+    const x = Math.abs(ca) > 0.2 ? (at.x / (f * stretchX.current) - z * sa) / ca : cur.x;
     // 위아래로 거의 옆면일 때(cos ≈ 0)는 세로 끌기가 깊이 방향이라 y 를 못 정한다 → 그때는 y 그대로
     return { x, y: Math.abs(Math.cos(vv.tilt)) > 0.2 ? (at.y / f + (-x * sa + z * ca) * Math.sin(vv.tilt)) / Math.cos(vv.tilt) : cur.y };
   };
