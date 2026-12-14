@@ -57,10 +57,23 @@ export async function logout(router: ReturnType<typeof useRouter>) {
   router.replace("/");
 }
 
+const PICKED_KEY = "eokkeo:project-picked";
+
 export function StudentWorkspace({ solo = false }: { solo?: boolean } = {}) {
   const router = useRouter();
   const { me, error, reload } = useMe();
   useEffect(() => startActivityTracking(), []);
+  // 내 프로젝트가 2개 이상이면 들어올 때(탭마다 한 번) 어느 프로젝트로 갈지 먼저 고른다. 고른 학생 id 를 sessionStorage 에
+  const [picked, setPicked] = useState<string | null>(() => {
+    try { return typeof window === "undefined" ? null : sessionStorage.getItem(PICKED_KEY); } catch { return null; }
+  });
+  const markPicked = useCallback(async () => {
+    if (me) {
+      try { sessionStorage.setItem(PICKED_KEY, me.student.id); } catch { /* 저장 못 해도 이번 화면에서는 넘어간다 */ }
+      setPicked(me.student.id);
+    }
+    await reload();
+  }, [me, reload]);
 
   if (!me) {
     return (
@@ -70,7 +83,8 @@ export function StudentWorkspace({ solo = false }: { solo?: boolean } = {}) {
     );
   }
 
-  if (!me.group) return <NoGroup me={me} onChosen={reload} />;
+  if (!me.group) return <NoGroup me={me} onChosen={markPicked} />;
+  if ((me.projects?.length ?? 0) >= 2 && picked !== me.student.id) return <NoGroup me={me} onChosen={markPicked} />;
   // 시험용 반: 내 모둠에 예시를 넣는 동안은 모둠 공간을 닫고 기다린다(다 되면 저절로 들어간다)
   if (me.groups.some((g) => g.id === me.group!.id && g.seed?.status === "running")) {
     return (
@@ -216,7 +230,7 @@ function NoGroup({ me, onChosen }: { me: Me; onChosen: () => void }) {
           <>
             {/* 12/14 사장님 「모둠 보다는 개인별이니까 프로젝트」: 시험용 반 말고는 모둠 고르기 대신 내 프로젝트 */}
             <p className="mb-4 mt-2 text-sm text-ink-2">{me.projects.length ? "들어갈 프로젝트를 골라 주세요." : "새 프로젝트를 만들어 시작해요. 1위 탐구 질문을 정하면 그 질문이 프로젝트 제목이 돼요."}</p>
-            <ProjectPicker me={me} onChosen={onChosen} />
+            <ProjectPicker me={me} onChosen={onChosen} entry />
           </>
         ) : me.classroom.selfSelectGroup && me.groups.length ? (
           <>

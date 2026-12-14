@@ -9,7 +9,7 @@ import { Button, Notice } from "../ui";
 import type { Me } from "./types";
 
 /** 내 프로젝트 고르기 + 「＋ 새 프로젝트」(제목없음). 들어가는 화면과 설정 메뉴에서 같이 쓴다 */
-export function ProjectPicker({ me, onChosen }: { me: Me; onChosen: () => void | Promise<void> }) {
+export function ProjectPicker({ me, onChosen, entry = false }: { me: Me; onChosen: () => void | Promise<void>; entry?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const projects = me.projects ?? [];
@@ -17,7 +17,8 @@ export function ProjectPicker({ me, onChosen }: { me: Me; onChosen: () => void |
     setBusy(id ?? "new");
     setError(null);
     try {
-      await api("/api/me/project", { method: "POST", json: id ? { id } : {} });
+      // 들어오는 화면에서 지금 프로젝트를 고르면 옮길 것 없이 그대로 들어간다
+      if (!(entry && id && id === me.group?.id)) await api("/api/me/project", { method: "POST", json: id ? { id } : {} });
       await onChosen();
     } catch (e) {
       setError((e as Error).message);
@@ -28,9 +29,9 @@ export function ProjectPicker({ me, onChosen }: { me: Me; onChosen: () => void |
   return (
     <div className="space-y-2" data-testid="project-picker">
       {projects.map((p) => (
-        <Button key={p.id} onClick={() => go(p.id)} loading={busy === p.id} disabled={!!busy || p.id === me.group?.id} className="w-full justify-start" title={p.name}>
+        <Button key={p.id} onClick={() => go(p.id)} loading={busy === p.id} disabled={!!busy || (!entry && p.id === me.group?.id)} className="w-full justify-start" title={p.name}>
           <FolderOpen size={15} /> <span className="truncate">{p.name}</span>
-          {p.id === me.group?.id ? <span className="ml-auto shrink-0 whitespace-nowrap text-xs text-ink-3">지금 여기</span> : null}
+          {p.id === me.group?.id ? <span className="ml-auto shrink-0 whitespace-nowrap text-xs text-ink-3">{entry ? "마지막에 쓴 것" : "지금 여기"}</span> : null}
         </Button>
       ))}
       <Button onClick={() => go()} loading={busy === "new"} disabled={!!busy} className="w-full justify-start">
