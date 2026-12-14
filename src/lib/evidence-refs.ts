@@ -1,5 +1,6 @@
 /** 개요 칸에 「근거로 담은」 문장(자료 id + 문장 번호) 한 개씩 빼기·되돌리기 */
-export type EvidenceRef = { materialId: string; sentenceNo: number };
+/** text = 조직하기에서 ✏️ 로 고친 글(없으면 자료 원문 그대로). 출처(자료·문장 번호)는 그대로 둔다 */
+export type EvidenceRef = { materialId: string; sentenceNo: number; text?: string };
 export const sameRef = (a: EvidenceRef, b: EvidenceRef) => a.materialId === b.materialId && a.sentenceNo === b.sentenceNo;
 
 /** 빼기: 남은 목록과, 되돌릴 때 쓸 원래 자리(없으면 -1) */
@@ -12,7 +13,7 @@ export function dropRef(list: readonly EvidenceRef[], ref: EvidenceRef) {
 export function putRef(list: readonly EvidenceRef[], ref: EvidenceRef, at: number) {
   if (list.some((e) => sameRef(e, ref))) return [...list];
   const next = [...list];
-  next.splice(Math.max(0, Math.min(at, next.length)), 0, { materialId: ref.materialId, sentenceNo: ref.sentenceNo });
+  next.splice(Math.max(0, Math.min(at, next.length)), 0, { materialId: ref.materialId, sentenceNo: ref.sentenceNo, ...(ref.text ? { text: ref.text } : {}) });
   return next;
 }
 

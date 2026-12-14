@@ -471,13 +471,21 @@ function SectionCard({
     section.set("evidence", putRef(section.get("evidence") ?? [], ref, at));
     track("evidence.restore", { sectionId: s.id, materialId: ref.materialId, sentenceNo: ref.sentenceNo, at }, { stage: "organize" });
   }, [s.id]);
+  // ✏️ 담은 근거 문장 고치기: 자리(자료·문장 번호)는 그대로, 글만 text 로. undefined = 자료 원문으로
+  const editEvidence = useMutation(({ storage }, ref: EvidenceRef, text: string | undefined) => {
+    const section = storage.get("outline").find((x) => x.get("id") === s.id);
+    const ev = section?.get("evidence");
+    if (!section || !ev) return;
+    section.set("evidence", ev.map((e) => (e.materialId === ref.materialId && e.sentenceNo === ref.sentenceNo ? { materialId: e.materialId, sentenceNo: e.sentenceNo, ...(text ? { text } : {}) } : e)));
+    track("evidence.edit", { sectionId: s.id, materialId: ref.materialId, sentenceNo: ref.sentenceNo, reverted: !text, chars: text?.length ?? 0 }, { stage: "organize" });
+  }, [s.id]);
   const onCutEvidence = (ref: EvidenceRef, sentence: string) => {
     if (!canEdit) return;
     const at = (s.evidence ?? []).findIndex((e) => e.materialId === ref.materialId && e.sentenceNo === ref.sentenceNo);
     if (at < 0) return;
     const quoted = draftHas(sentence);
     cutEvidence({ materialId: ref.materialId, sentenceNo: ref.sentenceNo }, quoted);
-    setGone((g) => [...g.filter((x) => !(x.materialId === ref.materialId && x.sentenceNo === ref.sentenceNo)), { materialId: ref.materialId, sentenceNo: ref.sentenceNo, at, sentence, left: 5, note: quoted ? "표현하기 초안의 인용은 그대로 남아요" : "" }]);
+    setGone((g) => [...g.filter((x) => !(x.materialId === ref.materialId && x.sentenceNo === ref.sentenceNo)), { materialId: ref.materialId, sentenceNo: ref.sentenceNo, ...(ref.text ? { text: ref.text } : {}), at, sentence, left: 5, note: quoted ? "표현하기 초안의 인용은 그대로 남아요" : "" }]);
   };
   // 다른 길(문장 카드를 다시 놓기·근거로 담기)로 이미 돌아온 문장은 되돌리기 줄을 치운다
   const goneRows = gone.filter((g) => !(s.evidence ?? []).some((e) => e.materialId === g.materialId && e.sentenceNo === g.sentenceNo));
@@ -598,10 +606,10 @@ function SectionCard({
         ) : null}
         {s.evidence?.length || goneRows.length ? <div className="mb-3" data-ev-box={s.id}>
           <p data-ev-count className="mb-1.5 px-3 text-xs font-semibold text-ok">✓ 담은 근거 {s.evidence?.length ?? 0}개</p>
-          {s.evidence?.length ? <OutlineEvidence refs={s.evidence} materials={[...byId.values()]} onRemove={canEdit ? onCutEvidence : undefined} /> : null}
+          {s.evidence?.length ? <OutlineEvidence refs={s.evidence} materials={[...byId.values()]} onRemove={canEdit ? onCutEvidence : undefined} onEdit={canEdit ? editEvidence : undefined} /> : null}
           {goneRows.map((g) => <p key={`${g.materialId}:${g.sentenceNo}`} data-ev-gone={`${g.materialId}:${g.sentenceNo}`} className="mt-2 flex items-baseline gap-2 px-3 text-xs text-ink-3" style={{ animation: "enter-fade 0.2s ease-out" }}>
             <span className="min-w-0 flex-1"><span className="line-through">{byId.get(g.materialId)?.title ?? "자료"} · {g.sentenceNo}번 문장{g.sentence ? `: ${g.sentence}` : ""}</span>{g.note ? <span className="ml-2">{g.note}</span> : null}</span>
-            <button type="button" onClick={() => { putEvidence({ materialId: g.materialId, sentenceNo: g.sentenceNo }, g.at); setGone((x) => x.filter((y) => y !== g)); }} className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-accent bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink">↩ 되돌리기 {g.left}초</button>
+            <button type="button" onClick={() => { putEvidence({ materialId: g.materialId, sentenceNo: g.sentenceNo, ...(g.text ? { text: g.text } : {}) }, g.at); setGone((x) => x.filter((y) => y !== g)); }} className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-accent bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink">↩ 되돌리기 {g.left}초</button>
           </p>)}
         </div> : null}
         {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.evidenceScaffold && s.evidenceClusterId && clusters.find((c) => c.id === s.evidenceClusterId) ? <EvidenceCandidates cluster={clusters.find((c) => c.id === s.evidenceClusterId)!} sectionId={s.id} materials={byId} selectedIds={selectedIds} evidence={s.evidence ?? []} canEdit={canEdit} onRemove={onCutEvidence} /> : null}

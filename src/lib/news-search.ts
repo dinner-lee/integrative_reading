@@ -267,7 +267,9 @@ export function orderHits(items: { title: string; summary: string; publishedAt: 
   const sc = items.map((it) => scoreHit(it, words, syns));
   const date = (i: number) => items[i].publishedAt ?? "";
   const byDate = (a: number, b: number) => date(b).localeCompare(date(a));
-  const idx = items.map((_, i) => i).sort(sort === "new" ? byDate : (a, b) => Number(sc[b].all) - Number(sc[a].all) || sc[b].score - sc[a].score || byDate(a, b));
+  // 앞에 쓴 낱말일수록 무겁게(점수가 같을 때): 든 낱말마다 (낱말 수 − 자리) 를 더한 값
+  const lead = sc.map((x) => x.per.reduce((a, p, i) => a + (p > 0 ? words.length - i : 0), 0));
+  const idx = items.map((_, i) => i).sort(sort === "new" ? byDate : (a, b) => Number(sc[b].all) - Number(sc[a].all) || sc[b].score - sc[a].score || lead[b] - lead[a] || byDate(a, b));
   return { main: idx.filter((i) => sc[i].orig > 0), low: idx.filter((i) => sc[i].orig === 0), sc };
 }
 
@@ -291,10 +293,15 @@ export function splitExcluded<T extends { title: string; summary: string }>(item
  * 낱말은 띄어쓰기·대소문자를 무시하고 찾는다(scoreHit 과 같은 기준). 하나도 없으면 전부 칠하지 않은 한 조각.
  */
 export function hlSegments(text: string, words: string[]): { text: string; hl: boolean; word: boolean }[] {
+  return hlSentences(text, words).flat();
+}
+
+/** hlSegments 를 문장마다 묶은 것(문장 하나 = 조각 배열, 낱말이 든 문장은 조각마다 hl). 검색 결과의 「첫 문장 외 N건」용 */
+export function hlSentences(text: string, words: string[]): { text: string; hl: boolean; word: boolean }[][] {
   const ks = [...new Set(words.map((w) => w.replace(/["\s]/g, "")).filter(Boolean))].sort((a, b) => b.length - a.length);
-  if (!ks.length || !text) return [{ text, hl: false, word: false }];
+  if (!ks.length || !text) return [[{ text, hl: false, word: false }]];
   const re = new RegExp(`(${ks.map((k) => [...k].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*")).join("|")})`, "gi");
-  return (text.match(/[^.!?。]+(?:[.!?。]+["”'’)]*)?\s*|[.!?。]+\s*/g) ?? [text]).flatMap((sent) => {
+  return (text.match(/[^.!?。]+(?:[.!?。]+["”'’)]*)?\s*|[.!?。]+\s*/g) ?? [text]).map((sent) => {
     const parts = sent.split(re);
     if (parts.length === 1) return [{ text: sent, hl: false, word: false }];
     return parts.map((t, j) => ({ text: t, hl: true, word: j % 2 === 1 })).filter((x) => x.text);

@@ -29,7 +29,8 @@ export type SectionData = {
   /** 프로토A: 근거 묶음의 id. 예전 개요에는 없을 수 있다. */
   evidenceClusterId?: string;
   materialIds: LiveList<string>;
-  evidence?: { materialId: string; sentenceNo: number }[];
+  /** text = 조직하기에서 ✏️ 로 고친 글(없으면 자료 원문) */
+  evidence?: { materialId: string; sentenceNo: number; text?: string }[];
   /** 짝 맞추기(시험용 반)에서 보낸 칸: 그 줄의 id, 이음말, 반론 줄 여부. 그 밖의 칸에는 없다 */
   pairId?: string;
   link?: string;

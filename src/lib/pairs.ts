@@ -16,6 +16,8 @@ export type MySentence = { id: string; text: string; words: string[]; at: number
 export type PairSection = { id: string; role: "intro" | "body" | "conclusion"; title: string; point: string; materialIds: readonly string[]; evidence?: readonly EvidenceRef[]; pairId?: string; link?: string; counter?: boolean };
 
 const ref = (e: EvidenceRef): EvidenceRef => ({ materialId: e.materialId, sentenceNo: e.sentenceNo });
+/** 개요 칸에 이미 있던 근거는 ✏️ 로 고친 글도 그대로 */
+const keepRef = (e: EvidenceRef): EvidenceRef => ({ ...ref(e), ...(e.text ? { text: e.text } : {}) });
 
 /** 덜 채운 것(비었으면 다 채운 줄) */
 export function pairMissing(r: Pick<PairRow, "claim" | "link" | "evidence">): ("주장" | "근거" | "이음말")[] {
@@ -63,8 +65,8 @@ export function planSend(rows: readonly PairRow[], outline: readonly PairSection
     const empty = (s: PairSection) => s.role === "body" && !taken.has(s.id) && !s.point.trim() && !s.materialIds.length && !s.evidence?.length;
     const target = outline.find((s) => s.pairId === r.id) ?? outline.find(empty) ?? null;
     if (target) taken.add(target.id);
-    const refs = r.evidence.map(ref).filter((e, j, all) => all.findIndex((x) => sameRef(x, e)) === j);
-    const kept = (target?.evidence ?? []).filter((e) => !refs.some((x) => sameRef(x, e)) && !(r.sent ?? []).some((x) => sameRef(x, e))).map(ref);
+    const refs = r.evidence.map(ref).filter((e, j, all) => all.findIndex((x) => sameRef(x, e)) === j).map((e) => keepRef({ ...e, text: target?.evidence?.find((x) => sameRef(x, e))?.text }));
+    const kept = (target?.evidence ?? []).filter((e) => !refs.some((x) => sameRef(x, e)) && !(r.sent ?? []).some((x) => sameRef(x, e))).map(keepRef);
     ops.push({
       pairId: r.id,
       sectionId: target?.id ?? null,
