@@ -171,6 +171,17 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   }, [composeFirst]);
   // 우선순위: 문장 만들기가 켜져 있으면 「선택 노드 확대」는 잠시 끈다(학생이 고른 값 prefs.nodeDrag 는 그대로 → 끝나면 돌아온다)
   const pickedSet = useMemo(() => new Set(picked), [picked]);
+  const [, refreshSphereColors] = useState(0);
+  useEffect(() => {
+    let raf = 0, last = "";
+    const tick = () => {
+      const sig = [...document.querySelectorAll<SVGCircleElement>('[data-testid="wordmap"] circle[data-sphere]')].map((circle) => `${circle.dataset.sphere}|${circle.style.fill}`).join(";");
+      if (sig !== last) { last = sig; refreshSphereColors((n) => n + 1); }
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, []);
   /** 켜져 있는 동안 계속 도는 주황 고리(문장 만들기 · 선택 노드 확대) */
   const pulseRing = <span aria-hidden className="pointer-events-none absolute -inset-1 rounded-full animate-[wm-pulse_1.4s_ease-out_infinite] motion-reduce:animate-none motion-reduce:ring-2 motion-reduce:ring-[#D97757]" />;
   useEffect(() => {
@@ -406,11 +417,15 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const pickedWords = picked.map((id) => (id.startsWith("c:") ? customWord(id.slice(2), hitPool) : data.nodes.find((n) => n.id === id))).filter((n) => !!n);
   // 「문장 만드는 중」 고른 낱말 배지 색 = 지도 구 색(진하기 tone 도 같이 섞는다)
   const colorOf: ColorOf = (id) => {
-    const n = (groupedGraph ?? graph)?.nodes.find((x) => x.id === id);
+    const nodes = (groupedGraph ?? graph).nodes;
+    const word = id.startsWith("c:") ? id.slice(2) : data.nodes.find((item) => item.id === id)?.text;
+    const matching = data.nodes.find((item) => item.id === id || (word && [item.text, ...item.forms].includes(word)));
+    const n = nodes.find((item) => item.id === matching?.id);
     if (!n?.color) return undefined;
+    const circle = typeof document === "undefined" ? null : document.querySelector<SVGCircleElement>(`[data-testid="wordmap"] circle[data-sphere="${CSS.escape(n.id)}"]`);
     const tone = Math.round(Math.min(1, Math.max(0, n.tone ?? 1)) * 100), hex = /^#[0-9a-f]{6}$/i.test(n.color) ? n.color : "#d97757";
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) * (tone / 100) + [0x5d, 0x5d, 0x6b][(i - 1) / 2] * (1 - tone / 100));
-    return { bg: `color-mix(in oklab, ${n.color} ${tone}%, #5d5d6b)`, dark: (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62 };
+    return { bg: circle?.style.fill || `color-mix(in oklab, ${n.color} ${tone}%, #5d5d6b)`, dark: (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62 };
   };
   const addPick = (id: string) => {
     if (picked.includes(id)) return;

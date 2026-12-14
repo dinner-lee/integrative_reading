@@ -219,8 +219,9 @@ export function PickBar({ words, all, colorOf, onRemove, onClear, onRelated, onA
   };
   if (typeof document === "undefined") return null;
   const map = document.querySelector("[data-testid=wordmap-window]")?.getBoundingClientRect();
-  const W = window.innerWidth, H = window.innerHeight, pw = Math.min(380, W - 16);
-  const x = map && map.left - 8 - pw >= 8 ? map.left - 8 - pw : map && map.right + 8 + pw <= W - 8 ? map.right + 8 : Math.max(8, W - pw - 16);
+  const W = window.innerWidth, H = window.innerHeight, leftWidth = map ? Math.min(380, map.left - 16) : 0;
+  const pw = leftWidth >= 280 ? leftWidth : Math.min(380, W - 16);
+  const x = map && leftWidth >= 280 ? map.left - 8 - pw : map && map.right + 8 + pw <= W - 8 ? map.right + 8 : Math.max(8, W - pw - 16);
   const y = map && map.height > 0 ? Math.max(8, map.top) : 80;
   return createPortal(
     <motion.section role="dialog" aria-label="문장 만드는 중" data-testid="sentence-pickbar" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={{ duration: 0.2 }} className="fixed z-[58] text-[12px] text-ink" style={{ left: x, top: y, width: pw, display: hidden ? "none" : undefined }}>
@@ -614,19 +615,18 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
             <input type="checkbox" checked={picks.includes("own")} onChange={() => togglePick("own")} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
             <Textarea rows={2} value={own} maxLength={300} onFocus={() => setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"]))} onChange={(e) => { setOwn(e.target.value); setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"])); if (polish.state !== "loading") setPolish({ state: "idle" }); }} placeholder="고른 낱말을 넣어 내 문장을 직접 써요" className="block min-h-[3.25rem] flex-1 [field-sizing:content]" />
           </label>
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
-            <div role="group" aria-label="다듬기 정도" data-testid="polish-level" className="flex items-center gap-1.5 rounded-full bg-paper-2 py-1 pl-3 pr-2.5 text-[12.5px]" title={POLISH_LEVELS[level - 1].tip}>
-              <span className="text-ink-2">다듬기 정도</span>
-              <input type="range" min={1} max={3} step={1} value={level} onChange={(e) => setLevel(Number(e.target.value) as PolishLevel)} aria-label="다듬기 정도 (1 살짝 · 2 중간 · 3 세련되게)" aria-valuetext={`${level} ${POLISH_LEVELS[level - 1].label}`} className="w-16 cursor-pointer accent-[#D97757]" />
-              <span data-testid={`polish-level-${level}`} className="min-w-[3.6rem] rounded-full bg-[#D97757] px-2 py-0.5 text-center font-semibold text-white">{level} {POLISH_LEVELS[level - 1].label}</span>
+          <div className="mt-1.5 flex flex-nowrap items-center gap-1">
+            <div role="group" aria-label="다듬기 정도" data-testid="polish-level" className="flex shrink-0 items-center gap-1 rounded-full bg-paper-2 px-1.5 py-1" title={POLISH_LEVELS[level - 1].tip}>
+              <input type="range" min={1} max={3} step={1} value={level} onChange={(e) => setLevel(Number(e.target.value) as PolishLevel)} aria-label="다듬기 정도 (1 살짝 · 2 중간 · 3 세련되게)" aria-valuetext={`${level} ${POLISH_LEVELS[level - 1].label}`} className="w-12 cursor-pointer accent-[#D97757]" />
+              <span data-testid={`polish-level-${level}`} className="whitespace-nowrap rounded-full bg-[#D97757] px-1.5 py-0.5 text-center text-[11px] font-semibold text-white">{level} {POLISH_LEVELS[level - 1].label}</span>
             </div>
-            <Button variant="ghost" data-testid="polish-run" disabled={own.trim().length < 2 || polish.state === "loading"} onClick={runPolish} title={own.trim().length < 2 ? "먼저 문장을 써요" : POLISH_LEVELS[level - 1].tip}>
-              {polish.state === "loading" ? <><Spinner /> 다듬는 중…</> : "✨ 내 문장 다듬기"}
+            <Button variant="ghost" className="shrink-0 whitespace-nowrap !px-1 text-[12px]" data-testid="polish-run" disabled={own.trim().length < 2 || polish.state === "loading"} onClick={runPolish} title={own.trim().length < 2 ? "먼저 문장을 써요" : POLISH_LEVELS[level - 1].tip}>
+              {polish.state === "loading" ? <><Spinner /> 다듬는 중…</> : "✨ 다듬기"}
             </Button>
             <span className="flex-1" />
-            <div data-testid="sentence-footer" className="flex items-center gap-2">
-              <Button variant="ghost" onClick={onClose}>닫기</Button>
-              <Button variant="primary" data-testid="sentence-start" disabled={!text} onClick={start} title={!text ? "문장을 하나 이상 골라요" : picked.length > 1 ? `고른 ${picked.length}개 문장을 이어 붙여 짝 판 ① 내 주장에 넣어요` : "짝 판에 새 줄을 만들고 이 문장을 ① 내 주장에 넣어요"}>글에 넣기{picked.length > 1 ? ` (${picked.length})` : ""}</Button>
+            <div data-testid="sentence-footer" className="flex shrink-0 items-center gap-1">
+              <Button variant="ghost" className="whitespace-nowrap !px-1 text-[12px]" onClick={onClose}>닫기</Button>
+              <Button variant="primary" className="whitespace-nowrap !px-1.5 text-[12px]" data-testid="sentence-start" disabled={!text} onClick={start} title={!text ? "문장을 하나 이상 골라요" : picked.length > 1 ? `고른 ${picked.length}개 문장을 이어 붙여 짝 판 ① 내 주장에 넣어요` : "짝 판에 새 줄을 만들고 이 문장을 ① 내 주장에 넣어요"}>글에 넣기{picked.length > 1 ? ` (${picked.length})` : ""}</Button>
             </div>
           </div>
           {polish.state === "same" ? <p role="status" data-testid="polish-same" className="mt-1.5 w-fit rounded-full bg-[#e7f4ec] px-2.5 py-0.5 text-[12.5px] text-[#2f6b45]">고칠 곳이 없어요 👍</p> : null}
@@ -665,19 +665,37 @@ function SidePanel({ open, onClose, title, children }: { open: boolean; onClose:
   const [, relayout] = useState(0);
   useEffect(() => {
     if (!open) return;
+    let raf = 0, last = "";
+    const tick = () => {
+      const rects = ["wordmap-window", "sentence-pickbar"].map((id) => document.querySelector(`[data-testid=${id}]`)?.getBoundingClientRect());
+      const sig = rects.map((r) => r ? `${r.left}|${r.top}|${r.width}|${r.height}` : "").join(";") + `|${window.innerWidth}|${window.innerHeight}`;
+      if (sig !== last) { last = sig; relayout((n) => n + 1); }
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
     const f = () => { relayout((n) => n + 1); window.setTimeout(() => relayout((n) => n + 1), 350); };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && document.documentElement.dataset.modal !== "open") onClose(); };
     window.addEventListener("resize", f);
     window.addEventListener("pointerup", f);
     window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("resize", f); window.removeEventListener("pointerup", f); window.removeEventListener("keydown", onKey); };
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", f); window.removeEventListener("pointerup", f); window.removeEventListener("keydown", onKey); };
   }, [open, onClose]);
   if (!open || typeof document === "undefined") return null;
   const g = besideMap();
   const W = window.innerWidth, H = window.innerHeight;
   // 폭: 옆 자리만큼(380px 보다 좁으면 지도를 조금 덮는다). 높이: 지도 창보다 작으면 위로 늘려 600px 까지(아래 끝은 지도 창과 맞춤)
-  const w = Math.min(Math.max(g?.w ?? 520, 380), W - 16), h = Math.min(Math.max(g?.h ?? H - 32, 600), H - 16);
-  const x = !g ? 16 : g.x < W / 2 ? Math.max(8, g.x + g.w - w) : Math.min(g.x, W - w - 8), y = g ? Math.min(Math.max(8, g.y + g.h - h), H - h - 8) : 16;
+  let w = Math.min(Math.max(g?.w ?? 520, 380), W - 16), h = Math.min(Math.max(g?.h ?? H - 32, 600), H - 16);
+  let x = !g ? 16 : g.x < W / 2 ? Math.max(8, g.x + g.w - w) : Math.min(g.x, W - w - 8), y = g ? Math.min(Math.max(8, g.y + g.h - h), H - h - 8) : 16;
+  const map = document.querySelector("[data-testid=wordmap-window]")?.getBoundingClientRect();
+  const pickbar = document.querySelector("[data-testid=sentence-pickbar]")?.getBoundingClientRect();
+  if (map && pickbar && pickbar.width > 0 && pickbar.right <= map.left + 1) {
+    if (pickbar.left - 16 >= 380) { w = 380; x = pickbar.left - 8 - w; }
+    else {
+      const above = Math.max(0, pickbar.top - 16), below = Math.max(0, H - pickbar.bottom - 16);
+      w = pickbar.width; x = pickbar.left; h = Math.min(600, Math.max(above, below));
+      y = above >= below ? pickbar.top - 8 - h : pickbar.bottom + 8;
+    }
+  }
   return createPortal(
     <motion.section
       role="dialog"
