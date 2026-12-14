@@ -640,7 +640,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
  * 위치·크기·상태는 학생별로 이 브라우저에 기억한다(예시 창은 예시 학생 키라 따로).
  */
 type WinMode = "win" | "big" | "min" | "closed";
-type Win = { r: number; b: number; w: number; h: number; mode: WinMode };
+type Win = { r: number; b: number; w: number; h: number; mode: WinMode; /** 학생이 직접 끌어 옮기거나 크기를 바꿨으면 true — 그 자리를 지킨다. 아니면 늘 기본 자리(아래 dockLeft) */ user?: true };
 /** 「텍스트 마이닝 설정」 탭이 열리면 창을 알약으로 접고(FOLD), 자료 찾기로 돌아오면 접기 전 모양으로 되돌린다(UNFOLD) */
 export const WORDMAP_FOLD = "wordmap:fold";
 export const WORDMAP_UNFOLD = "wordmap:unfold";
@@ -654,7 +654,7 @@ const basketLeft = () => {
   const r = document.querySelector("[data-testid=basket-aside]")?.getBoundingClientRect();
   return r && r.width > 0 && r.left > window.innerWidth / 2 ? Math.round(r.left) : 0;
 };
-const DEFAULT_WIN = (): Win => {
+const FLOAT_WIN = (): Win => {
   if (typeof window === "undefined") return { r: 16, b: 48, w: 420, h: 320, mode: "win" };
   const W = window.innerWidth, H = window.innerHeight, bl = basketLeft();
   const mode: WinMode = W < 900 ? "min" : "win";
@@ -663,6 +663,18 @@ const DEFAULT_WIN = (): Win => {
   return { r: W - (bl - 16), b: 48, w: Math.max(w, MIN_W), h: Math.max(h, MIN_H), mode: w < MIN_W ? "min" : mode };
 };
 
+/**
+ * 자료 분석(바구니가 있는 화면, 폭 1100 이상): 낱말 지도를 화면 왼쪽 아래에 붙이고, 본문(질문·문장·바구니)은 그만큼 오른쪽으로 비켜
+ * 지도가 바구니·문장을 가리지 않게 한다(12/14 사장님 「바구니가 가려지지 않도록 왼편으로 … 최소화하면 다시 오른쪽으로」).
+ * 본문이 비키는 폭은 --wm-dock (Analyze2Tabs 가 왼쪽 여백으로 쓴다). 조직하기·좁은 화면은 옛 자리(바구니 왼쪽 빈 곳).
+ */
+const dockLeft = () => typeof window !== "undefined" && window.innerWidth >= 1100 && basketLeft() > 0;
+const DEFAULT_WIN = (): Win => {
+  if (!dockLeft()) return FLOAT_WIN();
+  const W = window.innerWidth, H = window.innerHeight;
+  const w = Math.round(Math.min(560, Math.max(340, W * 0.3))), h = Math.min(420, H - 92 - 100);
+  return { r: W - 16 - w, b: 92, w, h, mode: "win" }; // 92 = 왼쪽 아래 「예시 보기」 단추 위
+};
 function parseWin(raw: string): Win {
   try {
     const v = JSON.parse(raw || "null") as Partial<Win> | null;
@@ -693,7 +705,14 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
   // 저장값 + 창 크기(창 크기가 바뀌면 다시 맞춘다). 서버 렌더에서는 null → 아무것도 안 그림
   const snap = useSyncExternalStore(subscribeWin, () => `${localStorage.getItem(key) ?? ""}\n${window.innerWidth}x${window.innerHeight}x${basketLeft()}`, () => null);
   const [live, setLive] = useState<Win | null>(null); // 끄는 동안만
-  const win = snap === null ? null : fit(live ?? parseWin(snap.split("\n")[0]));
+  const stored = snap === null ? null : parseWin(snap.split("\n")[0]);
+  const win = stored === null ? null : fit(live ?? (stored.user ? stored : { ...DEFAULT_WIN(), mode: stored.mode }));
+  // 기본 자리(왼쪽에 붙음)로 펼쳐져 있을 때만 본문을 비킨다. 최소화·닫기·크게·학생이 옮긴 창이면 0 → 본문이 원래대로
+  const dock = win && win.mode === "win" && !win.user && dockLeft() ? window.innerWidth - win.r + 16 : 0;
+  useEffect(() => {
+    document.documentElement.style.setProperty("--wm-dock", `${dock}px`);
+    return () => { document.documentElement.style.removeProperty("--wm-dock"); };
+  }, [dock]);
   const setWin = (next: Win, log?: string) => {
     try { localStorage.setItem(key, JSON.stringify(next)); } catch {}
     winSubs.forEach((f) => f());
@@ -753,7 +772,7 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
     const onMove = (ev: PointerEvent) => {
       const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
       const next = kind === "move" ? { ...start, r: start.r - dx, b: start.b - dy } : { ...start, w: kind === "top" ? start.w : start.w - dx, h: kind === "left" ? start.h : start.h - dy };
-      last = fit({ r: next.r, b: next.b, w: next.w, h: next.h, mode: start.mode });
+      last = fit({ r: next.r, b: next.b, w: next.w, h: next.h, mode: start.mode, user: true });
       setLive(last);
     };
     const onUp = () => {
@@ -768,7 +787,7 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
   const big = win.mode === "big";
   const iconBtn = "pressable flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-gray-200 hover:bg-[#454552] hover:text-white";
   // 알약은 처음에 오른쪽 아래 구석(창 자리는 기억해 두었다가 펼칠 때 돌아간다). 끌어 옮기면 그 자리를 기억한다
-  const pillStyle = { right: DEFAULT_WIN().r, bottom: DEFAULT_WIN().b, ...pillF.style };
+  const pillStyle = { right: FLOAT_WIN().r, bottom: FLOAT_WIN().b, ...pillF.style };
 
   return createPortal(
     <AnimatePresence mode="wait" initial={false}>
@@ -784,11 +803,11 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
           exit={{ opacity: 0, scale: 0.9 }}
           transition={{ duration: 0.2 }}
           onClick={() => setWin({ ...win, mode: "win" }, win.mode === "min" ? "restore" : "reopen")}
-          className={clsx("fixed z-[45] touch-none whitespace-nowrap rounded-full px-5 py-2.5 text-[14px] font-semibold shadow-lg", pillF.dragging ? "cursor-grabbing" : "cursor-pointer", win.mode === "min" ? "bg-[#292933] text-white ring-2 ring-primary ring-offset-2 ring-offset-surface hover:bg-[#343440]" : "border border-line bg-surface text-ink-2 hover:bg-paper-2")}
+          className={clsx("fixed z-[45] touch-none whitespace-nowrap rounded-full px-5 py-2.5 text-[14px] font-semibold shadow-lg", pillF.dragging ? "cursor-grabbing" : "cursor-pointer", win.mode === "min" ? "bg-[#D97757] px-6 py-3 text-[15.5px] font-bold text-white shadow-[0_6px_22px_rgba(217,119,87,.55)] ring-[3px] ring-white hover:bg-[#C8643F]" : "border border-line bg-surface text-ink-2 hover:bg-paper-2")}
           style={pillStyle}
           title={`${win.mode === "min" ? "낱말 지도 펼치기" : "낱말 지도 다시 열기"} · 끌어서 옮겨요 · 오른쪽 클릭: 처음 자리로`}
         >
-          🕸 낱말 지도 {win.mode === "min" ? "▴" : "열기"}
+          🕸 낱말 지도 {win.mode === "min" ? "펼치기 ▴" : "열기"}
         </motion.button>
       ) : (
         <motion.section

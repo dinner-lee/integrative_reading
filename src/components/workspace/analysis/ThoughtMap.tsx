@@ -27,6 +27,8 @@ type SimLink = { source: string | Point; target: string | Point };
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 /** 화면 픽셀 기준 점 반지름(16~38): 창이 작아도 점이 잘 보이고 누르기 쉽게. 확대하면 조금 더 커진다(최대 1.6배). */
 const radiusPx = (p: { degree: number; size?: number; r?: number }) => p.r ?? clamp(Math.sqrt((p.size ?? p.degree) + 1) * 5, 16, 38);
+/** 가장 작은 배율: 낱말 지도 세계 좌표는 수만 단위까지 커져 1/128 이면 작은 창에서 「맞춤」이 다 못 담았다 */
+const MIN_SCALE = 1 / 1024;
 const zoomBoost = (scale: number) => clamp(Math.pow(scale, 0.3), 1, 1.6);
 // 낱말 지도(구 모양) 바탕 끌기 = 세로축 둘레로 3D 돌리기(지구본·턴테이블을 옆에서 보며 돌리듯).
 // 1 = 오른쪽→왼쪽으로 끌면 위에서 내려다봤을 때 시계 방향(앞쪽 구가 손을 따라 왼쪽으로 온다 — 지구본을 손으로 미는 방향). 반대로 하려면 -1
@@ -163,7 +165,8 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
     const ring = groupIds.slice(1);
     const anchorR = groupIds.length > 1 ? Math.max(1.15 * (radOf(groupIds[0]) + Math.max(...ring.map(radOf))), (1.2 * ring.reduce((sum, g) => sum + 2 * radOf(g), 0)) / (2 * Math.PI)) : 0;
     // ringK: 자리 잡은 뒤 묶음끼리 영역이 겹치면 둘레 원을 35%씩 넓힌다(아래 tick, 최대 4배)
-    let ringK = 1;
+    // ringDone: 한 번 겹침 없이 자리 잡으면 이 배치에서는 다시 넓히지 않는다. 예전엔 화면 맞춤(autoFit)일 때만 재서, 확대한 사이 멈췄던 넓히기가 「맞춤」 누를 때마다 한 칸씩(1.35배) 이어져 지도가 작아졌다
+    let ringK = 1, ringDone = false;
     const anchor = (p: Point, axis: "x" | "y") => { const g = p.group === undefined ? -1 : ring.indexOf(p.group); if (g < 0 || !anchorR) return 0; const a = (2 * Math.PI * g) / ring.length - Math.PI / 2; return anchorR * ringK * (axis === "x" ? Math.cos(a) : Math.sin(a)); };
     // d3 는 선을 준비할 때 이름을 점으로 바꿔 넘긴다(그래서 idOf)
     const linkStrength = (l: SimLink) => { const idOf = (x: unknown) => (typeof x === "string" ? x : (x as Point).id); const a = byId.get(idOf(l.source)), b = byId.get(idOf(l.target)); const base = 1 / Math.max(1, Math.min(degrees.get(idOf(l.source))?.size ?? 1, degrees.get(idOf(l.target))?.size ?? 1)); return a?.group !== undefined && b?.group !== undefined && a.group !== b.group ? base * 0.15 : base; };
@@ -238,16 +241,17 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
         for (const p of turned) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
         const { width, height } = sizeRef.current;
         const { right, padX, padTop, padBottom } = pads();
-        const fit = clamp(Math.min(Math.max(width - padX, width * 0.35) / Math.max(x1 - x0, 1), Math.max(height - padTop - padBottom, height * 0.35) / Math.max(y1 - y0, 1)), 1 / 128, 2);
+        const fit = clamp(Math.min(Math.max(width - padX, width * 0.35) / Math.max(x1 - x0, 1), Math.max(height - padTop - padBottom, height * 0.35) / Math.max(y1 - y0, 1)), MIN_SCALE, 2);
         v.scale = v.target = fit; v.x = -((x0 + x1) / 2) * fit - right / 2; v.y = -((y0 + y1) / 2) * fit - (padBottom - padTop) / 2;
       }
       // 묶음 영역끼리 겹치면(중심 거리 < 두 묶음 반지름 합) 둘레 원을 넓혀 다시 민다 — 큰 묶음이 작은 묶음을 감싸지 않게
       // (화면 겹침 풀기보다 먼저 — 둘레 원을 넓히며 시뮬레이션을 다시 깨워도 같은 프레임에서 겹침을 풀기 위해)
-      if (anchorR && autoFit.current && simulation.alpha() < 0.08 && ringK < 4) {
+      if (anchorR && !ringDone && simulation.alpha() < 0.08 && ringK < 4) {
         const geo = groupIds.map((g) => { const ms = m.points.filter((p) => p.group === g && !p.ghost && !(p.fx != null)); const cx = ms.reduce((t, p) => t + p.x, 0) / (ms.length || 1), cy = ms.reduce((t, p) => t + p.y, 0) / (ms.length || 1); return { cx, cy, r: Math.max(0, ...ms.map((p) => Math.hypot(p.x - cx, p.y - cy))) + 150 }; });
         let clash = false;
         for (let i = 0; i < geo.length && !clash; i++) for (let j = i + 1; j < geo.length; j++) if (Math.hypot(geo[i].cx - geo[j].cx, geo[i].cy - geo[j].cy) < geo[i].r + geo[j].r) { clash = true; break; }
-        if (clash) { ringK *= 1.35; simulation.force("x", forceX<Point>((p) => anchor(p, "x")).strength(pull)).force("y", forceY<Point>((p) => anchor(p, "y")).strength(pull)); simulation.alpha(0.3); }
+        if (!clash) ringDone = true;
+        else { ringK *= 1.35; simulation.force("x", forceX<Point>((p) => anchor(p, "x")).strength(pull)).force("y", forceY<Point>((p) => anchor(p, "y")).strength(pull)); simulation.alpha(0.3); }
       }
       // 3D 낱말 지도: 화면 맞춤 배율로 실제 겹친 쌍을 그리기 전에 밀어낸다.
       // 힘들이 구를 다시 밀어 넣으므로 2.5초에서 끊지 않고, 시뮬레이션이 도는 동안(alpha > alphaMin)은 계속 여러 번·세게 민다.
@@ -267,7 +271,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
           for (const p of turned) if (fo.set.has(p.id)) { hx = Math.max(hx, Math.abs(p.x - c.x)); hy = Math.max(hy, Math.abs(p.y - c.y)); }
           const { width, height } = sizeRef.current, { right, padX, padTop, padBottom } = pads();
           // 이웃(2~3칸) 전부가 여백 안에 들어오는 배율 — 멀리 있으면 오히려 작아질 수 있다(사장님 12/14 「이웃 전부 담기」)
-          const s = clamp(Math.min(Math.max(width - padX, width * 0.35) / (2 * hx), Math.max(height - padTop - padBottom, height * 0.35) / (2 * hy)), 1 / 128, 3);
+          const s = clamp(Math.min(Math.max(width - padX, width * 0.35) / (2 * hx), Math.max(height - padTop - padBottom, height * 0.35) / (2 * hy)), MIN_SCALE, 3);
           goal = { x: -c.x * s - right / 2, y: -c.y * s - (padBottom - padTop) / 2, scale: s, angle: v.angle, tilt: v.tilt };
         }
         // 되돌리는 동안 구 자리도 누르기 전 자리로(확대 중엔 충돌 크기가 달라 배치가 흐트러진다)
@@ -300,7 +304,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       const delta = event.deltaY * (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1);
       v.anchorX = delta < 0 ? event.clientX - rect.left - rect.width / 2 : 0;
       v.anchorY = delta < 0 ? event.clientY - rect.top - rect.height / 2 : 0;
-      v.target = clamp(v.target * Math.pow(1.5, -delta / 120), 1 / 128, 8);
+      v.target = clamp(v.target * Math.pow(1.5, -delta / 120), MIN_SCALE, 8);
     };
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);
@@ -322,7 +326,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
       const p = pointer.current;
       if (el && rect && p.inside) { vv.anchorX = p.clientX - rect.left - rect.width / 2; vv.anchorY = p.clientY - rect.top - rect.height / 2; }
       else { vv.anchorX = 0; vv.anchorY = 0; }
-      vv.target = clamp(vv.target * Math.pow(1.4, d * (e.shiftKey ? 2 : 1)), 1 / 128, 8);
+      vv.target = clamp(vv.target * Math.pow(1.4, d * (e.shiftKey ? 2 : 1)), MIN_SCALE, 8);
     };
     host.addEventListener("keydown", onKey);
     return () => host.removeEventListener("keydown", onKey);
@@ -381,7 +385,7 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
   }
   const bubble = emphasized ? m?.byId.get(emphasized) : undefined;
   const visible = (p: Point, margin = 30) => Math.abs(p.x * v.scale + v.x) < size.width / 2 + margin && Math.abs(p.y * v.scale + v.y) < size.height / 2 + margin;
-  const zoomBy = (f: number) => { autoFit.current = false; const vv = view.current; vv.anchorX = 0; vv.anchorY = 0; vv.target = clamp(vv.target * f, 1 / 128, 8); };
+  const zoomBy = (f: number) => { autoFit.current = false; const vv = view.current; vv.anchorX = 0; vv.anchorY = 0; vv.target = clamp(vv.target * f, MIN_SCALE, 8); };
   const unfocus = () => { const f = focusRef.current; if (!f || f.restoring) return; focusRef.current = { ...f, restoring: true, frames: 42 }; setFocusView(null); };
   /** 「선택 노드 확대」 켜짐(Ctrl·⌘ 없이): 구 누르기 = 그 구로 확대, 가운데 구 다시 누르기 = 앞 보기로. 꺼짐: 원래대로 고르기 */
   const click = (p: Point, mod = false) => {
