@@ -22,9 +22,15 @@ const STOP = new Set(["이것", "그것", "일부", "모든", "다른", "어떤"
 /** 고른 상황 글에서 조사(은·는·이·가·을·를) 앞 낱말을 뽑아 자주 나온 순으로 3개까지. 간단한 규칙이라 틀릴 수 있다(낱말만 보여 주므로 괜찮다) */
 export function focusWords(text: string, max = 3): string[] {
   const count = new Map<string, number>();
-  for (const m of text.replace(/\[[^\]]*\]/g, " ").matchAll(/([가-힣A-Za-z]{2,8}?)(?:들)?(?:은|는|이|가|을|를)(?=[\s,.]|$)/g)) {
+  for (const m of text.replace(/\[[^\]]*\]/g, " ").matchAll(/([가-힣A-Za-z]{2,8}?)(들)?(은|는|이|가|을|를)(?=[\s,.?!]|$)/g)) {
     const w = m[1];
-    if (STOP.has(w) || /[하되한된할]$/.test(w)) continue; // 「말한다는」「우려하는」 같은 풀이말 조각은 뺀다
+    if (STOP.has(w) || /[하되한된할있없같았었겠]$/.test(w)) continue; // 「말한다는」「우려하는」「관계있는」 같은 풀이말 조각은 뺀다
+    // 「쓰이는」「보이는」「만드는」「알려지는」「낮추는」「중요하다는」의 줄기(쓰이·보이·만드…)는 이름씨가 아니다 — 은·는 앞에서만 거른다
+    // ponytail: 낱말 사전 없이 끝 글자로만 보므로 「고양이는」「의지는」 같은 이름씨도 빠질 수 있다(이·가·을·를로 나오면 그대로 잡힘)
+    // 이·은·을은 받침 있는 말 뒤, 가·는·를은 받침 없는 말 뒤에만 온다 — 어긋나면(「정하는가」「쓰였는가」) 풀이말이다
+    const last = (m[2] ?? w).charCodeAt((m[2] ?? w).length - 1);
+    if (last >= 0xac00 && last <= 0xd7a3 && ((last - 0xac00) % 28 !== 0) !== /[이은을]/.test(m[3])) continue;
+    if ((m[3] === "은" || m[3] === "는") && /(?:이|히|우|추|지|드|다|으)$/.test(w)) continue;
     count.set(w, (count.get(w) ?? 0) + 1);
   }
   return [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, max).map(([w]) => w);

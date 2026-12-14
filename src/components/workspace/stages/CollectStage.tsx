@@ -34,6 +34,8 @@ export function CollectStage() {
   const toast = useToast();
   const plan = useStorage((root) => root.plan);
   const focus = useStorage((root) => root.qft?.focus ?? "");
+  const qft = useStorage((root) => root.qft);
+  const ranked = [0, 1, 2].map((i) => { const id = qft?.selectedIds?.[i]; return (id && qft?.questions?.[id]?.text?.trim()) || ""; });
   const questions = useStorage((root) => root.memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? "");
   const scenario = QFT_CONTENT.find((item) => item.text === focus);
   const [flash, setFlash] = useState<string | null>(null);
@@ -233,7 +235,7 @@ export function CollectStage() {
         ) : null}
         {importing && importFrom === "news" ? (
           <NewsSearch
-            storeKey={`${groupId}:collect`} topic={plan?.topic ?? ""} focus={focus} questions={questions}
+            storeKey={`${groupId}:collect`} topic={plan?.topic ?? ""} focus={focus} questions={questions} ranked={ranked}
             existing={materials ?? []}
             onDone={(created, skipped, results) => {
               setImporting(false);
