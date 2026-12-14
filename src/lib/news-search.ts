@@ -3,6 +3,7 @@
  * 순수 함수만 둔다(서버 라우트와 scripts/check-news-search.ts 가 함께 쓴다).
  * Google 뉴스 RSS 는 robots.txt 가 /rss 를 막고(Disallow: /) 자동 요청에 429 를 줘서 쓰지 않는다.
  */
+import { stripFooter } from "./material-preview";
 import { normDate, plain } from "./keyword-import";
 import { stripParticle } from "./korean-particles";
 
@@ -76,7 +77,7 @@ export function robotsAllows(robots: string, path: string): boolean {
   return !best || best.allow;
 }
 
-const BODY_HINT = /(article[_-]?body|articlebody|article[_-]?view|article[_-]?txt|article[_-]?content|news[_-]?body|newsct_article|news[_-]?content|view[_-]?con|art_body|story[_-]?body|entry-content|itemprop="articleBody")/i;
+const BODY_HINT = /(article[_-]?body|articlebody|article[_-]?view|article[_-]?txt|article[_-]?content|news[_-]?body|newsct_article|news[_-]?content|view[_-]?con|art_body|story[_-]?body|entry-content|d_content|vodtext|itemprop="articleBody")/i;
 
 /** HTML 조각을 문단 글로: 스크립트·그림 설명을 빼고 <p>·<br> 를 줄바꿈으로. */
 function toText(html: string) {
@@ -144,17 +145,17 @@ export function extractArticle(html: string): string {
     const m = j.match(/"articleBody"\s*:\s*"((?:\\.|[^"\\])*)"/);
     if (m) {
       try {
-        const t = plain(JSON.parse(`"${m[1]}"`));
+        const t = stripFooter(plain(JSON.parse(`"${m[1]}"`)));
         if (t.length >= 200) return t;
       } catch {}
     }
   }
-  const boxes = [...html.matchAll(/<(div|section|article)\b[^>]*>/gi)].filter((m) => BODY_HINT.test(m[0])).map((m) => toText(element(html, m.index!)));
+  const boxes = [...html.matchAll(/<(div|section|article)\b[^>]*>/gi)].filter((m) => BODY_HINT.test(m[0])).map((m) => stripFooter(toText(element(html, m.index!))));
   const art = html.search(/<article\b/i);
-  if (art >= 0) boxes.push(toText(element(html, art)));
+  if (art >= 0) boxes.push(stripFooter(toText(element(html, art))));
   const best = boxes.sort((a, b) => b.length - a.length)[0] ?? "";
   if (best.length >= 200) return best;
-  const ps = trimTail([...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)].map((m) => plain(m[1])).filter((t) => t.length >= 40).join("\n"));
+  const ps = stripFooter(trimTail([...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)].map((m) => plain(m[1])).filter((t) => t.length >= 40).join("\n")));
   return ps.length >= 200 ? ps : "";
 }
 

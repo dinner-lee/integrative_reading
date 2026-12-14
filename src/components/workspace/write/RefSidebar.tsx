@@ -1,5 +1,7 @@
 "use client";
 
+import { stripFooter } from "@/lib/material-preview";
+
 import type { Editor } from "@tiptap/react";
 import { BookOpen, ChevronDown, ChevronRight, ListPlus, ListTree, PanelLeftClose, Quote, Target, TextQuote } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -246,7 +248,7 @@ function MaterialItem({
           </p>
           {reason ? <p className="text-xs text-ink-2">근거: {reason}</p> : null}
           <div ref={bodyRef} className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl bg-paper-2/60 p-2.5 text-[13px] leading-relaxed text-ink-2">
-            {m.content}
+            {stripFooter(m.content)}
           </div>
           {onInsert && !SCAFFOLD_CONFIG.enabled ? (
             <div className="flex flex-wrap gap-1.5">

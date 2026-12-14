@@ -1,5 +1,7 @@
 "use client";
 
+import { stripFooter } from "@/lib/material-preview";
+
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
@@ -199,8 +201,8 @@ export function KeywordImport({ existing, onDone, topic = "", focus = "", questi
                         )}{" "}
                         {it.dup ? <Badge tone="warn">이미 있음</Badge> : null}
                       </div>
-                      <div className="line-clamp-2 text-ink-3" title={it.content}>
-                        {it.content}
+                      <div className="line-clamp-2 text-ink-3" title={stripFooter(it.content)}>
+                        {stripFooter(it.content)}
                       </div>
                     </td>
                     <td className="p-2 text-ink-2">{it.source ?? "-"}</td>

@@ -1,5 +1,7 @@
 "use client";
 
+import { stripFooter } from "@/lib/material-preview";
+
 import { ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
@@ -62,7 +64,7 @@ export function MaterialDetail({ material, onClose, stage, highlight, words }: {
     return () => { alive = false; };
   }, [want]);
   const got = fetched && material && fetched.id === material.id ? fetched : null;
-  const text = got?.text || material?.content || "";
+  const text = stripFooter(got?.text || material?.content || "");
   const hits = (Array.isArray(highlight) ? highlight : highlight ? [highlight] : []).filter((h) => h.trim());
   const ranges = marked(text, hits);
   const ws = [...new Set((words ?? []).map((w) => w.trim()).filter((w) => w.length >= 1))].sort((a, b) => b.length - a.length);

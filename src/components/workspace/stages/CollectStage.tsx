@@ -1,5 +1,9 @@
 "use client";
 
+import { previewSnippet } from "@/lib/material-preview";
+import { focusWords } from "@/lib/tips";
+import { hlSegments } from "@/lib/news-search";
+
 import { FileText, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -38,6 +42,7 @@ export function CollectStage() {
   const qft = useStorage((root) => root.qft);
   const ranked = [0, 1, 2].map((i) => { const id = qft?.selectedIds?.[i]; return (id && qft?.questions?.[id]?.text?.trim()) || ""; });
   const questions = useStorage((root) => root.memberPlans?.[userKey(viewer.role, viewer.id)]?.questions ?? "");
+  const words = [...new Set([...focusWords(focus, 5), ...ranked.flatMap((q) => focusWords(q)), ...focusWords(questions), ...(qft?.selectedIds ?? []).flatMap((id) => focusWords(qft?.questions?.[id]?.text ?? ""))])];
   const scenario = QFT_CONTENT.find((item) => item.text === focus);
   const [flash, setFlash] = useState<string | null>(null);
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
@@ -204,7 +209,7 @@ export function CollectStage() {
                 </div>
               </div>
               <span onMouseDown={(e) => e.stopPropagation()}><SourceLink url={m.url} materialId={m.id} stage="collect" className="mt-1 -ml-2.5" /></span>
-              <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-ink-2">{m.content}</p>
+              <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-ink-2">{hlSegments(previewSnippet(m.content, words).text, words).map((part, i) => part.word ? <mark key={i} className="bg-accent/15 rounded px-0.5">{part.text}</mark> : part.text)}</p>
               <div className="mt-auto flex items-center justify-between pt-3 text-[13px] text-ink-3">
                 <span>
                   {m.author?.name ?? "이름 없음"}, {m.content.length.toLocaleString()}자

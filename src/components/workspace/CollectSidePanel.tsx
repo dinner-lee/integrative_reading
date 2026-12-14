@@ -1,5 +1,7 @@
 "use client";
 
+import { previewSnippet } from "@/lib/material-preview";
+
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
@@ -214,7 +216,7 @@ export function CollectSidePanel({ plan, scenario, focus, questions, materials, 
                             <span className="shrink-0 font-mono text-[10px] tabular-nums text-ink-3">{pad3(m.no)}</span>
                             <span className="truncate text-[12.5px] font-semibold text-ink">{m.title}</span>
                           </span>
-                          <span className="block truncate text-[11.5px] text-ink-3">{m.content.replace(/\s+/g, " ").trim()}</span>
+                          <span className="block truncate text-[11.5px] text-ink-3">{previewSnippet(m.content, []).text}</span>
                         </span>
                       </button>
                     </li>

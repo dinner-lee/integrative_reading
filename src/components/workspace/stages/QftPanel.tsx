@@ -1,5 +1,7 @@
 "use client";
 
+import { stripFooter } from "@/lib/material-preview";
+
 import { LiveMap, LiveObject } from "@liveblocks/client";
 import { useMutation, useStorage } from "../live";
 import { nanoid } from "nanoid";
@@ -338,7 +340,7 @@ export function QftPanel() {
     const words = [...new Set([...focusWords(focus, 5), ...(chosen?.tags ?? []).flatMap((t) => t.split(/\s+/))])].filter((w) => w.length >= 2);
     const news = (materials ?? []).filter((m) => m.mediaType === "news" && m.content.trim());
     const pool = news.length
-      ? passages(news.map((m) => ({ title: m.title, meta: [m.source, m.publishedAt].filter(Boolean).join(" · "), url: m.url ?? undefined, text: m.content })), words)
+      ? passages(news.map((m) => ({ title: m.title, meta: [m.source, m.publishedAt].filter(Boolean).join(" · "), url: m.url ?? undefined, text: stripFooter(m.content) })), words)
       : focus.trim() ? passages([{ title: chosen ? chosen.tags.join(" · ") : "직접 쓴 상황", meta: chosen ? "가상 상황 글" : "", text: [chosen ? SCENARIO_DETAILS[chosen.id]?.background ?? "" : "", focus].join(" ") }], words) : [];
     if (!pool.length) return base;
     let i = Math.min(pool.length - 1, Math.floor(rand * pool.length));

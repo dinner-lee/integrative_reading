@@ -1,5 +1,7 @@
 "use client";
 
+import { isFooterLine } from "@/lib/material-preview";
+
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
@@ -37,7 +39,7 @@ const splitSentences = (text: string) =>
   text
     .split(/(?<=[.!?。])\s+|\n+/)
     .map((s) => s.trim())
-    .filter(Boolean);
+    .filter((s) => s && !isFooterLine(s));
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 function Highlight({ text, forms }: { text: string; forms: string[] }) {
