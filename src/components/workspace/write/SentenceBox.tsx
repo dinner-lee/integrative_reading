@@ -13,7 +13,7 @@ import { useStorage } from "../live";
 import { GO_STAGE } from "../Missing";
 import { BASKETS, useBaskets, type Item } from "../stages/Analyze2Stage";
 import { UNDO_BTN, useGone } from "../useGone";
-import { useWritePanel } from "./sentencePanel";
+import { useSentenceBoxActive, useWritePanel } from "./sentencePanel";
 
 type Target = { kind: "inline" | "before" | "after"; pos: number; blockFrom: number; blockTo: number; rect: { left: number; top: number; width: number; height: number } };
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -30,24 +30,28 @@ export function PanelSwitch() {
 }
 
 export function SentenceBox({ editor, canInsert }: { editor: Editor | null; canInsert: boolean }) {
+  const [panel] = useWritePanel();
+  const boxActive = useSentenceBoxActive();
+  const visible = panel === "sentences" && boxActive;
   const id = useId();
   const active = useSyncExternalStore(subscribeActive, () => activeId, () => null) === id;
   useEffect(() => {
+    if (!visible) return;
     activeId = id;
     notifyActive();
     return () => { if (activeId === id) { activeId = null; notifyActive(); } };
-  }, [id]);
+  }, [id, visible]);
   const { viewer } = useRoomCtx();
   const [host] = useState<HTMLDivElement | null>(() => typeof document === "undefined" ? null : document.createElement("div"));
   const [attached, setAttached] = useState(false);
   useEffect(() => {
-    if (!host) return;
+    if (!host || !visible) return;
     host.setAttribute("data-sentbox-host", "");
     document.body.appendChild(host);
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setAttached(true);
     return () => { host.remove(); };
-  }, [host]);
+  }, [host, visible]);
   const mine = useStorage((root) => (root.mySentences ?? []) as readonly MySentence[]);
   const baskets = useBaskets(canInsert);
   const [minimized, setMinimized] = useState(false);
@@ -74,14 +78,14 @@ export function SentenceBox({ editor, canInsert }: { editor: Editor | null; canI
     } catch {}
   }, [viewer.id]);
   useEffect(() => {
-    if (!active) return;
+    if (!active || !visible) return;
     lastPos.current = null;
     undoAvailable.current = false;
     if (!editor) return;
     const update = () => { if (editor.isFocused) lastPos.current = editor.state.selection.to; setBodyKey((n) => n + 1); };
     editor.on("selectionUpdate", update).on("focus", update).on("update", update);
     return () => { editor.off("selectionUpdate", update).off("focus", update).off("update", update); };
-  }, [active, editor]);
+  }, [active, visible, editor]);
   const insert = useCallback((text: string, t: Pick<Target, "kind" | "pos" | "blockFrom" | "blockTo">, via: "drag" | "button") => {
     if (!editor || !canInsert) return;
     const doc = editor.state.doc;
@@ -106,16 +110,16 @@ export function SentenceBox({ editor, canInsert }: { editor: Editor | null; canI
     }
   }, [editor]);
   useEffect(() => {
-    if (!active) return;
+    if (!active || !visible) return;
     const key = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !el?.closest("input, textarea, [contenteditable]:not([contenteditable='false'])") && undoAvailable.current && editor?.can().undo()) { e.preventDefault(); undo(); }
     };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
-  }, [active, editor, undo]);
+  }, [active, visible, editor, undo]);
   useEffect(() => {
-    if (!active || !dragText || !editor || !canInsert) return;
+    if (!active || !visible || !dragText || !editor || !canInsert) return;
     let frame = 0, renderFrame = 0, y: number | null = null, edgeSince = 0, edge = 0;
     const show = (next: Target | null) => {
       target.current = next;
@@ -148,8 +152,8 @@ export function SentenceBox({ editor, canInsert }: { editor: Editor | null; canI
     document.addEventListener("dragover", over, true); document.addEventListener("drop", drop, true); document.addEventListener("dragend", end, true);
     frame = requestAnimationFrame(tick);
     return () => { document.removeEventListener("dragover", over, true); document.removeEventListener("drop", drop, true); document.removeEventListener("dragend", end, true); cancelAnimationFrame(frame); cancelAnimationFrame(renderFrame); };
-  }, [active, dragText, editor, canInsert, insert]);
-  if (!host || !attached || !host.isConnected || !active) return null;
+  }, [active, visible, dragText, editor, canInsert, insert]);
+  if (!visible || !host || !attached || !host.isConnected || !active) return null;
   const startMove = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
     const r = box.current?.getBoundingClientRect(); if (!r) return;
