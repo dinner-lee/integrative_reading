@@ -4,7 +4,7 @@ import { Search, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { track } from "@/lib/client/logger";
 import { clsx } from "../../ui";
-import { MiningSettings } from "../analysis/MiningSettings";
+import { MiningSettings, useLdaWarmup } from "../analysis/MiningSettings";
 import { Analyze2Stage } from "./Analyze2Stage";
 
 /**
@@ -20,6 +20,7 @@ const TABS = [
 export function Analyze2Tabs() {
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("find");
   const [applied, setApplied] = useState(0);
+  useLdaWarmup(); // 들어오자마자 LDA 를 뒤에서 미리 돌려 둔다(적용 안 해도)
   // 「텍스트 마이닝 설정」 탭이 눈에 잘 안 띈다(사장님 12/11) → 이 화면에 들어올 때마다 은은한 고리(pulse), 이번에 한 번 열면 멈춘다.
   // 처음엔 localStorage 로 「한 번 열면 영원히 멈춤」이었는데, 한 번 열어 본 브라우저에선 다시는 안 떠서 「펄스 안 뜬다」가 됐다(12/11) → 저장하지 않는다.
   const [seen, setSeen] = useState(false);

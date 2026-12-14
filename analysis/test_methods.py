@@ -32,6 +32,23 @@ def test_lda_reproducible_topics_and_fallback(monkeypatch):
     assert phrase_map([], DOCS)["ldaBlocked"] == real["ldaBlocked"]  # 다른 방식일 때도 알려 준다(화면이 LDA 를 미리 막는 데 쓴다)
 
 
+def test_lda_fit_cached_across_questions_and_map_settings(tmp_path, monkeypatch):
+    """미리 돌린 LDA(4단계 들어올 때)가 질문·지도 설정이 다른 요청에서도 그대로 쓰인다 → LDA 로 바꿀 때 기다리지 않음."""
+    import cache
+    import phrases
+
+    monkeypatch.setenv("ANALYSIS_CACHE", str(tmp_path / "c.sqlite"))
+    monkeypatch.setattr(phrases, "LDA_MIN_SENTENCES", 30)
+    fits = []
+    real = phrases._lda_fit
+    monkeypatch.setattr(phrases, "_lda_fit", lambda *a: fits.append(1) or real(*a))
+    pre = phrase_map([], DOCS, settings={"method": "lda", "topics": 2})
+    n = len(fits)
+    later = phrase_map(["철근 배근은 누가 검토하나?"], DOCS, settings={"method": "lda", "topics": 2, "top": 20})
+    assert n > 0 and len(fits) == n and later["methodUsed"] == "lda" and later["topics"] == pre["topics"]
+    assert cache.stats["hit:lda-fit"] >= 1
+
+
 def test_deep_ranks_by_meaning_and_falls_back(monkeypatch):
     class Encoder:  # 「철근·거푸집·콘크리트」가 든 글은 [1,0], 나머지는 [0,1] 쪽을 가리키는 가짜 모델
         def encode(self, texts):
