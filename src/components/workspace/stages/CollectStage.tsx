@@ -209,7 +209,7 @@ export function CollectStage() {
                 </div>
               </div>
               <span onMouseDown={(e) => e.stopPropagation()}><SourceLink url={m.url} materialId={m.id} stage="collect" className="mt-1 -ml-2.5" /></span>
-              <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-ink-2">{hlSegments(previewSnippet(m.content, words).text, words).map((part, i) => part.word ? <mark key={i} className="bg-accent/15 rounded px-0.5">{part.text}</mark> : part.text)}</p>
+              <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-ink-2">{previewSnippet(m.content, words).text ? hlSegments(previewSnippet(m.content, words).text, words).map((part, i) => part.word ? <mark key={i} className="bg-accent/15 rounded px-0.5">{part.text}</mark> : part.text) : <span className="text-ink-3">본문이 꼬리말뿐이에요. 원본 사이트로 이동해서 확인해요.</span>}</p>
               <div className="mt-auto flex items-center justify-between pt-3 text-[13px] text-ink-3">
                 <span>
                   {m.author?.name ?? "이름 없음"}, {m.content.length.toLocaleString()}자
