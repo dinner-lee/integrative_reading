@@ -71,6 +71,8 @@ declare global {
       pairs?: LiveList<LiveObject<import("./src/lib/pairs").PairRow>>;
       /** 낱말 지도 「📝 내가 만든 문장」(시험용 반만 씀, 예전 방에는 없음). src/components/workspace/analysis/SentenceMaker.tsx */
       mySentences?: LiveList<LiveObject<import("./src/lib/pairs").MySentence>>;
+      /** 낱말 지도 「직접 문장 쓰기」 쓰던 글(학생 id 마다, 칠 때마다 자동 저장). src/components/workspace/analysis/SentenceMaker.tsx */
+      sentenceDrafts?: LiveMap<string, string>;
       /** 표현하기 「글로 묶기」 배치(조각 순서·접속사·문단), 글(field)마다. src/lib/wrap.ts */
       wrapPlans?: LiveMap<string, import("./src/lib/wrap").WrapPlan>;
       /** 편집기 field별 글 제목 (예전 방에는 없을 수 있음) */

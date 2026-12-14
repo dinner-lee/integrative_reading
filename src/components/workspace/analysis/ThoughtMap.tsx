@@ -473,7 +473,18 @@ export function Graph({ data, selected, select, label = "생각 지도", sphere,
         {p.dashed ? <circle data-below={p.id} cx={p.x} cy={p.y} r={radius * nodeScale} fill="none" stroke="#c4c4cf" strokeWidth={1.6 / v.scale} strokeDasharray={`${5 / v.scale} ${4 / v.scale}`} opacity={0.9} pointerEvents="none" /> : null}
         {pins?.get(p.id) && !pins.get(p.id)!.loose && !p.ghost ? <text data-pinned={p.id} x={p.x + radius * 0.62 * nodeScale} y={p.y - radius * 0.62 * nodeScale} fontSize={13 * nodeScale} textAnchor="middle" dominantBaseline="central" pointerEvents="none">📌</text> : null}
         {focusView?.id === p.id ? <circle data-focus-center={p.id} cx={p.x} cy={p.y} r={radius * nodeScale + 7 / v.scale} fill="none" stroke="#D97757" strokeWidth={4 / v.scale} pointerEvents="none"><title>한 번 더 누르면 앞 보기로 돌아가요</title><animate attributeName="opacity" values="1;0.25;1" dur="1.4s" repeatCount="indefinite" /></circle> : null}
-        {picked?.has(p.id) ? <circle data-picked={p.id} cx={p.x} cy={p.y} r={radius * nodeScale + 5 / v.scale} fill="none" stroke="#D97757" strokeWidth={4 / v.scale} pointerEvents="none" /> : null}
+        {/* 12/14 사장님 「고른 낱말 구가 좀 더 눈에 띄게 pulse 크게 강렬하게」: 굵은 주황 고리 + 밖으로 크게 퍼지는 두 겹 물결 */}
+        {picked?.has(p.id) ? (
+          <g pointerEvents="none">
+            <circle data-picked={p.id} cx={p.x} cy={p.y} r={radius * nodeScale + 5 / v.scale} fill="none" stroke="#FF7A45" strokeWidth={6 / v.scale} style={{ filter: "drop-shadow(0 0 6px rgba(255,122,69,.9))" }} />
+            {[0, 0.6].map((d) => (
+              <circle key={d} className="motion-reduce:hidden" cx={p.x} cy={p.y} r={radius * nodeScale + 5 / v.scale} fill="none" stroke="#FF7A45" strokeWidth={5 / v.scale}>
+                <animate attributeName="r" values={`${radius * nodeScale + 5 / v.scale};${radius * nodeScale + 30 / v.scale}`} dur="1.2s" begin={`${d}s`} repeatCount="indefinite" />
+                <animate attributeName="opacity" values="0.95;0" dur="1.2s" begin={`${d}s`} repeatCount="indefinite" />
+              </circle>
+            ))}
+          </g>
+        ) : null}
         {sphere && made.get(p.text) ? <g data-made={p.id} pointerEvents="none" opacity={m.opacity.get(p.id) ?? 1}><title>{`이 낱말로 만든 문장 ${made.get(p.text)}개`}</title><circle cx={p.x + radius * nodeScale * 0.72} cy={p.y - radius * nodeScale * 0.72} r={8 / v.scale} fill="#292933" stroke="#D97757" strokeWidth={1.5 / v.scale} /><text x={p.x + radius * nodeScale * 0.72} y={p.y - radius * nodeScale * 0.72} textAnchor="middle" dominantBaseline="central" fontSize={10 / v.scale} fontWeight={700} fill="#ffffff">{made.get(p.text)}</text></g> : null}
         {p.ghost ? <title>{`숨긴 낱말 「${p.text}」 — 누르면 되살릴 수 있어요`}</title> : null}
         {(sphere || shownLabels.has(p.id)) && !emphasis && !p.ghost ? (

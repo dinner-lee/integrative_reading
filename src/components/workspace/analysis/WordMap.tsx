@@ -352,6 +352,11 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
       const hits = [...new Map(parts.flatMap((d) => d.hits).map((h) => [`${h.materialId}:${h.sentenceNumber}`, h])).values()];
       return { term, text: parts.map((d) => d.text).join(" · "), count: hits.length, forms: parts.flatMap((d) => d.forms), hits, pairs: [], influence: 0, distinct: 0, topic: null, words: parts.map((d) => ({ text: d.text, forms: [d.text, ...d.forms], hits: d.hits })) };
     }
+    if (term.startsWith("c:")) {
+      // 직접 친 말(지도에 없는 말): 지도 낱말들의 문장에서 그 글이 든 문장(띄어쓰기·기호 무시)
+      const w = customWord(term.slice(2), data?.nodes.flatMap((x) => x.hits) ?? []);
+      return { term, text: w.text, count: w.hits.length, forms: w.forms, hits: w.hits.map((h) => ({ ...h, title: byId.get(h.materialId)?.title })), pairs: [], influence: 0, distinct: 0, topic: null };
+    }
     const n = data?.nodes.find((x) => x.id === term);
     if (!n || !data) return undefined;
     const sc = scores.get(n.id);
@@ -367,6 +372,17 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   // 떠 있는 상세 창(작업 공간 최상위)이 쓸 것을 매번 넘기고, 이 화면을 떠나면 거둔다
   useEffect(() => { setDetailLive(liveCtx); });
   useEffect(() => () => setDetailLive(null), []);
+  // 「관련 문장 보기」 창이 열려 있는 동안 낱말을 더 고르거나 빼면 그 창도 같이 바뀐다
+  const relTerm = picked.length === 1 ? picked[0] : MULTI + picked.join("\u0001");
+  const [related, setRelated] = useState(false);
+  const [pickH, setPickH] = useState(92); // 고른 낱말 줄 높이(지도 맞춤이 그 밑으로)
+  useEffect(() => {
+    if (!related || !compose) return;
+    if (!picked.length) return closeUnpinned();
+    const d = !docked && detail.wins.some((w) => !w.pinned) ? dataOf(relTerm) : undefined; // 창을 닫았으면 그만 따라간다
+    if (d) openDetail(d);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [relTerm]);
   if (!materials.length) return <Notice className="m-3">자료가 아직 없어요. 「자료 불러오기」로 뉴스를 찾아 넣어 주세요.</Notice>;
   if (state.req !== request) return <p className="m-4 flex items-center gap-2 text-sm text-ink-3"><Spinner /> 함께 나온 말을 세는 중… <Elapsed typical="2~5초" /></p>;
   if (state.error || !data || !graph) return <Notice tone="bad" className="m-3">{state.error}</Notice>;
@@ -528,7 +544,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             onPin={(id, at, from) => { const was = pins.get(id); pin(id, at, was && !was.loose ? was : { ...from, loose: true }); track("analyze2.wordmap_pin", { term: id }, { stage: "analyze" }); }}
             onReset={resetLayout}
             resetKey={resetKey}
-            fitInset={compose ? { ...fitInset, top: 100 } : fitInset} // 「문장 만들기」 고른 낱말 줄 밑에도 구가 깔리지 않게
+            fitInset={compose ? { ...fitInset, top: 54 + pickH + 8 } : fitInset} // 「문장 만들기」 고른 낱말 줄 밑에도 구가 깔리지 않게
             faded={faded}
             picked={compose ? pickedSet : multiIds.length ? new Set(multiIds) : undefined}
             onContext={canHide ? (n, x, y) => setMenu({ id: n.id, text: n.text, x, y, ghost: n.ghost }) : undefined}
@@ -571,7 +587,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
                 Ctrl(⌘)을 누른 채 누르면 여러 개 고를 수 있어요
               </motion.p>
             ) : null}
-            {compose ? <PickBar key="pickbar" words={pickedWords} linked={linked} all={data.nodes} onAdd={addPick} onAddText={(t) => addPick(`c:${t}`)} onRemove={(id) => setPicked((cur) => cur.filter((x) => x !== id))} onClear={() => setPicked([])} onOpen={() => { setChooser(true); track("wordsentence.open", { words: pickedWords.map((w) => w.text), linked }, { stage: "analyze" }); }} below={tapHint ? <span data-testid="wordmap-compose-hint" className="pointer-events-none absolute left-1 top-full mt-2 flex items-center gap-1 rounded-full bg-[#292933] px-2.5 py-1 text-[11.5px] font-semibold text-[#ffb59a] shadow-lg ring-1 ring-[#D97757] animate-[wm-pulse_1.4s_ease-out_infinite] motion-reduce:animate-none"><ArrowDown size={13} aria-hidden className="animate-bounce motion-reduce:animate-none" />낱말 구 아무거나 눌러 보세요</span> : null} /> : null}
+            {compose ? <PickBar key="pickbar" words={pickedWords} linked={linked} all={data.nodes} onAdd={addPick} onAddText={(t) => addPick(`c:${t}`)} onRemove={(id) => setPicked((cur) => cur.filter((x) => x !== id))} onClear={() => setPicked([])} onHeight={setPickH} onRelated={() => { setChooser(false); setRelated(true); go(relTerm); track("wordsentence.related", { words: pickedWords.map((w) => w.text) }, { stage: "analyze" }); }} onOpen={() => { closeUnpinned(); setRelated(false); setChooser(true); track("wordsentence.open", { words: pickedWords.map((w) => w.text), linked }, { stage: "analyze" }); }} below={tapHint ? <span data-testid="wordmap-compose-hint" className="pointer-events-none absolute left-1 top-full mt-2 flex items-center gap-1 rounded-full bg-[#292933] px-2.5 py-1 text-[11.5px] font-semibold text-[#ffb59a] shadow-lg ring-1 ring-[#D97757] animate-[wm-pulse_1.4s_ease-out_infinite] motion-reduce:animate-none"><ArrowDown size={13} aria-hidden className="animate-bounce motion-reduce:animate-none" />낱말 구 아무거나 눌러 보세요</span> : null} /> : null}
           </AnimatePresence>
           {chooser ? <SentenceChooser open={chooser} onClose={() => setChooser(false)} words={pickedWords} byId={byId} question={question ?? ""} onRemoveWord={(id) => setPicked((cur) => cur.filter((x) => x !== id))} /> : null}
         </div>

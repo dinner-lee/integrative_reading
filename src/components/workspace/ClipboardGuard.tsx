@@ -24,6 +24,8 @@ function save(text: string, html?: string) {
   try { sessionStorage.setItem(KEY, JSON.stringify(clip)); } catch { /* 메모리 값으로 충분 */ }
 }
 let mem: Clip | null = null;
+/** 사이트 클립보드(앱 안 「📋 복사」·⌘C 로 넣은 글) — 문장 쓰기 칸의 「붙여넣기」 말풍선이 쓴다 */
+export const readSiteClip = () => load();
 function load(): Clip | null {
   if (mem) return mem;
   try { const raw = sessionStorage.getItem(KEY); return raw ? (JSON.parse(raw) as Clip) : null; } catch { return null; }

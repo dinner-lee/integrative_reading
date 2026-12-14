@@ -88,7 +88,7 @@ export function openDetail(d: DetailData) {
 }
 
 /** 12/14 사장님 「새끼 문장 모음 창 높이·폭도 낱말 지도 크기랑 맞춰」: 지도 창 옆 자리(같은 위·같은 높이, 폭은 지도만큼·남은 자리까지) */
-function besideMap(): Geom | null {
+export function besideMap(): Geom | null {
   const map = document.querySelector("[data-testid=wordmap-window]")?.getBoundingClientRect();
   if (!map || map.height < MIN_H) return null;
   const left = map.left - 16, right = window.innerWidth - map.right - 16;
@@ -206,9 +206,34 @@ function HitItem({ h, forms, ctx, note }: { h: DetailHit; forms: string[]; ctx: 
             </button>
           ) : null}
           <SourceLink dark url={material?.url} materialId={material?.id} stage="analyze" className="px-2 py-0.5 text-[12px]" />
+          <CopyButton text={h.sentence} />
         </div>
       ) : null}
     </li>
+  );
+}
+
+/** 📋 문장 복사 — ClipboardGuard 가 진짜 글을 사이트 클립보드에 두므로 앱 안 글칸에는 ⌘V·「붙여넣기」 말풍선으로 들어간다 */
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(0);
+  useEffect(() => {
+    if (!done) return;
+    const t = window.setTimeout(() => setDone(0), 1600);
+    return () => window.clearTimeout(t);
+  }, [done]);
+  const copy = () => {
+    // 지킴이가 사이트 클립보드에 먼저 저장하므로 시스템 클립보드가 거절해도 앱 안에선 붙여넣을 수 있다
+    void navigator.clipboard?.writeText(text).catch(() => {});
+    setDone(Date.now());
+    track("wordsentence.copy", { len: text.length }, { stage: "analyze" });
+  };
+  return (
+    <span className="relative ml-auto">
+      <button type="button" data-testid="hit-copy" onClick={copy} aria-label="문장 복사" title="이 문장 복사 — 문장 쓰기 칸에 붙여 넣을 수 있어요" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[14px] hover:bg-[#454552]">{done ? "✓" : "📋"}</button>
+      <AnimatePresence>
+        {done ? <motion.span key={done} data-testid="copy-toast" role="status" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="pointer-events-none absolute bottom-full right-0 mb-1 whitespace-nowrap rounded-full bg-[#59a14f] px-2 py-0.5 text-[11.5px] font-semibold text-white shadow-lg">복사됨</motion.span> : null}
+      </AnimatePresence>
+    </span>
   );
 }
 
@@ -308,7 +333,7 @@ export function WordDetailWindows({ viewerId }: { viewerId: string }) {
     // 자료 창(Modal)이 열려 있을 때와, 낱말 지도의 다른 구를 누를 때(내용만 바뀜)는 빼고.
     const onDown = (e: PointerEvent) => {
       const t = e.target as Element | null;
-      if (document.documentElement.dataset.modal === "open" || t?.closest?.("[data-word-detail], [data-testid=wordmap] svg g[role=button]")) return;
+      if (document.documentElement.dataset.modal === "open" || t?.closest?.("[data-word-detail], [data-testid=wordmap] svg g[role=button], [data-testid=sentence-pickbar]")) return;
       closeUnpinned();
     };
     window.addEventListener("resize", onResize);
