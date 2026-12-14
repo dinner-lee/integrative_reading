@@ -171,8 +171,8 @@ function Chips({ label, words, onChange, pending, onPending, placeholder, disabl
     onPending("");
   };
   return (
-    <label className={clsx("relative flex min-h-10 min-w-0 flex-1 cursor-text flex-wrap items-center gap-1.5 rounded-[var(--radius)] border bg-surface px-2.5 py-1.5 text-sm focus-within:border-accent", tone === "bad" ? "border-bad/40" : "border-line", disabled && "opacity-60")}>
-      <span className={clsx("shrink-0 text-[12.5px] font-semibold", tone === "bad" ? "text-bad" : "text-ink-2")}>{label}</span>
+    <label className={clsx("relative flex min-w-0 flex-1 cursor-text flex-wrap items-center gap-1.5 rounded-[var(--radius)] bg-surface px-2.5 py-1.5 text-sm", tone === "bad" ? "min-h-10 border border-bad/25 focus-within:border-accent" : "min-h-11 border-2 border-accent focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_oklab,var(--accent)_18%,transparent)]", disabled && "opacity-60")}>
+      <span className={clsx("shrink-0", tone === "bad" ? "text-[12px] font-semibold text-bad" : "text-[14px] font-bold text-ink")}>{label}</span>
       {words.map((w) => (
         <span key={w} className={clsx("inline-flex items-center gap-0.5 rounded-full py-0.5 pl-2.5 pr-1 text-[13px]", tone === "bad" ? "bg-bad-soft text-bad" : "bg-accent/12 text-ink")}>
           {w}
@@ -194,7 +194,7 @@ function Chips({ label, words, onChange, pending, onPending, placeholder, disabl
           else if (e.key === "Backspace" && !pending && words.length) onChange(words.slice(0, -1));
         }}
         onBlur={() => pending.trim() && add(pending)}
-        className="min-w-[7rem] flex-1 bg-transparent py-0.5 outline-none placeholder:text-ink-3"
+        className={clsx("min-w-[7rem] flex-1 bg-transparent py-0.5 outline-none placeholder:text-ink-3", tone === "bad" && "text-[13px]")}
       />
     </label>
   );
