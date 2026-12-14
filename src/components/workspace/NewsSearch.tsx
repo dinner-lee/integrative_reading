@@ -271,7 +271,10 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
     return { main: batch.main.map((i) => i + start), low: batch.low.map((i) => i + start), sc: batch.sc };
   });
   const view = { main: batches.flatMap((b) => b.main), low: batches.flatMap((b) => b.low), sc: batches.flatMap((b) => b.sc) };
-  const batchStarts = new Set(batches.slice(1).map((b) => b.main[0] ?? b.low[0]).filter((i) => i !== undefined));
+  const batchStarts = new Map(batches.slice(1).flatMap((b, n) => {
+    const first = b.main[0] ?? b.low[0];
+    return first === undefined ? [] : [[first, { count: (items ?? []).slice(boundaries[n + 1], boundaries[n + 2]).filter((it) => !it.dup).length, last: n === batches.length - 2 }] as const];
+  }));
   useLayoutEffect(() => {
     if (scrollBatch === null) return;
     const batch = batches[scrollBatch];
@@ -557,7 +560,8 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
               ))}
             </span>
             <span data-testid="news-picked">
-              {items.length}건 중 <b className="text-ink">{picked.size}건</b> 골랐어요
+              {view.main.length + (showLow ? view.low.length : 0)}건 중 <b className="text-ink">{picked.size}건</b> 골랐어요
+              {!showLow && view.low.length ? ` (관련 낮음 ${view.low.length}건 접힘)` : ""}
               {items.length - selectable.length ? ` · 이미 있음 ${items.length - selectable.length}건` : ""}
               <span className="ml-2 text-[12px] text-ink-3">⇧ 누르고 클릭하면 범위로 골라요</span>
             </span>
@@ -574,7 +578,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
               const m = view.sc[i] && hitMatch(view.sc[i], qWords, synWords);
               return (
                 <li key={it.url} data-row={i} className={clsx("p-2.5", it.dup && "opacity-55", i === current && "bg-accent/6")}>
-                  {batchStarts.has(i) ? <div data-testid="news-new-batch" className="mb-2 flex items-center gap-2 text-[12px] text-accent"><span className="h-px flex-1 bg-current opacity-30" />여기부터 새 20건<span className="h-px flex-1 bg-current opacity-30" /></div> : null}
+                  {batchStarts.has(i) ? <div data-testid="news-new-batch" className="mb-2 flex items-center gap-2 text-[12px] text-accent"><span className="h-px flex-1 bg-current opacity-30" />여기부터 새 {batchStarts.get(i)!.count}건{batchStarts.get(i)!.last && s.next === null ? <small>(더 없음)</small> : null}<span className="h-px flex-1 bg-current opacity-30" /></div> : null}
                   <div className="flex items-start gap-3">
                   <input
                     type="checkbox"
