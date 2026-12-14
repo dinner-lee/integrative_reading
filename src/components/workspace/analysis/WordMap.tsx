@@ -681,13 +681,16 @@ const MIN_H = 220;
 const basketLeft = () => {
   if (typeof document === "undefined") return 0;
   const r = document.querySelector("[data-testid=basket-aside]")?.getBoundingClientRect();
-  return r && r.width > 0 && r.left > window.innerWidth / 2 ? Math.round(r.left) : 0;
+  // 분석 → 조직·표현으로 가도 지도 자리·크기는 그대로: 바구니가 없는 단계는 마지막으로 본 바구니 자리를 쓴다
+  if (r && r.width > 0) keptBasketLeft = r.left > window.innerWidth / 2 ? Math.round(r.left) : 0;
+  return keptBasketLeft;
 };
+let keptBasketLeft = 0;
 const FLOAT_WIN = (): Win => {
   if (typeof window === "undefined") return { r: 16, b: 48, w: 420, h: 320, mode: "win" };
   const W = window.innerWidth, H = window.innerHeight, bl = basketLeft();
   const mode: WinMode = W < 900 ? "min" : "win";
-  if (!bl) return { r: Math.max(16, W - 420 - 16), b: 48, w: 420, h: 320, mode };
+  if (!bl) return { r: 16, b: 48, w: 420, h: 320, mode };
   const w = Math.min(560, bl - 32), h = Math.min(420, H - 48 - 100);
   return { r: W - (bl - 16), b: 48, w: Math.max(w, MIN_W), h: Math.max(h, MIN_H), mode: w < MIN_W ? "min" : mode };
 };
