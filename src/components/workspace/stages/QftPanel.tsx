@@ -65,9 +65,9 @@ function ScenarioCard({ x, chosen, disabled, onPick }: { x: (typeof QFT_CONTENT)
       <div className="min-w-0 flex-1">
         <p className="font-semibold">{x.tags.join(" · ")} <span className="ml-1 rounded-full bg-paper-2 px-2 py-0.5 text-[11px] font-medium text-ink-3">가상 상황</span></p>
         <p className="mt-1 leading-relaxed text-ink-2">{detail?.card ?? sentences[0]}</p>
-        <div className="mt-2 flex flex-wrap gap-2 text-[13px]">
-          <button type="button" disabled={disabled} aria-pressed={chosen} onClick={onPick} className={`cursor-pointer rounded-full border px-3 py-1 disabled:cursor-default ${chosen ? "border-accent bg-surface font-semibold" : "border-line bg-paper-2"}`}>{chosen ? "✓ 고른 상황" : "이 상황 고르기"}</button>
-          <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="cursor-pointer rounded-full border border-line bg-surface px-3 py-1">자세히 보기 <span aria-hidden className={`inline-block transition-transform duration-200 ${open ? "rotate-180" : ""}`}>▾</span></button>
+        <div className="mt-2 flex flex-nowrap gap-2 text-[13px]">
+          <button type="button" disabled={disabled} aria-pressed={chosen} onClick={onPick} className={`cursor-pointer rounded-full border px-2.5 py-1 disabled:cursor-default ${chosen ? "border-accent bg-surface font-semibold" : "border-line bg-paper-2"}`}>{chosen ? "✓ 고른 상황" : "이 상황 고르기"}</button>
+          <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="cursor-pointer rounded-full border border-line bg-surface px-2.5 py-1">자세히 보기 <span aria-hidden className={`inline-block transition-transform duration-200 ${open ? "rotate-180" : ""}`}>▾</span></button>
         </div>
       </div>
     </div>
@@ -312,10 +312,10 @@ export function QftPanel() {
   </span>;
   /** 포스트잇 카드: 맨 위에 칸 옮기기(지금 칸은 눌린 모양), 글 아래 💡 Tip, 맨 아래 가운데 1·2·3위 */
   const card = (q: (typeof questions)[number]) => <DraggableItem key={q.id} id={q.id} layoutId={`qft-${q.id}`} enabled={editable} handlers={drag.handlers(q.id)} className="my-2 rounded-xl border border-line bg-surface p-3">
-    {editable && <div data-card-moves className="mb-2 flex flex-wrap gap-1.5 text-xs">{([ ["", "↩ 질문 모음으로"], ["closed", "닫힌 질문"], ["open", "열린 질문"] ] as const).filter(([id]) => id !== "" || q.mark !== "").map(([id, label]) => {
+    {editable && <div data-card-moves className="@container mb-2 flex flex-nowrap gap-1.5 text-xs">{([ ["", "↩ 질문 모음으로"], ["closed", "닫힌 질문"], ["open", "열린 질문"] ] as const).filter(([id]) => id !== "" || q.mark !== "").map(([id, label]) => {
       const on = id !== "" && q.mark === id;
-      const b = <button type="button" key={id} aria-pressed={id ? on : undefined} className={`cursor-pointer whitespace-nowrap rounded border px-2 py-1 ${on ? "border-accent bg-accent-soft font-semibold text-accent" : "border-line"}`} onClick={() => move(q.id, id)}>{label}</button>;
-      return id ? <Hint fit key={id} wrap tip={KIND_HINT[id]}>{b}</Hint> : b;
+      const b = <button type="button" key={id} aria-pressed={id ? on : undefined} aria-label={id ? undefined : "질문 모음으로"} className={`min-w-0 shrink cursor-pointer whitespace-nowrap rounded border px-1.5 py-1 @[22rem]:px-2 ${on ? "border-accent bg-accent-soft font-semibold text-accent" : "border-line"}`} onClick={() => move(q.id, id)}>{id ? label : <><span className="@[22rem]:hidden">↩ 모음</span><span className="hidden @[22rem]:inline">{label}</span></>}</button>;
+      return id ? <Hint fit key={id} wrap className="min-w-0 shrink" tip={KIND_HINT[id]}>{b}</Hint> : b;
     })}</div>}
     <p>{q.text}</p><p className="text-xs text-ink-3">{q.authorName}{q.parentId ? ` · 원본에서 바꾼 질문: ${all.find((item) => item.id === q.parentId)?.text ?? ""}` : ""}</p>
     <QuestionKindTip text={q.text} mark={q.mark} />
