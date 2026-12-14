@@ -72,11 +72,12 @@ export function Analyze2Tabs() {
             {t.label}
             {t.key === "settings" && !seen ? (
               <>
-                {/* 2초마다 천천히 퍼졌다 사라지는 고리. 움직임 줄이기 설정이면 고리는 멈추고 작은 점만 */}
+                {/* 1.6초마다 퍼졌다 사라지는 고리(12/14 사장님 「펄스 좀 더 강하게」 → 두께 3px·불투명·더 멀리·번짐 + 두 번째 고리 엇박자). 움직임 줄이기 설정이면 고리는 숨기고 점만 */}
                 {/* ponytail: animate-ping 은 2배로 커져 알약에는 너무 커서 작은 keyframes 를 여기 둔다. globals.css 를 쓸 수 있게 되면 그리로 옮긴다. */}
-                <style>{"@keyframes a2-pulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(1.12,1.35);opacity:0}}"}</style>
-                <span aria-hidden data-testid="settings-pulse" className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-primary/70 [animation:a2-pulse_2s_ease-out_infinite] motion-reduce:hidden" />
-                <span aria-hidden data-testid="settings-pulse-dot" className="absolute right-2 top-1.5 size-2 rounded-full bg-primary" />
+                <style>{"@keyframes a2-pulse{0%{transform:scale(1);opacity:1;box-shadow:0 0 0 0 color-mix(in srgb,var(--color-primary) 55%,transparent)}70%{opacity:.25}100%{transform:scale(1.22,1.7);opacity:0;box-shadow:0 0 18px 6px color-mix(in srgb,var(--color-primary) 0%,transparent)}}@keyframes a2-dot{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--color-primary) 60%,transparent)}50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--color-primary) 0%,transparent)}}"}</style>
+                <span aria-hidden data-testid="settings-pulse" className="pointer-events-none absolute inset-0 rounded-full ring-[3px] ring-primary [animation:a2-pulse_1.6s_ease-out_infinite] motion-reduce:hidden" />
+                <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-primary/80 [animation:a2-pulse_1.6s_ease-out_0.8s_infinite] motion-reduce:hidden" />
+                <span aria-hidden data-testid="settings-pulse-dot" className="absolute right-1.5 top-1 size-2.5 rounded-full bg-primary ring-2 ring-surface [animation:a2-dot_1.6s_ease-out_infinite] motion-reduce:animate-none" />
               </>
             ) : null}
           </button>

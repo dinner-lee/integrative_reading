@@ -20,9 +20,10 @@ import { useScopedMaterials } from "../Space";
 import { CollectSidePanel, pad3 } from "../CollectSidePanel";
 import { SourceLink } from "../SourceLink";
 import type { Material } from "../types";
+import { api } from "@/lib/client/api";
 
 export function CollectStage() {
-  const { canEdit, viewer, groupId } = useRoomCtx();
+  const { canEdit, viewer, groupId, space } = useRoomCtx();
   // 개별 생성이면 이 공간 주인이 모은 자료 + 선생님이 준 자료만
   const { materials, error, notify, scopedTo } = useScopedMaterials();
   const [filter, setFilter] = useState<"all" | "mine">("all");
@@ -57,6 +58,24 @@ export function CollectStage() {
     flashTimer.current = window.setTimeout(() => setFlash(null), 1600);
   }
   const onlineCount = (materials ?? []).filter((m) => m.isOnline).length;
+
+  // LDA(주제 비율)를 쓸 수 있는 양인지 — 기준은 분석 서버 phrases.py 의 LDA_MIN_SENTENCES 한 곳(낱말 지도 응답의 sentences·ldaMinSentences 로 받는다).
+  // 묶기·낱말 지도와 같은 요청이라 분석 서버 캐시를 같이 쓴다. 못 받으면(예시 화면·서버 꺼짐) 안내 없이 둔다.
+  const [lda, setLda] = useState<{ sentences: number; min: number } | null>(null);
+  const ldaIds = (materials ?? []).map((m) => m.id).join(",");
+  useEffect(() => {
+    if (!ldaIds) return;
+    const controller = new AbortController();
+    const t = window.setTimeout(() => {
+      api<{ sentences?: number; ldaMinSentences?: number }>("/api/phrase-map", { method: "POST", json: { questions: [], materialIds: ldaIds.split(","), personal: space.kind === "personal" }, signal: controller.signal })
+        .then((r) => setLda(typeof r.sentences === "number" && typeof r.ldaMinSentences === "number" ? { sentences: r.sentences, min: r.ldaMinSentences } : null))
+        .catch(() => { /* 안내 없이 */ });
+    }, 600); // 자료를 연달아 넣을 때 매번 부르지 않게
+    return () => { window.clearTimeout(t); controller.abort(); };
+  }, [ldaIds, space.kind]);
+  const ldaCount = materials?.length ?? 0;
+  // 기사 몇 개 더 = 모자란 문장 ÷ 지금 자료 한 개의 평균 문장 수(올림)
+  const ldaMore = lda && ldaCount && lda.sentences < lda.min ? Math.max(1, Math.ceil((lda.min - lda.sentences) / Math.max(1, lda.sentences / ldaCount))) : 0;
 
   // 바로 지우고 되돌릴 기회를 준다 (확인 창은 되돌릴 수 없는 일에만). 여러 개 고르기·오른쪽 클릭 메뉴도 여기서
   const pick = useMaterialSelect({
@@ -125,6 +144,17 @@ export function CollectStage() {
         </div>
       ) : null}
 
+      {lda && ldaCount ? (
+        <Notice tone={ldaMore ? "warn" : "ok"} className="mb-4">
+          <span data-testid="lda-gate" data-ok={ldaMore ? "false" : "true"}>
+            {ldaMore ? (
+              <>⚠️ <b>기사 개수가 부족해요.</b> LDA(주제 비율)를 하려면 자료에 문장이 <b>{lda.min}개</b> 이상 있어야 해요. 지금 자료 {ldaCount}개 · 문장 {lda.sentences}개 — 기사를 <b>{ldaMore}개쯤 더</b> 모아 주세요.</>
+            ) : (
+              <>✓ LDA(주제 비율)를 쓸 수 있어요 — 지금 자료 {ldaCount}개 · 문장 {lda.sentences}개 (기준 {lda.min}개)</>
+            )}
+          </span>
+        </Notice>
+      ) : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
       {deleteError ? <Notice tone="bad" className="mb-3">{deleteError}</Notice> : null}
 
