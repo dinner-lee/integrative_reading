@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { clsx } from "../../ui";
+import { Hint } from "../analysis/Hint";
 
 // 고른 조각의 채움 색(흰 글자 대비 4.5:1 이상, 밝은·어두운 화면 공통)
 const FILL: Record<string, string> = { use: "bg-[#1a7f4b]", other: "bg-[#b45309]", more: "bg-[#2563c9]" };
@@ -72,6 +73,7 @@ export function BasketAddButton<B extends string>({ options, value, onPick, dark
   const cur = options.find((o) => o.key === value);
   return (
     <>
+      <Hint wrap tip={<BasketHint />}>
       <button
         ref={btn}
         type="button"
@@ -79,7 +81,6 @@ export function BasketAddButton<B extends string>({ options, value, onPick, dark
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={toggle}
-        title={cur ? "다른 칸으로 옮기거나 풀 수 있어요" : "이 문장을 바구니에 넣어요"}
         className={clsx(
           "flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold transition-colors duration-200",
           cur ? clsx(FILL[cur.key] ?? "bg-accent", "border-transparent text-white") : dark ? "border-[#6b6b78] text-gray-100 hover:bg-[#454552]" : "border-line-strong text-ink-2 hover:bg-paper-2",
@@ -88,6 +89,7 @@ export function BasketAddButton<B extends string>({ options, value, onPick, dark
         {cur ? <><Check size={12} strokeWidth={3} aria-hidden />{cur.label.replace(/^\S+\s+/, "")}에 담음</> : <>🧺 바구니에 넣기</>}
         <ChevronDown size={11} aria-hidden className={clsx("transition-transform duration-200", open && "rotate-180")} />
       </button>
+      </Hint>
       {typeof document !== "undefined" ? createPortal(
         <AnimatePresence>
           {open && pos ? (
@@ -121,4 +123,16 @@ export function BasketAddButton<B extends string>({ options, value, onPick, dark
       ) : null}
     </>
   );
+}
+
+function BasketHint() {
+  const [failedImage, setFailedImage] = useState(false);
+  const [loadedImage, setLoadedImage] = useState(false);
+  return <>
+    고른 문장을 근거 바구니에 모아 두고, 조직하기·표현하기에서 꺼내 써요.
+    {!failedImage && (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src="/guide/basket_hint.png" alt="바구니 위치 안내" onLoad={() => setLoadedImage(true)} onError={() => setFailedImage(true)} className={clsx("mt-2 w-full rounded-md border border-line", loadedImage ? "block" : "hidden")} />
+    )}
+  </>;
 }
