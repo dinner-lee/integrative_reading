@@ -14,6 +14,14 @@ export const MAX_NEWS = 20;
 /** 검색 한 번에 받을 수 있는 쪽 수(쪽마다 약 10건 → 최대 약 100건). 「다음 20건」도 이 안에서만 */
 export const MAX_PAGES = 10;
 
+export function moveItem<T>(list: T[], from: number, slot: number): T[] {
+  const next = [...list];
+  if (from < 0 || from >= list.length) return next;
+  const [item] = next.splice(from, 1);
+  next.splice(slot > from ? slot - 1 : slot, 0, item);
+  return next;
+}
+
 const tag = (xml: string, name: string) => plain(xml.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`))?.[1]);
 
 /** 그림 주소를 https 로(http 는 혼합 콘텐츠로 막힌다). 주소가 아니면 null. 파일은 복사하지 않고 주소만 쓴다. */

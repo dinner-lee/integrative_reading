@@ -5,7 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 import { api } from "@/lib/client/api";
 import { markDuplicates } from "@/lib/keyword-import";
 import { stripParticle } from "@/lib/korean-particles";
-import { MAX_NEWS, MAX_PAGES, buildNewsQuery, hitMatch, hlSegments, hlSentences, orderHits, queryWords, hasAllWords, variantQueries, type NewsHit } from "@/lib/news-search";
+import { MAX_NEWS, MAX_PAGES, buildNewsQuery, hitMatch, hlSegments, hlSentences, moveItem, orderHits, queryWords, hasAllWords, variantQueries, type NewsHit } from "@/lib/news-search";
 import { Badge, Button, Collapse, Modal, Notice, Spinner, clsx } from "../ui";
 import type { Material } from "./types";
 import { SearchSuggestions } from "./SearchSuggestions";
@@ -202,22 +202,33 @@ function Bubble({ children, onClose, at = "below", className, testid }: { childr
 function Chips({ label, words, onChange, pending, onPending, placeholder, disabled, tone, autoFocus, bubble, inputRef }: { label: string; words: string[]; onChange: (w: string[]) => void; pending: string; onPending: (s: string) => void; placeholder: string; disabled?: boolean; tone?: "bad"; autoFocus?: boolean; bubble?: ReactNode; inputRef?: React.Ref<HTMLInputElement> }) {
   const id = useId();
   const [dragged, setDragged] = useState<number | null>(null);
-  const [drop, setDrop] = useState<{ index: number; after: boolean } | null>(null);
+  const [slot, setSlot] = useState<number | null>(null);
   const add = (raw: string) => {
     const fresh = raw.split(",").map((w) => w.trim()).filter((w) => w && !words.includes(w));
     if (fresh.length) onChange([...words, ...fresh].slice(0, 12));
     onPending("");
   };
   return (
-    <label htmlFor={id} className={clsx("relative flex min-w-0 flex-1 cursor-text flex-wrap items-center gap-1.5 rounded-[var(--radius)] bg-surface px-2.5 py-1.5 text-sm", tone === "bad" ? "min-h-10 border border-bad/25 focus-within:border-accent" : "min-h-11 border-2 border-accent focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_oklab,var(--accent)_18%,transparent)]", disabled && "opacity-60")}>
+    <label htmlFor={id} className={clsx("relative flex min-w-0 flex-1 cursor-text flex-wrap items-center gap-1.5 rounded-[var(--radius)] bg-surface px-2.5 py-1.5 text-sm", tone === "bad" ? "min-h-10 border border-bad/25 focus-within:border-accent" : "min-h-11 border-2 border-accent focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_oklab,var(--accent)_18%,transparent)]", disabled && "opacity-60")}
+      onDragOver={(e) => {
+        if (disabled || dragged === null) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        const chips = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("[data-chip-index]"));
+        const index = chips.findIndex((chip) => {
+          const rect = chip.getBoundingClientRect();
+          return rect.top > e.clientY || (e.clientY >= rect.top && e.clientY <= rect.bottom && e.clientX < rect.left + rect.width / 2);
+        });
+        setSlot(index === -1 ? words.length : index);
+      }}
+      onDrop={(e) => { e.preventDefault(); if (dragged !== null && slot !== null) onChange(moveItem(words, dragged, slot)); setDragged(null); setSlot(null); }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSlot(null); }}>
       <span className={clsx("shrink-0", tone === "bad" ? "text-[12px] font-semibold text-bad" : "text-[14px] font-bold text-ink")}>{label}</span>
       {words.map((w, index) => (
-        <span key={w} draggable={!disabled} title="끌어서 순서 바꾸기"
+        <span key={w} data-chip-index={index} draggable={!disabled} title="끌어서 순서 바꾸기"
           onDragStart={(e) => { setDragged(index); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", w); }}
-          onDragOver={(e) => { if (disabled || dragged === null) return; e.preventDefault(); const rect = e.currentTarget.getBoundingClientRect(); setDrop({ index, after: e.clientX >= rect.left + rect.width / 2 }); }}
-          onDrop={(e) => { e.preventDefault(); if (disabled || dragged === null) return; const rect = e.currentTarget.getBoundingClientRect(); const target = index + (e.clientX >= rect.left + rect.width / 2 ? 1 : 0); const next = [...words]; const [word] = next.splice(dragged, 1); next.splice(target > dragged ? target - 1 : target, 0, word); onChange(next); setDragged(null); setDrop(null); }}
-          onDragEnd={() => { setDragged(null); setDrop(null); }}
-          className={clsx("relative inline-flex cursor-grab items-center gap-0.5 rounded-full py-0.5 pl-2.5 pr-1 text-[13px]", tone === "bad" ? "bg-bad-soft text-bad" : "bg-accent/12 text-ink", dragged === index && "opacity-40", drop?.index === index && (drop.after ? "shadow-[2px_0_0_var(--accent)]" : "shadow-[-2px_0_0_var(--accent)]"))}>
+          onDragEnd={() => { setDragged(null); setSlot(null); }}
+          className={clsx("relative inline-flex cursor-grab items-center gap-0.5 rounded-full py-0.5 pl-2.5 pr-1 text-[13px]", tone === "bad" ? "bg-bad-soft text-bad" : "bg-accent/12 text-ink", dragged === index && "opacity-40", dragged !== null && slot !== dragged && slot !== dragged + 1 && slot === index && "shadow-[-2px_0_0_var(--accent)]", dragged !== null && slot !== dragged && slot !== dragged + 1 && slot === words.length && index === words.length - 1 && "shadow-[2px_0_0_var(--accent)]")}>
           {w}
           <button type="button" disabled={disabled} onClick={() => onChange(words.filter((x) => x !== w))} aria-label={`${w} 빼기`} title="빼기" className="flex h-5 w-5 cursor-pointer items-center justify-center rounded-full hover:bg-paper-3"><X size={12} /></button>
         </span>

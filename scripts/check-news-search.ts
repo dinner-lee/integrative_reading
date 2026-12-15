@@ -1,6 +1,6 @@
 // 「🔎 뉴스 검색」 순수 함수 시험 (네트워크 없이)
 import assert from "node:assert/strict";
-import { hasAllWords, decodeHtml, extractArticle, ogImage, parseBingRss, robotsAllows, trimTail, buildNewsQuery, splitExcluded, queryWords, cleanSynonyms, variantQueries, relevantHit, orderHits, scoreHit, hitMatch, hlSegments, hlSentences } from "../src/lib/news-search";
+import { hasAllWords, decodeHtml, extractArticle, ogImage, parseBingRss, robotsAllows, trimTail, buildNewsQuery, splitExcluded, queryWords, cleanSynonyms, variantQueries, relevantHit, orderHits, scoreHit, hitMatch, hlSegments, hlSentences, moveItem } from "../src/lib/news-search";
 
 const rss = `<rss><channel><item><title>필터버블 &apos;네&apos;</title><link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fwww.ajunews.com%2fview%2f1&amp;c=1</link><description>요약 &amp; 설명</description><pubDate>Wed, 26 Jan 2022 07:48:00 GMT</pubDate><News:Source>아주경제</News:Source><News:Image>http://www.bing.com/th?id=ONUT.abc&amp;pid=News</News:Image></item><item><title>x</title><link>javascript:1</link></item></channel></rss>`;
 const hits = parseBingRss(rss);
@@ -101,3 +101,11 @@ console.log("news-search OK");
 
 assert.equal(hasAllWords({ title: "AI 제약 회사", summary: "책임과 윤리" }, ["ai", "제약 회사", "책임", "윤리"]), true);
 assert.equal(hasAllWords({ title: "제약 회사", summary: "책임" }, ["제약", "회사", "책임", "윤리"]), false);
+
+const items = ["a", "b", "c", "d"];
+assert.deepEqual(moveItem(items, 3, 0), ["d", "a", "b", "c"]);
+assert.deepEqual(moveItem(items, 0, 4), ["b", "c", "d", "a"]);
+assert.deepEqual(moveItem(items, 2, 1), ["a", "c", "b", "d"]);
+assert.deepEqual(moveItem(items, 0, 2), ["b", "a", "c", "d"]);
+assert.deepEqual(moveItem(items, 1, 1), items);
+assert.deepEqual(moveItem(items, 1, 2), items);
