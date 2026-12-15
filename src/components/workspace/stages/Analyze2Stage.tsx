@@ -79,7 +79,11 @@ export function useMyQuestions() {
     });
     return [...new Set(lines)];
   }, [source.parts, ctx.space, ctx.viewer.id]);
-  return { questions, ready: source.ready };
+  const focus = source.parts.map(({ board }) => {
+    const value = (board.qft as { focus?: unknown } | undefined)?.focus;
+    return typeof value === "string" ? value : "";
+  }).find((value) => value.trim()) ?? "";
+  return { questions, focus, ready: source.ready };
 }
 
 /** 문장 찾기: 질문(또는 문장) 하나와 뜻이 가까운 실제 문장 */
@@ -225,7 +229,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
   const gw = useGroupWord();
   const editable = ctx.canEdit && ctx.viewer.role === "student";
   const { materials, notify } = useScopedMaterials();
-  const { questions, ready } = useMyQuestions();
+  const { questions, focus, ready } = useMyQuestions();
   const [picked, setPicked] = useState<string | null>(null);
   const question = picked && questions.includes(picked) ? picked : (questions[0] ?? null);
   const list = useMemo(() => materials ?? [], [materials]);
@@ -482,6 +486,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
         {importing && importFrom === "news" ? (
           <NewsSearch
             storeKey={`${ctx.groupId}:analyze2`}
+            focus={focus}
             ranked={[0, 1, 2].map((i) => questions[i] ?? "")}
             existing={list}
             onDone={(created, skipped, results) => {

@@ -82,7 +82,7 @@ const BODY_HINT = /(article[_-]?body|articlebody|article[_-]?view|article[_-]?tx
 /** HTML 조각을 문단 글로: 스크립트·그림 설명을 빼고 <p>·<br> 를 줄바꿈으로. */
 function toText(html: string) {
   const t = html
-    .replace(/<(script|style|noscript|figure|figcaption|iframe|button|aside)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<(script|style|noscript|figure|figcaption|iframe|button|aside|audio|video)[\s\S]*?<\/\1>/gi, " ")
     .replace(/<br\s*\/?>|<\/(p|div|h\d|li)>/gi, "\n")
     .split("\n")
     .map((l) => plain(l))

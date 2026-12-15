@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, ChevronDown, ExternalLink, RotateCcw, Search, Square, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "@/lib/client/api";
 import { markDuplicates } from "@/lib/keyword-import";
 import { stripParticle } from "@/lib/korean-particles";
@@ -166,22 +166,31 @@ function Bubble({ children, onClose, at = "below", className, testid }: { childr
 
 /** 낱말 칩 입력: Enter·쉼표로 칩이 되고 ✕ 로 뺀다. 칸이 비었을 때 ⌫ 는 마지막 칩을 뺀다. 치던 글은 pending 으로 올려 「찾기」 때 함께 쓴다. */
 function Chips({ label, words, onChange, pending, onPending, placeholder, disabled, tone, autoFocus, bubble, inputRef }: { label: string; words: string[]; onChange: (w: string[]) => void; pending: string; onPending: (s: string) => void; placeholder: string; disabled?: boolean; tone?: "bad"; autoFocus?: boolean; bubble?: ReactNode; inputRef?: React.Ref<HTMLInputElement> }) {
+  const id = useId();
+  const [dragged, setDragged] = useState<number | null>(null);
+  const [drop, setDrop] = useState<{ index: number; after: boolean } | null>(null);
   const add = (raw: string) => {
     const fresh = raw.split(",").map((w) => w.trim()).filter((w) => w && !words.includes(w));
     if (fresh.length) onChange([...words, ...fresh].slice(0, 12));
     onPending("");
   };
   return (
-    <label className={clsx("relative flex min-w-0 flex-1 cursor-text flex-wrap items-center gap-1.5 rounded-[var(--radius)] bg-surface px-2.5 py-1.5 text-sm", tone === "bad" ? "min-h-10 border border-bad/25 focus-within:border-accent" : "min-h-11 border-2 border-accent focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_oklab,var(--accent)_18%,transparent)]", disabled && "opacity-60")}>
+    <label htmlFor={id} className={clsx("relative flex min-w-0 flex-1 cursor-text flex-wrap items-center gap-1.5 rounded-[var(--radius)] bg-surface px-2.5 py-1.5 text-sm", tone === "bad" ? "min-h-10 border border-bad/25 focus-within:border-accent" : "min-h-11 border-2 border-accent focus-within:border-accent focus-within:shadow-[0_0_0_3px_color-mix(in_oklab,var(--accent)_18%,transparent)]", disabled && "opacity-60")}>
       <span className={clsx("shrink-0", tone === "bad" ? "text-[12px] font-semibold text-bad" : "text-[14px] font-bold text-ink")}>{label}</span>
-      {words.map((w) => (
-        <span key={w} className={clsx("inline-flex items-center gap-0.5 rounded-full py-0.5 pl-2.5 pr-1 text-[13px]", tone === "bad" ? "bg-bad-soft text-bad" : "bg-accent/12 text-ink")}>
+      {words.map((w, index) => (
+        <span key={w} draggable={!disabled} title="끌어서 순서 바꾸기"
+          onDragStart={(e) => { setDragged(index); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", w); }}
+          onDragOver={(e) => { if (disabled || dragged === null) return; e.preventDefault(); const rect = e.currentTarget.getBoundingClientRect(); setDrop({ index, after: e.clientX >= rect.left + rect.width / 2 }); }}
+          onDrop={(e) => { e.preventDefault(); if (disabled || dragged === null) return; const rect = e.currentTarget.getBoundingClientRect(); const target = index + (e.clientX >= rect.left + rect.width / 2 ? 1 : 0); const next = [...words]; const [word] = next.splice(dragged, 1); next.splice(target > dragged ? target - 1 : target, 0, word); onChange(next); setDragged(null); setDrop(null); }}
+          onDragEnd={() => { setDragged(null); setDrop(null); }}
+          className={clsx("relative inline-flex cursor-grab items-center gap-0.5 rounded-full py-0.5 pl-2.5 pr-1 text-[13px]", tone === "bad" ? "bg-bad-soft text-bad" : "bg-accent/12 text-ink", dragged === index && "opacity-40", drop?.index === index && (drop.after ? "shadow-[2px_0_0_var(--accent)]" : "shadow-[-2px_0_0_var(--accent)]"))}>
           {w}
           <button type="button" disabled={disabled} onClick={() => onChange(words.filter((x) => x !== w))} aria-label={`${w} 빼기`} title="빼기" className="flex h-5 w-5 cursor-pointer items-center justify-center rounded-full hover:bg-paper-3"><X size={12} /></button>
         </span>
       ))}
       {bubble}
       <input
+        id={id}
         ref={inputRef}
         value={pending}
         disabled={disabled}
@@ -215,6 +224,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   const [now, setNow] = useState(0);
   const [typing, setTyping] = useState({ terms: "", ex: "" }); // 아직 칩이 안 된, 치고 있는 글
   const [showRemoved, setShowRemoved] = useState(false);
+  const [problemOpen, setProblemOpen] = useState(false);
   const searchId = useRef(0);
   const [synBusy, setSynBusy] = useState(false);
   const [showLow, setShowLow] = useState(false);
@@ -432,6 +442,14 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
 
   return (
     <div className="relative space-y-4" data-testid="news-search">
+      {focus.trim() ? <div data-testid="news-problem" className="rounded-xl border border-line bg-paper-2 px-3.5 py-2.5 text-sm">
+        <button type="button" aria-expanded={problemOpen} onClick={() => setProblemOpen((open) => !open)} className="flex w-full cursor-pointer items-center gap-2 text-left">
+          <span className="shrink-0 text-xs font-semibold text-ink-2">문제 상황</span>
+          {!problemOpen ? <span className="min-w-0 flex-1 truncate">{focus}</span> : <span className="flex-1" />}
+          <ChevronDown size={16} className={clsx("shrink-0 transition-transform duration-200", problemOpen && "rotate-180")} />
+        </button>
+        <Collapse open={problemOpen}><p className="mt-2 whitespace-pre-wrap">{focus}</p></Collapse>
+      </div> : null}
       {ranked ? (   /* 12/14 사장님 「뉴스 기사 검색 모달에 1위~3위 질문을 띄워놔야지. 보고 좀 영감받아서 검색단어 쓰지」 */
         <div data-testid="news-my-questions" className="relative rounded-xl border border-line bg-paper-2 px-3.5 py-2.5 text-sm">
           <div className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-ink-2">

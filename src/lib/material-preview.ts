@@ -2,6 +2,8 @@
 export function isFooterLine(s: string): boolean {
   const line = s.trim();
   const labels = ["제호", "주소 :", "등록번호", "등록일자", "발행일자", "대표전화", "발행인", "편집인", "청소년보호책임자", "청소년 보호책임자", "사업자등록", "구독문의"];
+  // 오디오·영상 플레이어 대체 문구(「0:00Your browser does not support the audio element.」)·「광고」 한 줄
+  if (/browser\s*does\s*not\s*support|브라우저[^.]{0,15}지원하지\s*않|^\d{1,2}:\d{2}(?::\d{2})?$|^광고$/i.test(line)) return true;
   return /copyright|[ⓒ©]|무단\s*전재|재배포\s*금지|청소년\s*보호책임자|제호\s*[:：]|등록번호\s*[:：]/i.test(line)
     || labels.filter((label) => line.includes(label)).length >= 2
     || (line.length < 80 && /^(?:[가-힣a-zA-Z]+\s+기자\s+)?\(?[\w.+-]+@[\w.-]+\.[a-z]{2,}\)?$/i.test(line));
