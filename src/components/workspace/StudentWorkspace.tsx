@@ -24,6 +24,8 @@ import { ProjectPicker, ProjectTitleSync } from "./Projects";
 import { SchoolAiPanel, SchoolAiSetting } from "./SchoolAiPanel";
 import type { Me } from "./types";
 
+const HIDE_GROUP_UI = true;
+
 export function useMe(pollMs = 20000) {
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
@@ -168,7 +170,8 @@ export function StudentWorkspace({ solo = false }: { solo?: boolean } = {}) {
                   <Move size={15} /> 떠 있는 것 자리 모두 처음으로
                 </MenuItem>
               </MenuSection>
-              {me.classroom.allowPeerView && others.length ? (
+              {/* 12/15 사장님 「학생 뷰에서 모둠 관련한 모든 기능 우선 다 가리라고」 — 다른 모둠·친구 보기 숨김 */}
+              {HIDE_GROUP_UI ? null : me.classroom.allowPeerView && others.length ? (
                 <MenuSection title={me.projects ? "다른 친구 프로젝트 보기" : "다른 모둠 보기"}>
                   {others.map((g) => (
                     <Link key={g.id} href={`/workspace/peek/${g.id}`} className="pressable flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm hover:bg-paper-2">
