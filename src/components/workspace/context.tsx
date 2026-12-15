@@ -30,6 +30,10 @@ const Ctx = createContext<RoomCtx | null>(null);
 
 export const RoomCtxProvider = Ctx.Provider;
 
+export function useOptionalRoomCtx() {
+  return useContext(Ctx);
+}
+
 export function useRoomCtx() {
   const v = useContext(Ctx);
   if (!v) throw new Error("RoomCtx missing");

@@ -11,6 +11,7 @@ import type { Material } from "./types";
 import { SearchSuggestions } from "./SearchSuggestions";
 import { Hint } from "./analysis/MiningSettings";
 import { HL_SENT, HL_WORD } from "./MaterialDetail";
+import { useOptionalRoomCtx } from "./context";
 
 type Result = { title: string; chars: number; full: boolean; reason: string | null; image?: string | null };
 type Row = NewsHit & { dup: boolean };
@@ -265,6 +266,7 @@ function Chips({ label, words, onChange, pending, onPending, placeholder, disabl
 
 /** 자료 불러오기 › 🔎 뉴스 검색 — 키워드를 치면 바로 기사 목록, 고른 기사만 원문에서 본문을 가져와 추가한다. */
 export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "", questions = "", ranked }: { existing: Material[]; onDone: OnDone; storeKey: string; topic?: string; focus?: string; questions?: string; ranked?: string[] }) {
+  const viewer = useOptionalRoomCtx()?.viewer;
   const s = useNewsState(storeKey);
   const [busy, setBusy] = useState<string | null>(null);
   const [found, setFound] = useState<number | null>(null);
@@ -323,10 +325,18 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   }, [fullOf, fullResult]);
   const [scrollBatch, setScrollBatch] = useState<number | null>(null);
   const [openSnip, setOpenSnip] = useState<Set<number>>(new Set());
-  const [history, setHistory] = useState<{ term: string; terms?: string[]; ex?: string[]; mode?: "all" | "any"; items: NewsHit[]; removed: Removed[]; time: number }[]>([]);
+  const [history, setHistory] = useState<{ term: string; terms?: string[]; ex?: string[]; mode?: "all" | "any"; items?: NewsHit[]; removed?: Removed[]; time: number }[]>([]);
   const [undo, setUndo] = useState<typeof history | null>(null);
-  useEffect(() => { const t = window.setTimeout(() => { try { setHistory(JSON.parse(localStorage.getItem(`newsHistory:${storeKey}`) || "[]")); } catch { /* 저장소를 쓸 수 없으면 빈 목록 */ } }, 0); return () => window.clearTimeout(t); }, [storeKey]);
-  function saveHistory(next: typeof history) { setHistory(next); try { localStorage.setItem(`newsHistory:${storeKey}`, JSON.stringify(next)); } catch { /* 화면에서는 유지 */ } }
+  const historyKey = viewer?.id ? `newsHistory:v2:${viewer.id}` : `newsHistory:${storeKey}`;
+  useEffect(() => { const t = window.setTimeout(() => { try { setHistory(JSON.parse(localStorage.getItem(historyKey) || localStorage.getItem(`newsHistory:${storeKey}`) || "[]")); } catch { setHistory([]); } }, 0); return () => window.clearTimeout(t); }, [historyKey, storeKey]);
+  function saveHistory(next: typeof history) {
+    setHistory(next);
+    try { localStorage.setItem(historyKey, JSON.stringify(next)); }
+    catch {
+      try { localStorage.setItem(historyKey, JSON.stringify(next.map(({ term, terms, ex, mode, time }) => ({ term, terms, ex, mode, time })))); }
+      catch (error) { console.warn("검색 이력을 저장하지 못했습니다.", error); }
+    }
+  }
   function removeHistory(next: typeof history) { setUndo(history); saveHistory(next); window.setTimeout(() => setUndo(null), 5000); }
 
   useEffect(() => {
@@ -607,7 +617,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
         </div>
       ) : null}
       <SearchSuggestions topic={topic} focus={focus} questions={questions} onPick={addTerm} />
-      {history.length > 0 || undo ? <div data-testid="search-history" className="space-y-2 text-xs"><div className="flex items-center gap-3"><b>최근 검색</b>{undo ? <button type="button" className="cursor-pointer text-accent" onClick={() => { saveHistory(undo); setUndo(null); }}>되돌리기</button> : <button type="button" className="cursor-pointer text-ink-3" onClick={() => removeHistory([])}>전체 지우기</button>}</div><div className="flex flex-wrap gap-2">{history.map((h) => <span key={`${h.term}-${h.time}`} className="inline-flex items-center rounded-full border border-line"><button type="button" title={h.term} className="cursor-pointer px-2 py-1" onClick={() => { if (Date.now() - h.time > 86400000) { search(undefined, h.term); return; } write(storeKey, { q: h.term, terms: h.terms ?? [h.term], ex: h.ex ?? [], mode: h.mode ?? "all", items: markDuplicates(h.items, existing), cuts: [], removed: h.removed, picked: [], scroll: 0, next: 0, syn: undefined, queries: undefined, synNote: null }); setError(null); }}>{h.term}{Array.isArray(h.items) ? <span data-testid="history-count" className={clsx("ml-1 tabular-nums", h.items.length ? "text-ink-3" : "text-ink-3/70")}>({h.items.length ? `${h.items.length}건` : "검색 결과 0건"})</span> : null}</button><button type="button" aria-label={`${h.term} 지우기`} className="cursor-pointer px-2" onClick={() => removeHistory(history.filter((x) => x !== h))}>✕</button></span>)}</div></div> : null}
+      {history.length > 0 || undo ? <div data-testid="search-history" className="space-y-2 text-xs"><div className="flex items-center gap-3"><b>최근 검색</b>{undo ? <button type="button" className="cursor-pointer text-accent" onClick={() => { saveHistory(undo); setUndo(null); }}>되돌리기</button> : <button type="button" className="cursor-pointer text-ink-3" onClick={() => removeHistory([])}>전체 지우기</button>}</div><div className="flex flex-wrap gap-2">{history.map((h) => <span key={`${h.term}-${h.time}`} className="inline-flex items-center rounded-full border border-line"><button type="button" title={h.term} className="cursor-pointer px-2 py-1" onClick={() => { if (!h.items || Date.now() - h.time > 86400000) { search(undefined, h.term); return; } write(storeKey, { q: h.term, terms: h.terms ?? [h.term], ex: h.ex ?? [], mode: h.mode ?? "all", items: markDuplicates(h.items, existing), cuts: [], removed: h.removed ?? [], picked: [], scroll: 0, next: 0, syn: undefined, queries: undefined, synNote: null }); setError(null); }}>{h.term}{Array.isArray(h.items) ? <span data-testid="history-count" className={clsx("ml-1 tabular-nums", h.items.length ? "text-ink-3" : "text-ink-3/70")}>({h.items.length ? `${h.items.length}건` : "검색 결과 0건"})</span> : null}</button><button type="button" aria-label={`${h.term} 지우기`} className="cursor-pointer px-2" onClick={() => removeHistory(history.filter((x) => x !== h))}>✕</button></span>)}</div></div> : null}
       {!items ? (
         <Notice>
           엑셀 없이 바로 찾아요(한 번에 20건, 「다음 20건 더 보기」로 더 불러와요). 고른 기사만 언론사 원문 페이지에서 본문을 가져와 <b>수업 안에서 분석용으로만</b> 써요. 언론사가 막아 둔 곳(robots.txt)은 요약과 원문 링크만 들어가요. 글에 옮길 땐 출처를 밝혀요.
