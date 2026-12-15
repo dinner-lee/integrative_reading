@@ -9,7 +9,6 @@ import { MAX_NEWS, MAX_PAGES, buildNewsQuery, hitMatch, hlSegments, hlSentences,
 import { Badge, Button, Collapse, Modal, Notice, Spinner, clsx } from "../ui";
 import type { Material } from "./types";
 import { SearchSuggestions } from "./SearchSuggestions";
-import { Hint } from "./analysis/MiningSettings";
 import { HL_SENT, HL_WORD } from "./MaterialDetail";
 import { useOptionalRoomCtx } from "./context";
 
@@ -701,20 +700,16 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                   />
                   <NewsThumb src={it.image} label={it.source} url={it.url} />
                   <div className="min-w-0 flex-1">
-                    <a href={it.url} target="_blank" rel="noreferrer" className="font-semibold text-ink hover:text-accent" title={it.title}>
+                    <button type="button" data-testid="news-title-open" onClick={() => setFullOf(it)} className="cursor-pointer text-left font-semibold text-ink hover:text-accent" title={it.title}>
                       {it.title}
-                    </a>{" "}
+                    </button>{" "}
                     {m && m.total ? (
-                      <Hint wrap className="cursor-pointer" tip={<div className="space-y-0.5">
-                        {m.title.length ? <div><b>제목에 든 낱말</b> {m.title.join(", ")}</div> : null}
-                        {m.summary.length ? <div><b>요약에만 든 낱말</b> {m.summary.join(", ")}</div> : null}
-                        {m.syn.length ? <div><b>비슷한 말</b> {m.syn.join(", ")}</div> : null}
-                        {m.missing.length ? <div className="text-ink-3"><b>없는 낱말</b> {m.missing.join(", ")}</div> : null}
-                      </div>}>
-                        <span data-testid="news-match" aria-label={`검색 낱말 ${m.total}개 중 ${m.n}개 포함`} className="mr-1.5 inline-flex items-center rounded-full border border-[#D97757]/40 bg-[#D97757]/8 px-1.5 text-[11px] leading-[18px] font-medium tabular-nums text-[#C8643F]">
-                          {m.n}/{m.total}
-                        </span>
-                      </Hint>
+                      <span data-testid="news-match" aria-label={`검색 낱말 ${m.total}개 중 ${m.n}개 포함`} className="mr-1.5 inline-flex flex-wrap items-center gap-1">
+                        <span className="text-[11px] tabular-nums text-ink-3">{m.n}/{m.total}</span>
+                        {([[m.title, "제목에 든 낱말"], [m.summary, "요약에만 든 낱말"], [m.syn, "비슷한 말"], [m.missing, "없는 낱말"]] as const).map(([words, label]) => words.map((word, index) => (
+                          <span key={`${label}-${index}`} data-testid="news-match-word" title={label} className={clsx("inline-flex items-center rounded-full bg-accent/12 px-2 py-0.5 text-[12px] text-ink", label === "없는 낱말" && "opacity-45 line-through")}>{word}</span>
+                        )))}
+                      </span>
                     ) : null}
                     {it.dup ? <Badge tone="warn">이미 있음</Badge> : null}
                     {d ? (
@@ -738,7 +733,10 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                     ) : inRun ? (
                       <span className="text-[12px] text-ink-3">대기</span>
                     ) : null}
-                    <div className="text-ink-3">{[it.source, it.publishedAt].filter(Boolean).join(" · ")}</div>
+                    <div className="flex items-center gap-3 text-ink-3">
+                      <span>{[it.source, it.publishedAt].filter(Boolean).join(" · ")}</span>
+                      <a href={it.url} target="_blank" rel="noreferrer" data-testid="news-open-original" onClick={(e) => e.stopPropagation()} className="inline-flex cursor-pointer items-center gap-0.5 text-[12px] text-accent">원본 사이트로 이동 <ExternalLink size={12} /></a>
+                    </div>
                     {(() => {
                       // 12/14 사장님: 검색 낱말이 든 문장이 여럿이면 첫 문장 + 「외 N건」(누르면 나머지 문장이 펼쳐지고, 낱말은 똑같이 칠함)
                       const hit = hlSentences(it.summary, [...qWords, ...synWords]).filter((x) => x.some((g) => g.hl));
@@ -747,9 +745,9 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                         const open = openSnip.has(i);
                         const flip = () => setOpenSnip((o) => { const n = new Set(o); if (n.has(i)) n.delete(i); else n.add(i); return n; });
                         return (
-                          <div data-testid="news-summary" className="text-ink-2" title={it.summary}>
+                          <div data-testid="news-summary" onClick={() => setFullOf(it)} className="cursor-pointer text-ink-2 hover:bg-accent/5" title={it.summary}>
                             <p><mark className={HL_SENT}>{paint(hit[0])}</mark>
-                              {hit.length > 1 ? <button type="button" data-testid="news-snip-more" aria-expanded={open} onClick={flip} className="ml-1 cursor-pointer whitespace-nowrap text-[12px] font-semibold text-accent underline decoration-dotted underline-offset-2 hover:decoration-solid">{open ? "접기" : `외 ${hit.length - 1}건`} <ChevronDown size={11} className={clsx("inline transition-transform duration-200", open && "rotate-180")} /></button> : null}
+                              {hit.length > 1 ? <button type="button" data-testid="news-snip-more" aria-expanded={open} onClick={(e) => { e.stopPropagation(); flip(); }} className="ml-1 cursor-pointer whitespace-nowrap text-[12px] font-semibold text-accent underline decoration-dotted underline-offset-2 hover:decoration-solid">{open ? "접기" : `외 ${hit.length - 1}건`} <ChevronDown size={11} className={clsx("inline transition-transform duration-200", open && "rotate-180")} /></button> : null}
                             </p>
                             {hit.length > 1 ? <Collapse open={open}><div data-testid="news-snip-rest" className="mt-1 space-y-1 border-l-2 border-accent/30 pl-2">{hit.slice(1).map((segs, k) => <p key={k}><mark className={HL_SENT}>{paint(segs)}</mark></p>)}</div></Collapse> : null}
                           </div>
@@ -758,8 +756,9 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                       return (
                         <div
                           data-testid="news-summary"
-                          className={clsx("text-ink-2", hov !== i && "line-clamp-2")}
+                          className={clsx("cursor-pointer text-ink-2 hover:bg-accent/5", hov !== i && "line-clamp-2")}
                           title={it.summary}
+                          onClick={() => setFullOf(it)}
                           onMouseEnter={() => { window.clearTimeout(hovT.current); hovT.current = window.setTimeout(() => setHov(i), 200); }}
                           onMouseLeave={() => { window.clearTimeout(hovT.current); setHov(null); }}
                         >
@@ -769,10 +768,6 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                         </div>
                       );
                     })()}
-                    <div className="mt-1 flex items-center gap-3">
-                      <a href={it.url} target="_blank" rel="noreferrer" data-testid="news-open-original" onClick={(e) => e.stopPropagation()} className="inline-flex cursor-pointer items-center gap-0.5 text-[12px] text-accent">원문 <ExternalLink size={12} /></a>
-                      <button type="button" data-testid="news-full-toggle" onClick={(e) => { e.stopPropagation(); setFullOf(it); }} className="cursor-pointer text-[12px] text-accent">전체 보기</button>
-                    </div>
                   </div>
                   </div>
                 </li>
@@ -840,7 +835,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
         {fullOf ? <div data-testid="news-full-modal" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-ink-3">
             <span>{[fullOf.source, fullOf.publishedAt].filter(Boolean).join(" · ")}</span>
-            <a href={fullOf.url} target="_blank" rel="noreferrer" data-testid="news-full-original" className="inline-flex items-center gap-1 text-accent">원문 사이트에서 보기 <ExternalLink size={14} /></a>
+            <a href={fullOf.url} target="_blank" rel="noreferrer" data-testid="news-full-original" className="inline-flex items-center gap-1 text-accent">원본 사이트로 이동 <ExternalLink size={14} /></a>
           </div>
           {fullResult?.url !== fullOf.url ? <div className="flex items-center gap-2 text-sm text-ink-3"><Spinner /> 원문에서 기사 전문을 가져오는 중…</div> : (() => {
             const sentences = hlSentences(fullResult.text || fullOf.summary, [...qWords, ...synWords]);
