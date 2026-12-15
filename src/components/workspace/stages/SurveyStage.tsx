@@ -6,14 +6,18 @@ import { api } from "@/lib/client/api";
 import { SCALE_LABELS, SURVEY_SECTIONS, surveyItems, type SurveyItem, type SurveyKind } from "@/lib/survey-items";
 import { useRoomCtx } from "../context";
 import { GO_STAGE } from "../Missing";
+import { GrowthNotice } from "./GrowthNotice";
 
 export function SurveyStage({ stage }: { stage: "presurvey" | "postsurvey" }) {
   const { stageModes, viewer, canEdit } = useRoomCtx();
   const kind: SurveyKind = stage === "presurvey" ? "pre" : "post";
   const url = stageModes.surveys?.[kind];
   // 선생님이 바깥 설문 주소를 넣었으면 그 설문, 아니면 앱 안 설문(기본)
-  if (url) return <ExternalSurvey stage={stage} url={url} />;
-  return <InAppSurvey kind={kind} editable={viewer.role === "student" && canEdit} />;
+  const editable = viewer.role === "student" && canEdit;
+  return <>
+    {editable && <GrowthNotice key={`${stage}:${viewer.id}`} />}
+    {url ? <ExternalSurvey stage={stage} url={url} /> : <InAppSurvey kind={kind} editable={editable} />}
+  </>;
 }
 
 function ExternalSurvey({ stage, url }: { stage: "presurvey" | "postsurvey"; url: string }) {
