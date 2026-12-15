@@ -35,7 +35,9 @@ export const GET = handle(async (req: Request) => {
   } catch {
     result = { text: "", image: null, reason: "원본에 연결하지 못했어요" };
   }
-  if (cache.size >= 300) cache.delete(cache.keys().next().value!);
-  cache.set(url, result);
+  if (result.text || result.image) {
+    if (cache.size >= 300) cache.delete(cache.keys().next().value!);
+    cache.set(url, result);
+  }
   return NextResponse.json(result);
 });

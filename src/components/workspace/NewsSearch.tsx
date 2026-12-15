@@ -144,13 +144,21 @@ const thumbQueue: (() => void)[] = [];
 function loadThumb(url: string) {
   if (!thumbCache.has(url)) {
     const promise = new Promise<string | null>((resolve) => {
+      let attempts = 0;
+      const enqueue = () => { if (thumbActive < 4) start(); else thumbQueue.push(start); };
       const start = () => {
         thumbActive++;
+        attempts++;
         api<{ image: string | null }>(`/api/materials/news/article?${new URLSearchParams({ url, thumb: "1" })}`)
-          .then((r) => resolve(r.image), () => resolve(null))
+          .then((r) => r.image, () => null)
+          .then((image) => {
+            if (image) resolve(image);
+            else if (attempts < 2) setTimeout(enqueue, 1500);
+            else { thumbCache.delete(url); resolve(null); }
+          })
           .finally(() => { thumbActive--; thumbQueue.shift()?.(); });
       };
-      if (thumbActive < 4) start(); else thumbQueue.push(start);
+      enqueue();
     });
     thumbCache.set(url, promise);
   }
