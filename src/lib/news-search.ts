@@ -236,6 +236,12 @@ export function relevantHit(hit: { title: string; summary: string }, words: stri
   return [...words, to].some((w) => norm(w) && text.includes(norm(w)));
 }
 
+export function hasAllWords(hit: { title: string; summary: string }, words: string[]): boolean {
+  const norm = (x: string) => x.toLowerCase().replace(/["\s]/g, "");
+  const text = norm(`${hit.title} ${hit.summary}`);
+  return words.every((word) => text.includes(norm(word)));
+}
+
 /**
  * 기사 관련도: 원래 낱말(조사 뗀)이 제목에 들면 2점, 요약에 들면 1점, 넓힌 말은 그 절반. all = 원래 낱말이 모두 들었는지, orig = 원래 낱말 점수만.
  * orig 가 0 이면(넓힌 말로만 걸렸거나 아무것도 없으면) 「관련 낮음」으로 내린다. ponytail: 글자 포함만 봐서 「제약바이오」도 「제약」으로 센다.

@@ -5,8 +5,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 import { api } from "@/lib/client/api";
 import { markDuplicates } from "@/lib/keyword-import";
 import { stripParticle } from "@/lib/korean-particles";
-import { MAX_NEWS, MAX_PAGES, buildNewsQuery, hitMatch, hlSegments, hlSentences, orderHits, queryWords, relevantHit, variantQueries, type NewsHit } from "@/lib/news-search";
-import { Badge, Button, Collapse, Notice, Spinner, clsx } from "../ui";
+import { MAX_NEWS, MAX_PAGES, buildNewsQuery, hitMatch, hlSegments, hlSentences, orderHits, queryWords, hasAllWords, variantQueries, type NewsHit } from "@/lib/news-search";
+import { Badge, Button, Collapse, Modal, Notice, Spinner, clsx } from "../ui";
 import type { Material } from "./types";
 import { SearchSuggestions } from "./SearchSuggestions";
 import { Hint } from "./analysis/MiningSettings";
@@ -19,14 +19,14 @@ type Done = Result & { skipped?: boolean; error?: string };
 type Run = { ids: number[]; done: Record<number, Done>; started: number; stop: boolean };
 type Removed = { title: string; url: string; source: string | null; hit: string };
 /** terms = 검색 단어 칩, mode = 모두 포함/하나라도 포함, ex = 제외할 단어 칩, removed = 제외 단어로 뺀 기사. q 는 불러온 자료의 메모에 적는 글(검색 단어를 이은 것). */
-type State = { q: string; terms: string[]; mode: "all" | "any"; ex: string[]; removed: Removed[]; items: Row[] | null; picked: number[]; scroll: number; run: Run | null; next?: number | null; cuts?: number[];
+type State = { q: string; terms: string[]; mode: "all" | "any"; ex: string[]; removed: Removed[]; items: Row[] | null; picked: number[]; scroll: number; run: Run | null; next?: number | null; cuts?: number[]; partialOut?: number;
   /** 비슷한 말도 찾기(기본 켬) · syn = 이번 검색에 쓴 비슷한 말 · synOff = ✕로 뺀 「낱말:비슷한말」 · queries = 실제로 돌린 질의(첫째가 원래 검색어) · synNote = 비슷한 말 없이 찾은 까닭 */
   expand?: boolean; sort?: "rel" | "new"; syn?: Record<string, string[]> | null; synOff?: string[]; queries?: string[]; synNote?: string | null };
 type OnDone = (created: number, skipped: number, results: Result[]) => void;
 
 const EMPTY: State = { q: "", terms: [], mode: "all", ex: [], removed: [], items: null, picked: [], scroll: 0, run: null };
 /** 「새로 검색」·추가 끝: 검색어·결과만 비운다(next 는 undefined = 처음부터). 제외할 단어와 포함 방식은 모둠의 설정처럼 남긴다. */
-const RESET = { q: "", terms: [], removed: [], items: null, picked: [], scroll: 0, run: null, next: undefined, cuts: [], syn: undefined, synOff: [], queries: undefined, synNote: null } satisfies Partial<State>;
+const RESET = { q: "", terms: [], removed: [], items: null, picked: [], scroll: 0, run: null, next: undefined, cuts: [], syn: undefined, synOff: [], queries: undefined, synNote: null, partialOut: 0 } satisfies Partial<State>;
 
 /*
  * 창을 닫아도(컴포넌트가 사라져도) 검색 상태와 본문 가져오기가 이어지도록 모듈에 둔다.
@@ -84,9 +84,10 @@ function useNewsState(key: string) {
  * step 부터 차례로 받아 새 기사 MAX_NEWS 건을 모은다. seen 에 든 주소(이미 받은 기사)는 뺀다. next = 다음 step(null = 더 없음)
  * ponytail: 「다음 20건」은 원래 검색어만 더 넘긴다(비슷한 말 검색어는 1쪽씩만). 더 필요하면 질의마다 쪽 번호를 따로 둔다.
  */
-async function fetchPages(queries: string[], ex: string[], step: number, seen: Set<string>, onFound: (n: number) => void, signal: AbortSignal) {
+async function fetchPages(queries: string[], ex: string[], step: number, seen: Set<string>, onFound: (n: number) => void, signal: AbortSignal, keep?: (h: NewsHit) => boolean) {
   const hits: NewsHit[] = [];
   const removed: Removed[] = [];
+  let partial = 0;
   const nq = queries.length, total = nq + MAX_PAGES - 1;
   const at = (k: number) => (k < nq ? { q: queries[k], page: 0, main: k === 0 } : { q: queries[0], page: k - nq + 1, main: true });
   let next: number | null = step;
@@ -95,14 +96,14 @@ async function fetchPages(queries: string[], ex: string[], step: number, seen: S
     const r = await api<{ items: NewsHit[]; removed: (NewsHit & { hit: string })[]; received: number }>(`/api/materials/news?${new URLSearchParams({ q, exclude: ex.join("\n"), page: String(page) })}`, { signal });
     signal.throwIfAborted();
     if (!r.received && main && page > 0) { next = null; break; } // 원래 검색어의 쪽이 끝남
-    hits.push(...r.items.filter((h) => !seen.has(h.url) && seen.add(h.url)));
+    hits.push(...r.items.filter((h) => { if (seen.has(h.url)) return false; seen.add(h.url); if (keep && !keep(h)) { partial++; return false; } return true; }));
     removed.push(...r.removed.filter((h) => !seen.has(h.url) && seen.add(h.url)).map((h) => ({ title: h.title, url: h.url, source: h.source, hit: h.hit })));
     next = next + 1 < total ? next + 1 : null;
     onFound(Math.min(hits.length, MAX_NEWS));
   }
   // 20건을 넘게 받은 쪽의 나머지는 버리지 않고 다음 묶음에서 다시 받는다(같은 쪽은 서버 캐시라 빠르다)
   if (hits.length > MAX_NEWS) { for (const h of hits.slice(MAX_NEWS)) seen.delete(h.url); next = next !== null ? next - 1 : total - 1; }
-  return { hits: hits.slice(0, MAX_NEWS), removed, next };
+  return { hits: hits.slice(0, MAX_NEWS), removed, next, partial };
 }
 
 /** 고른 기사를 한 건씩 서버에 보낸다(서버가 원문을 1초에 1건씩 읽는다). 창이 닫혀도 계속 돈다. */
@@ -137,17 +138,50 @@ async function runAdd(key: string) {
   }
 }
 
-/** 기사 썸네일. 그림이 없거나 깨지면 언론사 첫 글자 자리 그림. 그림은 주소로만 보여 주고 복사하지 않는다. */
-export function NewsThumb({ src, label, size = 72, className }: { src?: string | null; label?: string | null; size?: number; className?: string }) {
+const thumbCache = new Map<string, Promise<string | null>>();
+let thumbActive = 0;
+const thumbQueue: (() => void)[] = [];
+function loadThumb(url: string) {
+  if (!thumbCache.has(url)) {
+    const promise = new Promise<string | null>((resolve) => {
+      const start = () => {
+        thumbActive++;
+        api<{ image: string | null }>(`/api/materials/news/article?${new URLSearchParams({ url, thumb: "1" })}`)
+          .then((r) => resolve(r.image), () => resolve(null))
+          .finally(() => { thumbActive--; thumbQueue.shift()?.(); });
+      };
+      if (thumbActive < 4) start(); else thumbQueue.push(start);
+    });
+    thumbCache.set(url, promise);
+  }
+  return thumbCache.get(url)!;
+}
+
+/** 기사 썸네일. 그림이 없거나 깨지면 언론사 첫 글자 자리 그림. */
+export function NewsThumb({ src, label, url, size = 72, className }: { src?: string | null; label?: string | null; url?: string; size?: number; className?: string }) {
   const [broken, setBroken] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<{ url: string; image: string | null } | null>(null);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (src || !url || !ref.current) return;
+    let active = true;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      loadThumb(url).then((image) => { if (active) setLoaded({ url, image }); });
+    }, { rootMargin: "200px" });
+    observer.observe(ref.current);
+    return () => { active = false; observer.disconnect(); };
+  }, [src, url]);
+  const image = src || (loaded && loaded.url === url ? loaded.image : null);
   const style = { width: size, height: size * 0.75 };
-  if (src && broken !== src)
+  if (image && broken !== image)
     return (
-      // eslint-disable-next-line @next/next/no-img-element -- 언론사 그림 주소를 그대로 쓴다(next/image 원격 도메인을 미리 알 수 없음)
-      <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(src)} style={style} className={clsx("shrink-0 rounded-lg bg-paper-2 object-cover", className)} />
+      // eslint-disable-next-line @next/next/no-img-element -- 언론사 그림 주소를 그대로 쓴다
+      <img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(image)} style={style} className={clsx("shrink-0 rounded-lg bg-paper-2 object-cover", className)} />
     );
   return (
-    <span aria-hidden style={{ ...style, fontSize: size * 0.3 }} className={clsx("grid shrink-0 place-items-center rounded-lg bg-accent/12 font-bold text-accent", className)}>
+    <span ref={ref} aria-hidden style={{ ...style, fontSize: size * 0.3 }} className={clsx("grid shrink-0 place-items-center rounded-lg bg-accent/12 font-bold text-accent", className)}>
       {(label ?? "").trim().charAt(0) || "📰"}
     </span>
   );
@@ -239,7 +273,35 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   useEffect(() => { const t = window.setTimeout(() => { try { setRankTip(!localStorage.getItem("newsRankTipSeen")); } catch { setRankTip(true); } }, 0); return () => window.clearTimeout(t); }, []);
   const closeRankTip = () => { setRankTip(false); try { localStorage.setItem("newsRankTipSeen", "1"); } catch { /* 이번 창에서만 닫힘 */ } };
   useEffect(() => { if (!emptyTip) return; const t = window.setTimeout(() => setEmptyTip(false), 4000); return () => window.clearTimeout(t); }, [emptyTip]);
-  const [openFull, setOpenFull] = useState<Set<string>>(new Set());
+  const [fullOf, setFullOf] = useState<Row | null>(null);
+  const [fullResult, setFullResult] = useState<{ url: string; text: string; reason: string | null } | null>(null);
+  const fullCache = useRef(new Map<string, { text: string; reason: string | null }>());
+  const fullBody = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!fullOf) return;
+    let active = true;
+    const url = fullOf.url;
+    const cached = fullCache.current.get(url);
+    if (cached) setFullResult({ url, ...cached });
+    else {
+      setFullResult(null);
+      api<{ text: string; reason: string | null }>(`/api/materials/news/article?${new URLSearchParams({ url })}`)
+        .catch(() => ({ text: "", reason: "원본에 연결하지 못했어요" }))
+        .then((result) => { fullCache.current.set(url, result); if (active) setFullResult({ url, ...result }); });
+    }
+    return () => { active = false; };
+  }, [fullOf]);
+  useEffect(() => {
+    if (!fullOf) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopImmediatePropagation(); e.preventDefault(); setFullOf(null); } };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [fullOf]);
+  useEffect(() => {
+    if (!fullOf || fullResult?.url !== fullOf.url) return;
+    const timer = window.setTimeout(() => fullBody.current?.querySelector("mark")?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 250);
+    return () => window.clearTimeout(timer);
+  }, [fullOf, fullResult]);
   const [scrollBatch, setScrollBatch] = useState<number | null>(null);
   const [openSnip, setOpenSnip] = useState<Set<number>>(new Set());
   const [history, setHistory] = useState<{ term: string; terms?: string[]; ex?: string[]; mode?: "all" | "any"; items: NewsHit[]; removed: Removed[]; time: number }[]>([]);
@@ -320,7 +382,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
       for (const v of variantQueries(all, use)) {
         const got = await api<{ items: NewsHit[] }>(`/api/materials/news?${new URLSearchParams({ q: v.q, exclude: ex.join("\n"), page: "0" })}`).catch(() => ({ items: [] as NewsHit[] }));
         if (id !== searchId.current) return;
-        found.push(...got.items.filter((h) => !seen.has(h.url) && relevantHit(h, all, v.to) && seen.add(h.url)));
+        found.push(...got.items.filter((h) => !seen.has(h.url) && hasAllWords(h, all.map((w) => w.replace(/"/g, ""))) && seen.add(h.url)));
       }
       write(storeKey, (c) => ({ items: [...(c.items ?? []), ...markDuplicates(found, existing)], cuts: found.length && c.items?.length ? [...(c.cuts ?? []), c.items.length] : c.cuts, synNote: (found.length ? `비슷한 말로 ${found.length}건 더 찾았어요(목록 아래)` : "비슷한 말로 더 찾은 기사는 없어요") + small }));
     } finally {
@@ -355,9 +417,9 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
     controller.current = request;
     try {
       // 쪽(약 10건)마다 받아 진행률을 올린다. 20건이 차거나 더 없으면 멈춘다.
-      const { hits: result, removed, next } = await fetchPages(queries, ex, 0, new Set(), setFound, request.signal);
+      const { hits: result, removed, next, partial } = await fetchPages(queries, ex, 0, new Set(), setFound, request.signal, mode === "all" && ws.length >= 2 ? (h) => hasAllWords(h, ws.map((w) => w.replace(/"/g, ""))) : undefined);
       request.signal.throwIfAborted();
-      write(storeKey, { items: markDuplicates(result, existing), cuts: [], removed, picked: [], scroll: 0, next });
+      write(storeKey, { items: markDuplicates(result, existing), cuts: [], removed, picked: [], scroll: 0, next, partialOut: partial });
       const words = queryWords(terms).filter((w) => !w.startsWith('"'));
       if (s.expand !== false && mode === "all" && words.length) void expandMore(id, terms, words, ex);
       const term = terms.join(mode === "any" ? " | " : " ");
@@ -385,7 +447,8 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
     controller.current = request;
     try {
       const seen = new Set([...items.map((it) => it.url), ...s.removed.map((r) => r.url)]);
-      const r = await fetchPages(queries, s.ex, s.next ?? 0, seen, setFound, request.signal);
+      const words = queryWords(s.terms);
+      const r = await fetchPages(queries, s.ex, s.next ?? 0, seen, setFound, request.signal, mode === "all" && words.length >= 2 ? (h) => hasAllWords(h, words.map((w) => w.replace(/"/g, ""))) : undefined);
       request.signal.throwIfAborted();
       const before = read(storeKey);
       if (r.hits.length && before.items?.length) {
@@ -393,7 +456,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
         if (!batch.main.length) setShowLow(true);
         setScrollBatch((before.cuts ?? []).length + 1);
       }
-      write(storeKey, (cur) => ({ items: [...(cur.items ?? []), ...markDuplicates(r.hits, existing)], cuts: r.hits.length && cur.items?.length ? [...(cur.cuts ?? []), cur.items.length] : cur.cuts, removed: [...cur.removed, ...r.removed], next: r.hits.length ? r.next : null }));
+      write(storeKey, (cur) => ({ items: [...(cur.items ?? []), ...markDuplicates(r.hits, existing)], cuts: r.hits.length && cur.items?.length ? [...(cur.cuts ?? []), cur.items.length] : cur.cuts, removed: [...cur.removed, ...r.removed], next: r.hits.length ? r.next : null, partialOut: (cur.partialOut ?? 0) + r.partial }));
     } catch (err) {
       if ((err as Error).name === "AbortError") setCancelNote(true);
       else setError((err as Error).message);
@@ -584,6 +647,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
               <span className="ml-2 text-[12px] text-ink-3">⇧ 누르고 클릭하면 범위로 골라요</span>
             </span>
           </div>
+          {(s.partialOut ?? 0) > 0 ? <p className="mb-2 text-[12px] text-ink-3">모든 낱말이 든 기사만 보여요 · 일부 낱말만 든 {s.partialOut}건은 뺐어요</p> : null}
           <ul
             ref={listRef}
             onScroll={(e) => write(storeKey, { scroll: e.currentTarget.scrollTop })}
@@ -606,7 +670,7 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                     disabled={it.dup || !!run}
                     onChange={(e) => toggle(i, (e.nativeEvent as MouseEvent).shiftKey)}
                   />
-                  <NewsThumb src={it.image} label={it.source} />
+                  <NewsThumb src={it.image} label={it.source} url={it.url} />
                   <div className="min-w-0 flex-1">
                     <a href={it.url} target="_blank" rel="noreferrer" className="font-semibold text-ink hover:text-accent" title={it.title}>
                       {it.title}
@@ -678,9 +742,8 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                     })()}
                     <div className="mt-1 flex items-center gap-3">
                       <a href={it.url} target="_blank" rel="noreferrer" data-testid="news-open-original" onClick={(e) => e.stopPropagation()} className="inline-flex cursor-pointer items-center gap-0.5 text-[12px] text-accent">원문 <ExternalLink size={12} /></a>
-                      <button type="button" data-testid="news-full-toggle" aria-expanded={openFull.has(it.url)} onClick={(e) => { e.stopPropagation(); setOpenFull((old) => { const next = new Set(old); if (next.has(it.url)) next.delete(it.url); else next.add(it.url); return next; }); }} className="cursor-pointer text-[12px] text-accent">{openFull.has(it.url) ? "접기" : "전체 보기"}</button>
+                      <button type="button" data-testid="news-full-toggle" onClick={(e) => { e.stopPropagation(); setFullOf(it); }} className="cursor-pointer text-[12px] text-accent">전체 보기</button>
                     </div>
-                    <div aria-hidden={!openFull.has(it.url)} className={clsx("grid transition-[grid-template-rows,opacity] duration-200", openFull.has(it.url) ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")}><div className="overflow-hidden"><div className="mt-1 whitespace-pre-wrap text-ink-2">{it.summary}</div></div></div>
                   </div>
                   </div>
                 </li>
@@ -743,6 +806,23 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
           </div>
         </div>
       ) : null}
+
+      <Modal open={!!fullOf} onClose={() => setFullOf(null)} title={fullOf?.title ?? ""} wide>
+        {fullOf ? <div data-testid="news-full-modal" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-ink-3">
+            <span>{[fullOf.source, fullOf.publishedAt].filter(Boolean).join(" · ")}</span>
+            <a href={fullOf.url} target="_blank" rel="noreferrer" data-testid="news-full-original" className="inline-flex items-center gap-1 text-accent">원문 사이트에서 보기 <ExternalLink size={14} /></a>
+          </div>
+          {fullResult?.url !== fullOf.url ? <div className="flex items-center gap-2 text-sm text-ink-3"><Spinner /> 원문에서 기사 전문을 가져오는 중…</div> : (() => {
+            const sentences = hlSentences(fullResult.text || fullOf.summary, [...qWords, ...synWords]);
+            return <>
+              {!fullResult.text ? <Notice tone="warn">전문을 못 가져와 요약만 보여요 · {fullResult.reason}</Notice> : null}
+              <p data-testid="news-full-count" className="text-sm text-ink-3">검색 낱말이 든 문장 {sentences.filter((sentence) => sentence.some((g) => g.hl)).length}개</p>
+              <div ref={fullBody} data-testid="news-full-body" className="max-h-[60vh] overflow-y-auto whitespace-pre-wrap rounded-xl bg-surface-2 p-4 text-[15px] leading-relaxed">{sentences.map((sentence, i) => sentence.some((g) => g.hl) ? <mark key={i} data-testid="news-full-hl" className={HL_SENT}>{sentence.map((g, j) => g.word ? <b key={j} className={HL_WORD}>{g.text}</b> : g.text)}</mark> : sentence.map((g) => g.text).join(""))}</div>
+            </>;
+          })()}
+        </div> : null}
+      </Modal>
 
       {busy ? (
         <div className="absolute inset-0 z-20 grid place-items-center rounded-lg bg-paper/70 backdrop-blur-[1px]" role="status">
