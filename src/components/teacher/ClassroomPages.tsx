@@ -387,13 +387,13 @@ function StudentChip({ s, groups, action }: { s: Student; groups: Group[]; actio
   const { confirm } = useDialog();
   return (
     <li className="flex items-center gap-1 rounded-full bg-paper-2 py-1 pl-3 pr-1 text-sm">
-      <span className="font-medium" title={`마지막 접속 ${new Date(s.lastSeenAt).toLocaleString("ko-KR")}`}>
+      <span className="shrink-0 whitespace-nowrap font-medium" title={`마지막 접속 ${new Date(s.lastSeenAt).toLocaleString("ko-KR")}`}>
         {s.name}
       </span>
       <select
         value={s.groupId ?? ""}
         onChange={(e) => action(() => api(`/api/teacher/students/${s.id}`, { method: "PATCH", json: { groupId: e.target.value || null } }))}
-        className="h-7 rounded-full bg-surface px-2 text-[13px]"
+        className="h-7 w-auto min-w-0 max-w-[7.5rem] shrink rounded-full bg-surface px-2 text-[13px]"
         aria-label={`${s.name} 모둠`}
       >
         <option value="">모둠 없음</option>
