@@ -19,7 +19,9 @@ export const DEMO_CODE = "DEMO1214";
 const DEMO_NAME = "시연용(질문있는 학교)";
 const DEMO_STUDENT = "20000시연학생";
 const SET = 1;
-export const isDemo = (c: { inviteCode: string }) => c.inviteCode === DEMO_CODE;
+/** 「직접 써 보기」 반: 열 때마다 새 빈 학생이 생긴다(/demo/try). 연구 내보내기에서 빠진다 */
+export const TRY_CODE = "TRY1216";
+export const isDemo = (c: { inviteCode: string }) => c.inviteCode === DEMO_CODE || c.inviteCode === TRY_CODE;
 
 function demoExample() {
   const e = EXAMPLES[SET];
@@ -67,4 +69,36 @@ export async function ensureDemo(reset: boolean) {
     });
   }
   return st;
+}
+
+/**
+ * 빈 상태로 직접 써 보기(2026-12-16): 전용 반(TRY1216) 안에 「체험 선생님 N」 학생을 새로 만든다. 모둠·내용 없음 = 실제 첫 입장과 같다.
+ * 이미 이 반 학생으로 로그인해 있으면(sid) 새로 만들지 않고 그 학생을 돌려준다(다시 눌러도 쓰던 것이 남게).
+ * 정리: 이 반(inviteCode TRY1216)을 지우면 체험 계정이 모두 사라진다(Student → cascade).
+ * ponytail: 학생 수 세기 + 겹치면 다음 번호로 재시도 — 동시에 많이 열리면 번호가 건너뛸 수 있다.
+ */
+export async function ensureTry(sid?: string) {
+  let c = await db.classroom.findUnique({ where: { inviteCode: TRY_CODE } });
+  if (!c) {
+    const owner = await db.classroom.findFirst({ where: { inviteCode: { in: ["CLASSA", "88888"] } }, orderBy: { inviteCode: "desc" }, select: { teacherId: true } });
+    const teacherId = owner?.teacherId ?? (await db.teacher.findFirst({ orderBy: { createdAt: "asc" }, select: { id: true } }))?.id;
+    if (!teacherId) throw new Error("교사를 찾지 못했어요.");
+    // 코드 중복(동시에 처음 열림)이면 아래 재조회가 받아 준다
+    await db.classroom.create({ data: { teacherId, name: "직접 써 보기(질문있는 학교)", inviteCode: TRY_CODE, openStages: [...STAGE_KEYS, "reflect"], writingMode: "group" } }).catch(() => null);
+    c = await db.classroom.findUnique({ where: { inviteCode: TRY_CODE } });
+    if (!c) throw new Error("체험 반을 만들지 못했어요.");
+  }
+  if (sid) {
+    const mine = await db.student.findFirst({ where: { id: sid, classroomId: c.id } });
+    if (mine) return mine;
+  }
+  let n = (await db.student.count({ where: { classroomId: c.id } })) + 1;
+  for (let i = 0; i < 20; i++, n++) {
+    try {
+      return await db.student.create({ data: { classroomId: c.id, name: `체험 선생님 ${n}` } });
+    } catch {
+      /* 이름 겹침 → 다음 번호 */
+    }
+  }
+  throw new Error("체험 계정을 만들지 못했어요.");
 }
