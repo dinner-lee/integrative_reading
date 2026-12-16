@@ -208,6 +208,18 @@ function useMediaQuery(q: string) {
  * 데스크톱: 가운데 재질 패널이 흐림+축소에서 또렷해지며 등장하고, 뒤 화면은 어두워지며 살짝 물러난다.
  * 모바일: 아래에서 올라오는 시트. 손가락에 1:1로 따라오고, 놓는 속도로 닫힐지 돌아올지 정한다.
  */
+// 모달이 겹치거나 다시 그려져도 바탕 스크롤이 잠긴 채 남지 않게 — 열린 모달 수를 세서 0이 되면 푼다
+let scrollLocks = 0;
+export function lockBodyScroll() {
+  if (scrollLocks++ === 0) { document.body.style.overflow = "hidden"; document.documentElement.dataset.modal = "open"; }
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    if (--scrollLocks <= 0) { scrollLocks = 0; document.body.style.overflow = ""; delete document.documentElement.dataset.modal; }
+  };
+}
+
 export function Modal({
   open,
   onClose,
@@ -244,9 +256,7 @@ export function Modal({
   // 열려 있는 동안: 바탕 스크롤 잠금, Esc로 닫기, 첫 입력 요소로 초점
   useEffect(() => {
     if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    document.documentElement.dataset.modal = "open";
+    const unlock = lockBodyScroll();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
@@ -256,8 +266,7 @@ export function Modal({
       el?.focus();
     }, 50);
     return () => {
-      document.body.style.overflow = prev;
-      delete document.documentElement.dataset.modal;
+      unlock();
       window.removeEventListener("keydown", onKey);
       window.clearTimeout(t);
     };

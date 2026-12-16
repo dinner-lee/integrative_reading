@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { api } from "@/lib/client/api";
+import { lockBodyScroll } from "@/components/ui";
 
 const GROWTH_NOTICE_HIDE_KEY = "ui:growth-notice-hide";
 
@@ -26,12 +27,11 @@ export function GrowthNotice() {
   useEffect(() => {
     if (!open) return;
     const previousFocus = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const unlock = lockBodyScroll();
     confirmRef.current?.focus();
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
     window.addEventListener("keydown", onKey);
-    return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("keydown", onKey); previousFocus?.focus(); };
+    return () => { unlock(); window.removeEventListener("keydown", onKey); previousFocus?.focus(); };
   }, [open]);
 
   async function hideNextTime() {
