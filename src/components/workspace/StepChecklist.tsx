@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useState } from "react";
 import { checklistOf, firstMissing } from "@/lib/step-requirements";
-import { STAGES, type StageKey } from "@/lib/stages";
+import { TAB_STAGES, stageNum, type StageKey } from "@/lib/stages";
 import { track } from "@/lib/client/logger";
 import { StepNum } from "../ui";
 import { useRoomCtx } from "./context";
@@ -82,7 +82,7 @@ export function StepChecklist({ stage, next, nextOpen }: { stage: StageKey; next
   const showBlocked = blocked === stage && !!missing;
 
   if (!saved) return null;
-  const label = STAGES.find((s) => s.key === stage)?.short ?? "";
+  const label = TAB_STAGES.find((s) => s.key === stage)?.short ?? "";
   const allDone = !missing;
   if (closed) return (
     <button ref={pillFAttach} {...pillF.handle} onKeyDown={pillF.onKeyDown} title="끌어서 옮겨요 · 오른쪽 클릭: 처음 자리로" type="button" data-testid="checklist-pill" aria-label="체크리스트 펼치기" onClick={() => { save({ closed: false }); track("checklist.toggle", { open: true }, { stage }); }}
@@ -93,7 +93,7 @@ export function StepChecklist({ stage, next, nextOpen }: { stage: StageKey; next
   return (
     <aside ref={winAttach} onKeyDown={win.onKeyDown} data-testid="checklist" aria-label="체크리스트" className="fixed z-30 flex flex-col rounded-xl border border-line bg-surface text-sm shadow-lg" style={{ right: 12, top: box.top, width: WIDTH, maxWidth: "calc(100vw - 24px)", maxHeight: box.maxH, animation: "enter-fade 0.2s ease-out", ...win.style }}>
       <div {...win.handle} onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest("button")) win.reset(); }} className={`flex shrink-0 touch-none select-none items-center gap-2 px-3.5 pb-1.5 pt-3 ${box.phone ? "" : win.dragging ? "cursor-grabbing" : "cursor-grab"}`} title={box.phone ? undefined : "끌어서 옮겨요 · 두 번 누르기: 처음 자리로"}>
-        <StepNum n={STAGES.findIndex((s) => s.key === stage) + 1} stage={stage} />
+        <StepNum n={stageNum(stage)} stage={stage} />
         <strong className="min-w-0 flex-1 truncate">{label} 체크리스트</strong>
         <span className="text-xs tabular-nums text-ink-3">{doneCount}/{items.length}</span>
         <button type="button" onClick={() => { save({ closed: true }); track("checklist.toggle", { open: false }, { stage }); }} className="cursor-pointer text-xs underline">접기</button>
@@ -121,7 +121,7 @@ export function StepChecklist({ stage, next, nextOpen }: { stage: StageKey; next
             if (missing) { setBlocked(stage); track("missing.blocked", { action: `next.${stage}`, req: missing.id }, { stage }); return; }
             if (nextOpen) { window.dispatchEvent(new CustomEvent(GO_STAGE, { detail: next })); track("checklist.next", { to: next }, { stage }); }
           }} className={`w-full cursor-pointer rounded-xl px-3 py-2 text-sm font-semibold ${allDone && nextOpen ? "bg-primary text-on-primary" : "bg-paper-2 text-ink-3"}`}>
-            {allDone && !nextOpen ? "다 했어요! 다음 단계는 선생님이 열어 줘요" : `다음 단계로 → ${STAGES.find((s) => s.key === next)?.short ?? ""}`}
+            {allDone && !nextOpen ? "다 했어요! 다음 단계는 선생님이 열어 줘요" : `다음 단계로 → ${TAB_STAGES.find((s) => s.key === next)?.short ?? ""}`}
           </button>
         ) : <p className="text-center text-sm font-semibold">{allDone ? "🎉 필수 할 일을 모두 했어요" : `필수 ${required.filter((r) => r.done(facts)).length}/${required.length}`}</p>}
       </div>

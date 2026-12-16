@@ -15,6 +15,7 @@ export const STAGE_COLORS: Record<string, string> = {
   plan: "#4e79a7",
   collect: "#f28e2b",
   analyze: "#e15759",
+  prep: "#edc948",
   organize: "#76b7b2",
   write: "#59a14f",
   reflect: "#b07aa1",

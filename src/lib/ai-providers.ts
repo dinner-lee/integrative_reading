@@ -8,13 +8,15 @@
  * 학생 이름·학번은 여기까지 오기 전에 각 route 에서 지운다(redactCoachText).
  */
 export type AiMessage = { role: "system" | "user"; content: string };
-export type AiProviderName = "zen" | "openrouter" | "gemini" | "legacy" | "ollama";
-export const AI_PROVIDERS: AiProviderName[] = ["zen", "openrouter", "gemini", "legacy", "ollama"];
+export type AiProviderName = "upstage" | "zen" | "openrouter" | "gemini" | "legacy" | "ollama";
+export const AI_PROVIDERS: AiProviderName[] = ["upstage", "zen", "openrouter", "gemini", "legacy", "ollama"];
 
 type Provider = { name: AiProviderName; base?: string; key?: string; model?: string };
 
 export function aiProviders(env: Record<string, string | undefined> = process.env): Provider[] {
   const all: Record<AiProviderName, Provider> = {
+    // 12/16 Upstage Solar(OpenAI 호환). 키는 UPSTAGE_API_KEY 하나. 모델은 UPSTAGE_MODEL 로 바꾼다(solar-pro-4 · solar-mini-4-5 …)
+    upstage: { name: "upstage", base: env.UPSTAGE_BASE || "https://api.upstage.ai/v1", key: env.UPSTAGE_API_KEY, model: env.UPSTAGE_MODEL || "solar-mini-4-5" },
     zen: { name: "zen", base: env.COACH_ZEN_BASE || "https://opencode.ai/zen/v1", key: env.COACH_ZEN_KEY, model: env.COACH_ZEN_MODEL || "big-pickle" },
     openrouter: { name: "openrouter", base: "https://openrouter.ai/api/v1", key: env.COACH_OPENROUTER_KEY, model: env.COACH_OPENROUTER_MODEL || "meta-llama/llama-3.3-70b-instruct:free" },
     gemini: { name: "gemini", base: "https://generativelanguage.googleapis.com/v1beta/openai", key: env.COACH_GEMINI_KEY, model: env.COACH_GEMINI_MODEL || "gemini-2.5-flash" },
@@ -91,7 +93,7 @@ async function callOpenAi(p: Provider, messages: AiMessage[], opts: AiChainOptio
   const res = await (opts.fetcher ?? fetch)(`${p.base!.replace(/\/$/, "")}/chat/completions`, {
     method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${p.key}` },
     signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
-    body: JSON.stringify({ model: p.model, temperature: opts.temperature ?? 0, ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}), response_format: { type: "json_object" }, messages }),
+    body: JSON.stringify({ model: p.model, temperature: opts.temperature ?? 0, ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}), ...(p.name === "upstage" ? {} : { response_format: { type: "json_object" } }), messages }),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json() as { choices?: { message?: { content?: string } }[] };
@@ -108,4 +110,9 @@ async function callOllama(p: Provider, messages: AiMessage[], opts: AiChainOptio
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json() as { message?: { content?: string } };
   return JSON.parse(data.message?.content ?? "");
+}
+
+/** 외부 AI 키가 하나라도 설정돼 있나. 없으면 「키 미설정」 안내를 보여 주려고(로컬 ollama 는 서버(배포)에선 없다) */
+export function hasExternalAiKey(env: Record<string, string | undefined> = process.env) {
+  return aiProviders(env).some((p) => p.name !== "ollama" && !!p.key?.trim());
 }

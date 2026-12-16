@@ -2,7 +2,7 @@
 
 import { shallow } from "@liveblocks/client";
 import { useOthers, useSelf } from "./live";
-import { STAGES } from "@/lib/stages";
+import { TAB_STAGES } from "@/lib/stages";
 import { clsx } from "../ui";
 
 /** 지금 함께 접속한 사람과 그 사람이 보고 있는 단계 */
@@ -26,7 +26,7 @@ export function PresenceBar() {
   return (
     <div className="flex items-center -space-x-1.5" aria-label="지금 접속한 사람">
       {unique.slice(0, 8).map((p) => {
-        const stage = STAGES.find((s) => s.key === p.stage);
+        const stage = TAB_STAGES.find((s) => s.key === p.stage);
         return (
           <span
             key={p.key}

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { buildTimeline, fmtClock, fmtDur, logLines, MODE_LABEL, type ActEvent, type Mode, type Timeline } from "@/lib/activity-model";
 import { api } from "@/lib/client/api";
 import { STAGE_COLORS } from "@/lib/colors";
-import { STAGES } from "@/lib/stages";
+import { TAB_STAGES } from "@/lib/stages";
 import { Badge, Button, Empty, Modal, Notice, Section, Sections, Spinner, clsx } from "../ui";
 import { GroupProgress, ProgressSummary } from "./ClassroomPages";
 import { LiveWork, type StudentMeta } from "./LiveWork";
@@ -29,8 +29,8 @@ type Row = ActivityStudent & { tl: Timeline; flags: Flag[]; lastAction: number |
 
 const REFRESH_MS = 10_000;
 
-const stageLabel = (k: string | null) => STAGES.find((s) => s.key === k)?.label ?? "단계 모름";
-const stageShort = (k: string | null) => STAGES.find((s) => s.key === k)?.short ?? "—";
+const stageLabel = (k: string | null) => TAB_STAGES.find((s) => s.key === k)?.label ?? "단계 모름";
+const stageShort = (k: string | null) => TAB_STAGES.find((s) => s.key === k)?.short ?? "—";
 
 /** 사건 이름 → 사람이 읽는 말 (마지막 활동 칸) */
 const ACTION_LABEL: [RegExp, string][] = [
@@ -372,9 +372,9 @@ function ViewLink({ href, label = "화면 보기" }: { href: string | null; labe
 /* 지금 단계별 학생 */
 function StageBoard({ rows, onOpen, now }: { rows: Row[]; onOpen: (id: string) => void; now: number }) {
   if (!rows.length) return <Empty title="지금 접속한 학생이 없습니다">학생이 작업 화면을 열면 여기에 나타납니다.</Empty>;
-  const cols = [...STAGES.map((s) => ({ key: s.key as string, label: s.label })), { key: "peer", label: "다른 작업 둘러보기" }];
+  const cols = [...TAB_STAGES.map((s) => ({ key: s.key as string, label: s.label })), { key: "peer", label: "다른 작업 둘러보기" }];
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
       {cols.map((c) => {
         const here = rows
           .filter((r) => (c.key === "peer" ? !!r.tl.current.peer : !r.tl.current.peer && r.tl.current.stage === c.key));
@@ -591,7 +591,7 @@ function Swimlane({ rows, now, onOpen }: { rows: Row[]; now: number | null; onOp
 function Legend() {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-ink-2">
-      {[...STAGES.map((s) => ({ key: s.key as string, label: s.short })), { key: "peer", label: "둘러보기" }].map((s) => (
+      {[...TAB_STAGES.map((s) => ({ key: s.key as string, label: s.short })), { key: "peer", label: "둘러보기" }].map((s) => (
         <span key={s.key} className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-4 rounded-[3px]" style={{ background: STAGE_COLORS[s.key] }} />
           {s.label}
@@ -615,7 +615,7 @@ function Legend() {
 function Detail({ row, live, now, viewHref, classroomId, date }: { row: Row; live: boolean; now: number; viewHref: string | null; classroomId: string; date: string }) {
   const t = row.tl.totals;
   const lines = logLines(row.events, stageLabel, () => "다른 작업");
-  const stageKeys = [...STAGES.map((s) => s.key as string), "peer"].filter((k) => t.byStage[k]);
+  const stageKeys = [...TAB_STAGES.map((s) => s.key as string), "peer"].filter((k) => t.byStage[k]);
   const c = row.tl.current;
   return (
     <div className="space-y-5">

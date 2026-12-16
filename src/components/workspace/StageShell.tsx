@@ -4,10 +4,10 @@ import { useUpdateMyPresence } from "./live";
 import { ArrowLeft, Check, ChevronDown, Lock } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { setLogStage, track } from "@/lib/client/logger";
-import { STAGES, type StageKey } from "@/lib/stages";
+import { TAB_STAGES, stageNum, type StageDef, type StageKey } from "@/lib/stages";
 import { Logo } from "../Logo";
 import { springs } from "../motion";
 import { SettingsMenu } from "../SettingsMenu";
@@ -24,6 +24,7 @@ import { WordDetailWindows } from "./analysis/WordDetail";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { EXAMPLE_ME } from "@/lib/example-data";
 import { CollectStage } from "./stages/CollectStage";
+import { PrepStage } from "./stages/PrepStage";
 import { OrganizeStage } from "./stages/OrganizeStage";
 import { PlanStage } from "./stages/PlanStage";
 import { SurveyStage } from "./stages/SurveyStage";
@@ -37,7 +38,7 @@ import { PanelSwitch, SentenceBox } from "./write/SentenceBox";
  * 학생/둘러보기/교사 화면이 함께 쓴다.
  */
 export function StageShell({
-  openStages,
+  openStages: openStagesProp,
   initialStage,
   title,
   badge,
@@ -78,7 +79,9 @@ export function StageShell({
   useEffect(() => {
     if (groupId) prefetchGroup(groupId, canEdit);
   }, [groupId, canEdit]);
-  const stages = STAGES.filter((s) => !hideStages.includes(s.key));
+  // 3.5 「분석 준비」는 선생님이 여닫지 않고 늘 열려 있다
+  const openStages = useMemo(() => [...openStagesProp, "prep"], [openStagesProp]);
+  const stages = TAB_STAGES.filter((s) => !hideStages.includes(s.key));
   const firstOpen = stages.find((s) => openStages.includes(s.key))?.key ?? "plan";
   const [chosen, setStage] = useState<StageKey>(() => {
     const saved = initialStage ?? (typeof window !== "undefined" ? localStorageGet(`stage:${groupId}`) : null);
@@ -159,7 +162,7 @@ export function StageShell({
       </header>
       {/* --check-inset: 체크리스트 창(StepChecklist)이 오른쪽 기본 자리에 펼쳐진 동안 그만큼 본문을 왼쪽으로 민다 */}
       {/* --guide-inset: 단계 안내 말풍선(StepGuide)이 펼쳐진 동안 그 자리만큼 본문을 오른쪽으로 민다 */}
-      {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.stepGuide && stage !== "presurvey" && stage !== "postsurvey" && canEdit && viewer.role === "student" ? <StepChecklist stage={stage} next={stages[stages.findIndex((s) => s.key === stage) + 1]?.key} nextOpen={openStages.includes(stages[stages.findIndex((s) => s.key === stage) + 1]?.key)} /> : null}
+      {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.stepGuide && stage !== "presurvey" && stage !== "postsurvey" && stage !== "prep" && canEdit && viewer.role === "student" ? <StepChecklist stage={stage} next={stages[stages.findIndex((s) => s.key === stage) + 1]?.key} nextOpen={openStages.includes(stages[stages.findIndex((s) => s.key === stage) + 1]?.key)} /> : null}
       <main className="mx-auto max-w-[1400px] px-4 py-6 max-sm:pb-20 transition-[padding] duration-200 sm:px-6 pl-[max(1rem,var(--guide-inset,0px))] sm:pl-[max(1.5rem,var(--guide-inset,0px))] pr-[max(1rem,var(--check-inset,0px))] sm:pr-[max(1.5rem,var(--check-inset,0px))]">
         <div className="print-heading">{viewer.name} · {current?.label} · {printDate}</div>
         {top}
@@ -175,12 +178,13 @@ export function StageShell({
               {current?.label}. {current?.desc}
             </p>
             {/* 2.0은 자기 미션 줄(쓸 근거 문장 수)을 쓴다 */}
-            {stage === "presurvey" || stage === "postsurvey" || (stage === "analyze" && v2on) ? null : <ScaffoldGuide stage={stage} />}
+            {stage === "presurvey" || stage === "postsurvey" || stage === "prep" || (stage === "analyze" && v2on) ? null : <ScaffoldGuide stage={stage} />}
             {/* 개별 단계는 개인 공간(개인 방)에서 연다 */}
             <div data-guide={stage === "plan" ? undefined : stage}><StageSpace stage={stage}>
               {stage === "plan" && <PlanStage />}
               {stage === "collect" && <CollectStage />}
               {stage === "analyze" && (v2on ? <Analyze2Tabs /> : <AnalyzeStage />)}
+              {stage === "prep" && <PrepStage />}
               {stage === "organize" && <OrganizeStage />}
               {stage === "write" && <WriteStage />}
               {(stage === "presurvey" || stage === "postsurvey") && <SurveyStage stage={stage} />}
@@ -200,7 +204,7 @@ export function StageShell({
 export { Badge as HeaderBadge };
 
 /** 상단 둥근 막대의 단계 탭. 학생 화면과 「예시 보기」 창이 같은 것을 쓴다. */
-export function StageTabs({ stages, openStages, stage, onGo, groupKey }: { stages: readonly (typeof STAGES)[number][]; openStages: readonly string[]; stage: StageKey; onGo: (k: StageKey) => void; groupKey: string }) {
+export function StageTabs({ stages, openStages, stage, onGo, groupKey }: { stages: readonly StageDef[]; openStages: readonly string[]; stage: StageKey; onGo: (k: StageKey) => void; groupKey: string }) {
   const [version, setVersion] = useAnalyzeVersion();
   const [menu, setMenu] = useState<DOMRect | null>(null);
   const v = (k: StageKey) => (k === "analyze" ? ` ${version}` : "");
@@ -232,7 +236,7 @@ export function StageTabs({ stages, openStages, stage, onGo, groupKey }: { stage
                 {active ? <motion.span layoutId="stage-pill" className="pill-thumb absolute inset-0 rounded-full" transition={springs.quick} aria-hidden /> : null}
                 {/* 글자와 같은 크기의 단계 색 원 안 번호 (원문자 대신) */}
                 <span aria-hidden className={clsx("relative", !active && (open ? "opacity-60" : "opacity-30 grayscale"))}>
-                  <StepNum n={STAGES.findIndex((item) => item.key === s.key) + 1} stage={s.key} />
+                  <StepNum n={stageNum(s.key)} stage={s.key} />
                 </span>
                 {(() => { const Icon = STAGE_ICONS[s.key]; return <Icon aria-hidden size={14} strokeWidth={1.75} className={clsx("relative shrink-0", active && "text-[#D97757]")} />; })()}
                 <span className="relative hidden lg:inline">{s.label}{v(s.key)}</span>

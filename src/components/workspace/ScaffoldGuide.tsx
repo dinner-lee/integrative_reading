@@ -32,7 +32,7 @@ export function MissionLine({ stage, picked }: { stage: StageKey; picked: number
         <Target size={16} aria-hidden />
         미션
       </span>
-      <p className="min-w-0 flex-1 text-ink">{SCAFFOLD_CONTENT.stageMissions[stage]}</p>
+      <p className="min-w-0 flex-1 text-ink">{(SCAFFOLD_CONTENT.stageMissions as Record<string, string>)[stage]}</p>
       {picked !== null ? (
         <span
           className={clsx("shrink-0 rounded-full px-3 py-1 text-[12.5px] font-semibold tabular-nums", picked >= 2 ? "bg-accent-soft text-accent" : "bg-paper-2 text-ink-2")}

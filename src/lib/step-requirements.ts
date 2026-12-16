@@ -53,7 +53,7 @@ export const REQS: Req[] = [
 const byId = new Map(REQS.map((r) => [r.id, r]));
 
 /** 그 단계에 들어오기 전에 앞 단계에서 해 두어야 하는 것 */
-const BEFORE: Record<StageKey, string[]> = { presurvey: [], postsurvey: [], plan: [], collect: [], analyze: ["picked", "materials"], organize: ["evidence"], write: ["placed"] };
+const BEFORE: Record<StageKey, string[]> = { presurvey: [], postsurvey: [], plan: [], collect: [], prep: [], analyze: ["picked", "materials"], organize: ["evidence"], write: ["placed"] };
 
 /** 체크리스트 창에 보일 그 단계의 줄(앞 단계에서 넘어와야 하는 것 + 이 단계 것) */
 export const checklistOf = (stage: StageKey): Req[] => [...BEFORE[stage].map((id) => byId.get(id)!), ...REQS.filter((r) => r.stage === stage)];

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasExternalAiKey } from "@/lib/ai-providers";
 import { requireGroupedStudent } from "@/lib/auth";
 import { redactCoachText } from "@/lib/coach";
 import { db } from "@/lib/db";
@@ -10,6 +11,7 @@ import { aiPolish, aiSentences, POLISH_FAILURE, POLISH_TOO_FAR, SENTENCE_FAILURE
 const Word = z.object({ text: z.string().trim().min(1).max(40), forms: z.array(z.string().max(40)).max(12).optional(), kind: z.enum(["phrase", "predicate"]).optional() });
 const Body = z.object({ words: z.array(Word).min(2).max(4), topic: z.string().max(200), question: z.string().max(300), evidence: z.array(z.string().max(400)).max(3), avoid: z.array(z.string().max(200)).max(40).optional() });
 const Polish = z.object({ polish: z.string().trim().min(2).max(300), level: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(1) });
+const POLISH_NO_KEY = "문장 다듬기 준비 중이에요(AI 키 미설정) — 지금 문장 그대로 써도 돼요";
 const failure = () => Response.json({ ok: false, message: SENTENCE_FAILURE });
 
 /**
@@ -32,7 +34,7 @@ export async function POST(req: Request) {
       const t = Date.now();
       const r = await aiPolish((await identityCleaner(st.classroomId, st.classroom.name))(polish.data.polish), { level: polish.data.level });
       await logEvent({ ...base, type: "wordsentence.polish", payload: { state: r?.state ?? "failed", level: polish.data.level, ms: Date.now() - t } });
-      if (!r) return Response.json({ ok: false, message: POLISH_FAILURE });
+      if (!r) return Response.json({ ok: false, message: !hasExternalAiKey() && process.env.NODE_ENV === "production" ? POLISH_NO_KEY : POLISH_FAILURE });
       if (r.state === "far") return Response.json({ ok: false, message: POLISH_TOO_FAR });
       return Response.json(r.state === "same" ? { ok: true, same: true } : { ok: true, fixed: r.text, model: r.model });
     }

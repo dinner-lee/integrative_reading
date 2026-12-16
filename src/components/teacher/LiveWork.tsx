@@ -9,7 +9,7 @@ import type * as Y from "yjs";
 import { api } from "@/lib/client/api";
 import { STAGE_COLORS } from "@/lib/colors";
 import { colorFor, GROUP_DRAFT_FIELD, groupRoomId, personalRoomId, studentDraftField } from "@/lib/rooms";
-import { STAGES, type StageKey } from "@/lib/stages";
+import { TAB_STAGES, type StageKey } from "@/lib/stages";
 import { clsx } from "../ui";
 import { LiveProviders } from "../workspace/LiveProviders";
 import type { Board } from "../workspace/Space";
@@ -315,7 +315,7 @@ function MemberRow({
   // 개별 단계가 있을 때만 이 학생의 개인 공간을 연다
   const mine = useRoomLive(personal ? personalRoomId(classroomId, groupId, member.id) : "", []);
   const first = index === 0;
-  const stageLabel = stageNow ? STAGES.find((s) => s.key === stageNow)?.short : null;
+  const stageLabel = stageNow ? TAB_STAGES.find((s) => s.key === stageNow)?.short : null;
   return (
     <tr className={clsx("align-top", first && "[&>td]:border-t-2 [&>td]:border-t-line-strong")}>
       <td className="px-2 py-1">
