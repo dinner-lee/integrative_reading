@@ -34,7 +34,7 @@ export async function POST(req: Request) {
       const t = Date.now();
       const r = await aiPolish((await identityCleaner(st.classroomId, st.classroom.name))(polish.data.polish), { level: polish.data.level });
       await logEvent({ ...base, type: "wordsentence.polish", payload: { state: r?.state ?? "failed", level: polish.data.level, ms: Date.now() - t } });
-      if (!r) return Response.json({ ok: false, message: !hasExternalAiKey() && process.env.NODE_ENV === "production" ? POLISH_NO_KEY : POLISH_FAILURE });
+      if (!r) return Response.json({ ok: false, message: !hasExternalAiKey() ? POLISH_NO_KEY : POLISH_FAILURE });
       if (r.state === "far") return Response.json({ ok: false, message: POLISH_TOO_FAR });
       return Response.json(r.state === "same" ? { ok: true, same: true } : { ok: true, fixed: r.text, model: r.model });
     }
