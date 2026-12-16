@@ -13,9 +13,15 @@ export function useBasketItems(enabled: boolean) {
   const [items, setItems] = useState<[string, Item][]>([]);
   useEffect(() => {
     if (!enabled) return;
-    api<{ answers: Record<string, string> }>("/api/reflection")
-      .then((r) => setItems(Object.entries(r.answers ?? {}).flatMap(([k, v]) => (k.startsWith(PREFIX) && parse(v) ? [[k, parse(v)!] as [string, Item]] : []))))
-      .catch(() => setItems([]));
+    let timer: ReturnType<typeof setTimeout>;
+    let active = true;
+    const load = () => api<{ answers: Record<string, string> }>("/api/reflection")
+      .then((r) => { if (active) setItems(Object.entries(r.answers ?? {}).flatMap(([k, v]) => (k.startsWith(PREFIX) && parse(v) ? [[k, parse(v)!] as [string, Item]] : []))); })
+      .catch((error) => { console.error("바구니를 불러오지 못했어요", error); });
+    load();
+    const changed = () => { clearTimeout(timer); timer = setTimeout(load, 300); };
+    window.addEventListener("basket:changed", changed);
+    return () => { active = false; clearTimeout(timer); window.removeEventListener("basket:changed", changed); };
   }, [enabled]);
   return items;
 }

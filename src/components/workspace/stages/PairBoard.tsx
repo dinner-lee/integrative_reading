@@ -23,6 +23,7 @@ import { UNDO_BTN, useGone } from "../useGone";
 import type { SectionData } from "../../../../liveblocks.config";
 import { BASKETS, type BasketKey, type Item } from "./Analyze2Stage";
 import { useBasketItems } from "./BasketEvidence";
+import { BasketPanel } from "./BasketPanel";
 
 /** 새 줄을 만드는 놓을 자리 */
 const NEW = "_pair_new";
@@ -46,7 +47,7 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
   const byId = useMemo(() => new Map((materials ?? []).map((m) => [m.id, m])), [materials]);
   const basket = useBasketItems(viewer.role === "student");
   // 쓸 근거 → 다른 관점 → 더 알아볼 것 순으로
-  const cards = useMemo(() => basket.filter(([, it]) => byId.has(it.materialId)).sort((a, b) => BASKETS.findIndex((x) => x.key === a[1].basket) - BASKETS.findIndex((x) => x.key === b[1].basket)), [basket, byId]);
+  const cards = useMemo(() => basket.filter(([, it]) => (!!it.own || byId.has(it.materialId))).sort((a, b) => BASKETS.findIndex((x) => x.key === a[1].basket) - BASKETS.findIndex((x) => x.key === b[1].basket)), [basket, byId]);
   const rowsRaw = useStorage((root) => root.pairs ?? null);
   const rows = useMemo(() => [...(rowsRaw ?? [])] as PairRow[], [rowsRaw]);
   const outlineRaw = useStorage((root) => root.outline ?? null);
@@ -59,7 +60,6 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
     return (mine?.questions ?? "").split(/\r?\n/).map((t) => t.trim()).filter(Boolean)[0] ?? "";
   });
   const [viewing, setViewing] = useState<Material | null>(null);
-  const [filter, setFilter] = useState<"all" | BasketKey>("all");
   const [query, setQuery] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
   const active = rows.find((r) => r.id === activeId) ?? rows[rows.length - 1] ?? null;
@@ -77,10 +77,10 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
     return () => controller.abort();
   }, [ids, canEdit, personal]);
 
-  const addRow = useMutation(({ storage }, id: string, first?: PairEvidence) => {
+  const addRow = useMutation(({ storage }, id: string, first?: PairEvidence, claim = "") => {
     let list = storage.get("pairs");
     if (!list) { list = new LiveList<LiveObject<PairRow>>([]); storage.set("pairs", list); }
-    list.push(new LiveObject<PairRow>({ id, claim: "", link: "", evidence: first ? [first] : [] }));
+    list.push(new LiveObject<PairRow>({ id, claim, link: "", evidence: first ? [first] : [] }));
     track("pair.add_row", { rowId: id, withEvidence: !!first }, { stage: "organize" });
     if (first) track("pair.place", { rowId: id, materialId: first.materialId, sentenceNo: first.sentenceNo, basket: first.basket, via: "new_row" }, { stage: "organize" });
   }, []);
@@ -93,6 +93,11 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
     if (!row || row.get("evidence").some((x) => sameRef(x, e))) return;
     row.set("evidence", [...row.get("evidence"), e]);
     track("pair.place", { rowId: id, materialId: e.materialId, sentenceNo: e.sentenceNo, basket: e.basket, via }, { stage: "organize" });
+  }, []);
+  const putClaim = useMutation(({ storage }, id: string, sentence: string) => {
+    const row = storage.get("pairs")?.find((r) => r.get("id") === id);
+    if (!row || !sentence.trim() || row.get("claim").includes(sentence)) return;
+    row.set("claim", [row.get("claim").trim(), sentence].filter(Boolean).join(" "));
   }, []);
   const cut = useMutation(({ storage }, id: string, e: PairEvidence) => {
     const row = storage.get("pairs")?.find((r) => r.get("id") === id);
@@ -161,13 +166,14 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
     if (!it) return;
     if (target === NEW) {
       const id = nanoid(8);
-      addRow(id, toEvidence(it));
+      addRow(id, it.own ? undefined : toEvidence(it), it.own ? it.sentence : "");
       setActiveId(id);
     } else {
-      put(target, toEvidence(it), "drag");
+      if (it.own) putClaim(target, it.sentence);
+      else put(target, toEvidence(it), "drag");
       setActiveId(target);
     }
-  }, [cards, addRow, put]);
+  }, [cards, addRow, put, putClaim]);
   const dnd = useDragToDrop(onDrop);
   // 재료 칸은 안에서 따로 스크롤하지 않는다(끄는 카드가 잘리지 않게). 한 화면에 다 들어올 때만 옆에 붙여 두고(sticky), 길면 쪽과 함께 흐른다.
   // 좁은 칸·터치 화면에서는 끌기를 끄고(목록을 손가락으로 밀 수 있게) 카드의 「줄에 넣기」 단추를 쓴다.
@@ -206,16 +212,16 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
     );
   }
 
-  const usedIn = (it: Item) => rows.flatMap((r, i) => (r.evidence.some((e) => e.materialId === it.materialId && e.sentenceNo === it.sentenceNumber) ? [i + 1] : []));
+  const usedIn = (it: Item) => rows.flatMap((r, i) => ((it.own ? !!it.sentence && r.claim.includes(it.sentence) : r.evidence.some((e) => e.materialId === it.materialId && e.sentenceNo === it.sentenceNumber)) ? [i + 1] : []));
   const q = squash(query);
-  const shown = cards.filter(([, it]) => (filter === "all" || it.basket === filter) && (!q || squash(`${it.sentence} ${byId.get(it.materialId)?.title ?? ""}`).includes(q)));
+  const shown = cards.filter(([, it]) => !q || squash(`${it.sentence} ${byId.get(it.materialId)?.title ?? ""}`).includes(q));
   const ready = rows.filter((r) => !pairMissing(r).length);
   const waiting = rows.length - ready.length;
   const activeN = active ? rows.indexOf(active) + 1 : 0;
   const putToActive = (it: Item) => {
-    if (active) return put(active.id, toEvidence(it), "button");
+    if (active) return it.own ? putClaim(active.id, it.sentence) : put(active.id, toEvidence(it), "button");
     const id = nanoid(8);
-    addRow(id, toEvidence(it));
+    addRow(id, it.own ? undefined : toEvidence(it), it.own ? it.sentence : "");
     setActiveId(id);
   };
   const onSend = () => {
@@ -235,66 +241,20 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
         </p>
       ) : null}
       <div ref={gridRef} className="grid grid-cols-1 gap-8 @[700px]:grid-cols-[minmax(240px,300px)_minmax(0,1fr)]">
-        {/* 재료 칸: 끄는 카드가 오른쪽 줄 밑으로 숨지 않게, 끄는 동안 위로 올린다 */}
-        <aside ref={asideRef} data-pair-materials className={clsx("panel min-w-0 p-5 @[700px]:self-start", fits && "@[700px]:sticky @[700px]:top-24", dnd.dragging && "relative z-30")}>
-          <h2 className="text-lg font-bold tracking-tight">재료 칸</h2>
-          <p className="mb-3 mt-0.5 text-[13px] text-ink-3">분석하기에서 바구니에 담은 문장이에요.</p>
-          {cards.length === 0 ? (
-            <Empty title="아직 담은 문장이 없어요">
-              {basket.length ? <>예전에 담은 문장 {basket.length}개는 다른 {gw}·예전 자료의 문장이라 여기에 나오지 않아요. 지금 {gw} 자료에서 다시 담아 주세요.</> : "분석하기에서 문장을 바구니에 담으면 여기에 나와요."}
-              <button type="button" onClick={goAnalyze} className="mt-3 block w-full cursor-pointer rounded-full bg-paper-2 px-4 py-2 text-sm font-semibold text-ink hover:bg-paper-3">→ 분석으로 가기</button>
-            </Empty>
-          ) : (
-            <>
-              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="카드 찾기" aria-label="카드 찾기" className="mb-2 h-9 w-full rounded-full bg-paper-2/70 px-3.5 text-sm text-ink placeholder:text-ink-3 focus:outline-none focus:shadow-[0_0_0_2px_var(--focus)]" />
-              <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="딱지로 거르기">
-                {([{ key: "all" as const, label: "전체" }, ...BASKETS]).map((b) => {
-                  const n = b.key === "all" ? cards.length : cards.filter(([, it]) => it.basket === b.key).length;
-                  if (b.key !== "all" && !n) return null;
-                  return (
-                    <button key={b.key} type="button" aria-pressed={filter === b.key} onClick={() => setFilter(b.key)} className={clsx("cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold transition-colors duration-200", filter === b.key ? "bg-primary text-on-primary" : "bg-paper-2 text-ink-2 hover:bg-paper-3")}>
-                      {b.label} {n}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="pt-2 @max-[700px]:max-h-[46vh] @max-[700px]:overflow-y-auto @max-[700px]:pr-1">
-                {shown.length ? (
-                  <ul className="space-y-3">
-                    {shown.map(([key, it]) => {
-                      const m = byId.get(it.materialId)!;
-                      const b = basketOf(it.basket);
-                      const used = usedIn(it);
-                      const inActive = !!active && used.includes(activeN);
-                      return (
-                        <DraggableItem key={key} id={key} enabled={canEdit && canDrag} handlers={dnd.handlers(key)} className={clsx("flex gap-2 rounded-xl border-l-4 px-3 py-2.5 text-sm card-sm", b.tone, canEdit && canDrag && "cursor-grab active:cursor-grabbing")}>
-                          {canEdit && canDrag ? <GripVertical size={14} className="mt-0.5 shrink-0 text-ink-3/70" aria-hidden /> : null}
-                          <div className="min-w-0 flex-1">
-                            <span className="mb-1 inline-block rounded-full bg-surface/80 px-2 py-0.5 text-[11px] font-semibold text-ink-2">{b.label}</span>
-                            <p className="line-clamp-4" title={it.sentence}>{it.sentence}</p>
-                            <button type="button" onClick={() => setViewing(m)} onPointerDown={(e) => e.stopPropagation()} title={`${m.title} — 자료 열어 보기`} className="mt-1 block max-w-full cursor-pointer truncate text-left text-xs text-ink-3 hover:text-accent">
-                              {m.title} · {it.sentenceNumber}번 문장
-                            </button>
-                            <div className="mt-2 flex flex-wrap items-center gap-2">
-                              {canEdit ? (
-                                <button type="button" data-pair-put={key} disabled={inActive} onClick={() => putToActive(it)} onPointerDown={(e) => e.stopPropagation()} title={active ? "지금 고른 줄(테두리가 진한 줄)의 근거로 넣어요" : "새 줄을 만들고 근거로 넣어요"} className="cursor-pointer whitespace-nowrap rounded-full bg-surface px-2.5 py-1 text-xs font-semibold text-ink shadow-[0_0_0_1px_var(--line)] hover:bg-paper-2 disabled:cursor-default disabled:opacity-50">
-                                  {inActive ? "이 줄에 넣었어요" : active ? `＋ ${activeN}번 줄에 넣기` : "＋ 새 줄에 넣기"}
-                                </button>
-                              ) : null}
-                              {used.length ? <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-ok"><Check size={13} aria-hidden /> {used.join("·")}번 줄</span> : null}
-                            </div>
-                          </div>
-                        </DraggableItem>
-                      );
-                    })}
-                  </ul>
-                ) : (
-                  <p className="py-4 text-center text-[13px] text-ink-3">찾는 카드가 없어요.</p>
-                )}
-              </div>
-            </>
-          )}
-        </aside>
+        <BasketPanel asideRef={asideRef} items={shown} className={clsx("min-w-0 @[700px]:self-start", fits && "@[700px]:sticky @[700px]:top-24", dnd.dragging && "relative z-30")} renderItem={(key, it) => {
+          const m = byId.get(it.materialId);
+          const b = basketOf(it.basket);
+          const used = usedIn(it);
+          const inActive = !!active && used.includes(activeN);
+          return <DraggableItem id={key} enabled={canEdit && canDrag} handlers={dnd.handlers(key)} className={clsx("flex gap-2 rounded-xl border-l-4 px-3 py-2.5 text-sm card-sm", b.tone, canEdit && canDrag && "cursor-grab active:cursor-grabbing")}>
+            {canEdit && canDrag ? <GripVertical size={14} className="mt-0.5 shrink-0 text-ink-3/70" aria-hidden /> : null}
+            <div className="min-w-0 flex-1"><p className="line-clamp-4" title={it.sentence}>{it.sentence}</p>
+              {it.own ? <p className="mt-1 text-xs text-ink-3">{it.own === "own" ? "✍️ 내가 쓴 문장" : "🤖 AI 예시 문장(내 말로 고쳐 써요)"}</p> : m ? <button type="button" onClick={() => setViewing(m)} onPointerDown={(e) => e.stopPropagation()} title={`${m.title} — 자료 열어 보기`} className="mt-1 block max-w-full cursor-pointer truncate text-left text-xs text-ink-3 hover:text-accent">{m.title} · {it.sentenceNumber}번 문장</button> : null}
+              <div className="mt-2 flex flex-wrap items-center gap-2">{canEdit ? <button type="button" data-pair-put={key} disabled={inActive} onClick={() => putToActive(it)} onPointerDown={(e) => e.stopPropagation()} className="cursor-pointer whitespace-nowrap rounded-full bg-surface px-2.5 py-1 text-xs font-semibold text-ink shadow-[0_0_0_1px_var(--line)] hover:bg-paper-2 disabled:cursor-default disabled:opacity-50">{inActive ? "이 줄에 넣었어요" : active ? `＋ ${activeN}번 줄에 넣기` : "＋ 새 줄에 넣기"}</button> : null}{used.length ? <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-ok"><Check size={13} aria-hidden /> {used.join("·")}번 줄</span> : null}</div>
+            </div></DraggableItem>;
+        }}>
+          {cards.length ? <><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="카드 찾기" aria-label="카드 찾기" className="h-9 w-full rounded-full bg-paper-2/70 px-3.5 text-sm text-ink placeholder:text-ink-3 focus:outline-none focus:shadow-[0_0_0_2px_var(--focus)]" />{!shown.length ? <p className="text-center text-[13px] text-ink-3">찾는 카드가 없어요.</p> : null}</> : <Empty title="아직 담은 문장이 없어요">{basket.length ? <>예전에 담은 문장 {basket.length}개는 다른 {gw}·예전 자료의 문장이라 여기에 나오지 않아요. 지금 {gw} 자료에서 다시 담아 주세요.</> : "분석하기에서 문장을 바구니에 담으면 여기에 나와요."}<button type="button" onClick={goAnalyze} className="mt-3 block w-full cursor-pointer rounded-full bg-paper-2 px-4 py-2 text-sm font-semibold text-ink hover:bg-paper-3">→ 분석으로 가기</button></Empty>}
+        </BasketPanel>
 
         <section data-pair-board className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -483,7 +443,7 @@ function PairRowCard({
                     {b.label} · {m?.title ?? "지워진 자료"} · {e.sentenceNo}번 문장
                   </button>
                 </div>
-                {canEdit ? <button type="button" onClick={() => onCut(e)} className={clsx(ICON_BTN, "h-7 w-7 shrink-0")} aria-label="이 줄에서 근거 빼기" title="이 줄에서 빼기 (재료 칸에는 그대로 남아요)"><X size={14} /></button> : null}
+                {canEdit ? <button type="button" onClick={() => onCut(e)} className={clsx(ICON_BTN, "h-7 w-7 shrink-0")} aria-label="이 줄에서 근거 빼기" title="이 줄에서 빼기 (바구니에는 그대로 남아요)"><X size={14} /></button> : null}
               </li>
             );
           })}

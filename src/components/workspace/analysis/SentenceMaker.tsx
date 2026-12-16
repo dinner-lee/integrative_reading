@@ -1,20 +1,22 @@
 "use client";
 
+/* eslint-disable react-hooks/set-state-in-effect */
+
 import { LiveList, LiveMap, LiveObject } from "@liveblocks/client";
 import { AnimatePresence, motion } from "motion/react";
-import { nanoid } from "nanoid";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, NotebookPen, Pencil, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import { diffWords } from "@/lib/word-diff";
 import { api } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
-import type { MySentence, PairEvidence, PairRow } from "@/lib/pairs";
+import type { MySentence } from "@/lib/pairs";
 import { FEATURE_LOCKED } from "@/lib/stages";
 import { Button, Collapse, Spinner, Textarea, clsx } from "../../ui";
 import { useRoomCtx } from "../context";
 import { useMutation, useStorage } from "../live";
-import { GO_STAGE } from "../Missing";
+import type { MatchHit } from "../MatchDisplay";
+import { BasketAddButton } from "../stages/BasketPicker";
 import { SourceLink } from "../SourceLink";
 import type { Material } from "../types";
 import { groupByWords } from "./shared";
@@ -23,7 +25,7 @@ import { CopyButton, besideMap } from "./WordDetail";
 /*
  * 낱말 지도 「✏ 문장 만들기」(시험용 반 88888 에서만): 이어진 낱말 2~4개를 고르면
  * ① 자료에서 그 낱말이 모두 든 실제 문장(AI 아님) ② AI(외부 → 로컬 순서)가 만든 예시 문장 5개 이상 ③ 직접 쓰기 중 하나를 골라
- * 「주장–근거 짝 맞추기」 판의 새 줄 ① 주장으로 보낸다. 자료 문장을 고르면 그 문장은 근거 카드로도 붙는다.
+ * 고른 문장을 바구니에 담아 조직하기에서 꺼내 쓴다.
  * ② AI 예시는 선생님이 반 설정 「AI 예시 문장」을 켠 반만(기본 꺼짐 → 🔒 안내). ③ 직접 쓰기·「내 문장 다듬기」(1·2·3단계)는 늘 쓸 수 있다.
  */
 type Hit = { materialId: string; sentenceNumber: number; sentence: string };
@@ -147,37 +149,6 @@ function useSentenceDraft() {
   return { text: pending ?? stored, change, status, clear: () => { latest.current = ""; flush(); setStatus("idle"); } };
 }
 
-/** 짝 판 새 줄 + 「내가 만든 문장」에 넣고 조직하기 짝 판의 그 줄 ① 주장 칸으로 간다 */
-function useSendToPairs() {
-  const addRow = useMutation(({ storage }, row: PairRow) => {
-    let list = storage.get("pairs");
-    if (!list) { list = new LiveList<LiveObject<PairRow>>([]); storage.set("pairs", list); }
-    list.push(new LiveObject<PairRow>(row));
-    let mine = storage.get("mySentences");
-    if (!mine) { mine = new LiveList<LiveObject<MySentence>>([]); storage.set("mySentences", mine); }
-    mine.push(new LiveObject<MySentence>({ id: row.id, text: row.claim, words: row.words ?? [], at: Date.now() }));
-  }, []);
-  return (row: PairRow) => {
-    addRow(row);
-    window.dispatchEvent(new CustomEvent(GO_STAGE, { detail: "organize" }));
-    let n = 0;
-    const tick = () => {
-      window.dispatchEvent(new CustomEvent("organize:tab", { detail: "pair" }));
-      const el = document.getElementById(`claim-${row.id}`) as HTMLTextAreaElement | null;
-      if (el && el.offsetParent) {
-        el.focus({ preventScroll: true });
-        el.setSelectionRange(el.value.length, el.value.length);
-        // 단계를 바꾸면 화면이 맨 위로 돌아가므로 조금 뒤에 한 번 더 그 줄로
-        el.scrollIntoView({ block: "center", behavior: "smooth" });
-        window.setTimeout(() => el.scrollIntoView({ block: "center", behavior: "smooth" }), 350);
-        return;
-      }
-      if (++n < 40) window.setTimeout(tick, 100);
-    };
-    window.setTimeout(tick, 50);
-  };
-}
-
 /** 고른 낱말 칩 줄(지도 위). 끝에 해시태그식 입력칸: 치면 지도 낱말 자동완성, 목록에 없는 말·문장도 Enter 로 칩 */
 export function PickBar({ words, all, colorOf, onRemove, onClear, onRelated, onAdd, onAddText, below, hidden, onClose }: { /** 고른 낱말 줄 바로 밑(지도 쪽)에 띄울 안내 */ below?: ReactNode; words: PickWord[]; /** 지도 구 색(배지 색) */ colorOf?: ColorOf; /** (안 씀) */ linked?: boolean; all: PickWord[]; onRemove: (id: string) => void; onClear: () => void; /** 「관련 문장 보기」: 예시 문장 창(① 자료 ② AI 예시 ③ 직접 쓰기)을 지도 옆 창으로 */ onRelated: () => void; onAdd: (id: string) => void; onAddText: (text: string) => void; /** 지도가 다른 단계로 숨겨진 동안 */ hidden?: boolean; /** ✕: 문장 만들기 닫기 */ onClose?: () => void }) {
   const made = usePairWordCounts();
@@ -299,7 +270,7 @@ export function PickBar({ words, all, colorOf, onRemove, onClear, onRelated, onA
   );
 }
 
-/** 「📝 내가 만든 문장」: 「글에 넣기」로 보낸 문장 모음. 줄마다 고치기(⌘Enter 저장)·지우기(몇 초 되돌리기). 짝 판의 줄과는 따로 */
+/** 「📝 내가 만든 문장」: 예전에 짝 판으로 보낸 문장 모음. 줄마다 고치기(⌘Enter 저장)·지우기(몇 초 되돌리기). 짝 판의 줄과는 따로 */
 export function MySentences() {
   const list = useStorage((root) => (root.mySentences ?? []) as readonly MySentence[]);
   const [open, setOpen] = useState(false);
@@ -333,7 +304,7 @@ export function MySentences() {
           <Undo2 size={12} /> 지우기 취소
         </button>
       ) : null}
-      <button type="button" data-testid="mine-toggle" disabled={!list.length} onClick={() => setOpen((v) => !v)} aria-expanded={open && list.length > 0} title={list.length ? "내가 만든 문장 보기·고치기" : "「글에 넣기」로 보낸 문장이 여기에 모여요"} className="flex cursor-pointer items-center gap-1 rounded-full bg-[#292933]/90 px-2.5 py-1 hover:bg-[#454552] disabled:cursor-default disabled:opacity-45 disabled:hover:bg-[#292933]/90">
+      <button type="button" data-testid="mine-toggle" disabled={!list.length} onClick={() => setOpen((v) => !v)} aria-expanded={open && list.length > 0} title={list.length ? "내가 만든 문장 보기·고치기" : "예전에 짝 판으로 보낸 문장이 여기에 있어요"} className="flex cursor-pointer items-center gap-1 rounded-full bg-[#292933]/90 px-2.5 py-1 hover:bg-[#454552] disabled:cursor-default disabled:opacity-45 disabled:hover:bg-[#292933]/90">
         <NotebookPen size={12} /> 내가 만든 문장 {list.length}
       </button>
       <AnimatePresence initial={false}>
@@ -375,7 +346,7 @@ export function MySentences() {
 }
 
 /** 객관식 창: ① 자료 문장 ② AI 예시 ③ 직접 쓰기 → 고른 문장으로 짝 판 새 줄 */
-export function SentenceChooser({ open, onClose, words, byId, question, onRemoveWord, colorOf }: { open: boolean; onClose: () => void; words: PickWord[]; byId: Map<string, Material>; question: string; /** 직접 쓰기 위 「고른 낱말」 배지의 ✕ */ onRemoveWord?: (id: string) => void; colorOf?: ColorOf }) {
+export function SentenceChooser({ open, onClose, words, byId, question, onRemoveWord, colorOf, baskets = [], placedOf, onPut, onPutText }: { baskets?: readonly { key: string; label: string }[]; placedOf?: (hit: MatchHit) => string | undefined; onPut?: (hit: MatchHit, b: string) => void; onPutText?: (text: string, b: string, kind: "own" | "ai") => void; open: boolean; onClose: () => void; words: PickWord[]; byId: Map<string, Material>; question: string; /** 직접 쓰기 위 「고른 낱말」 배지의 ✕ */ onRemoveWord?: (id: string) => void; colorOf?: ColorOf }) {
   const made = usePairWordCounts();
   const topic = useStorage((root) => (root.plan as unknown as { topic?: string } | undefined)?.topic ?? "");
   const data = sharedHits(words).slice(0, 3);
@@ -454,21 +425,24 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
   };
   const choiceText = (c: Choice) => (c.kind === "data" ? c.hit.sentence : c.kind === "ai" ? c.text : own.trim());
   const picked = picks.map((id) => choices[id]).filter((c): c is Choice => !!c && !!choiceText(c));
-  const text = picked.map(choiceText).join(" ").trim();
-
-  const send = useSendToPairs();
-  const start = () => {
-    if (!picked.length || !text) return;
-    const id = nanoid(8);
-    const ev: PairEvidence[] = picked.flatMap((c) => c.kind === "data" ? [{ materialId: c.hit.materialId, sentenceNo: c.hit.sentenceNumber, basket: "use" as const, sentence: c.hit.sentence }] : []);
-    const kinds = picked.map((c) => c.kind);
-    const from: PairRow["from"] = kinds.length === 1 ? kinds[0] : kinds.includes("own") ? "own" : kinds.includes("ai") ? "ai" : "data";
-    const row: PairRow = { id, claim: text.slice(0, 300), link: "", evidence: ev, words: words.map((w) => w.text), from };
-    track("wordsentence.pick", { words: words.map((w) => w.text), kind: from, count: picked.length, shownData: data.length, shownAi: shown.length, batches: ai.state === "ok" ? ai.batches.length : 0, model: ai.state === "ok" ? ai.model : null, rowId: id }, { stage: "analyze" });
-    send(row);
-    if (picks.includes("own")) draft.clear(); // 짝 판으로 보낸 직접 쓰기 글은 비운다
-    onClose();
+  const [notice, setNotice] = useState<number | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (noticeTimer.current) clearTimeout(noticeTimer.current); }, []);
+  const hitOf = (h: Hit): MatchHit => ({ ...h, score: 0, sharedWords: [], tfidfScore: 0, embeddingScore: null });
+  const put = (b: string) => {
+    let count = 0;
+    for (const c of picked) {
+      if (c.kind === "data") { const hit = hitOf(c.hit); if (onPut && placedOf?.(hit) !== b) { onPut(hit, b); count++; } }
+      else if (onPutText) { onPutText(choiceText(c), b, c.kind); count++; }
+    }
+    if (picked.some((c) => c.kind === "own") && onPutText) draft.clear();
+    setPicks([]);
+    setNotice(count);
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(null), 2000);
   };
+  const [aiPlaced, setAiPlaced] = useState<Record<string, string>>({});
+  const rowBasket = (hit: Hit) => <span onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}><BasketAddButton options={baskets} value={placedOf?.(hitOf(hit))} onPick={(b) => { const h = hitOf(hit); if (placedOf?.(h) !== b) onPut?.(h, b); }} /></span>;
 
   const PICK = "flex cursor-pointer items-start gap-2.5 rounded-[12px] border border-l-4 p-2.5 transition-colors duration-200";
   const pickedCls = "border-[#D97757] bg-accent-soft";
@@ -477,7 +451,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
     <SidePanel open={open} onClose={onClose} title="낱말로 문장 만들기 · 예시 문장">
       <div data-testid="sentence-chooser" className="space-y-4 text-[14px]">
         <p className="flex flex-wrap items-center gap-1 text-ink-2">
-          고른 낱말 {words.map((w) => <span key={w.id} className="rounded-full bg-accent-soft px-2 py-0.5 text-[12.5px] font-semibold text-ink">{w.text}<Made n={made.get(w.text)} /></span>)}<span className="-ml-1">{iGa(words[words.length - 1]?.text ?? "")}</span> 모두 든 문장 중 하나를 골라요. 고른 문장은 짝 판의 새 줄 「① 내 주장」으로 들어가요.
+          고른 낱말 {words.map((w) => <span key={w.id} className="rounded-full bg-accent-soft px-2 py-0.5 text-[12.5px] font-semibold text-ink">{w.text}<Made n={made.get(w.text)} /></span>)}<span className="-ml-1">{iGa(words[words.length - 1]?.text ?? "")}</span> 모두 든 문장 중 하나를 골라요. 고른 문장은 바구니에 담겨요. 조직하기에서 꺼내 써요
         </p>
         {!data.length && !partial.length ? (
           <div data-testid="sentence-data-folded">
@@ -509,7 +483,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
                           return (
                             <label key={id} className={clsx(PICK, sel ? pickedCls : idleCls)} data-choice="data" data-selected={sel || undefined}>
                               <input type="checkbox" checked={sel} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
-                              <span className="min-w-0 flex-1"><span className="block leading-relaxed"><Marked text={e.hit.sentence} words={e.words} /></span><span className="mt-1 block text-[11.5px] text-ink-3">{byId.get(e.hit.materialId)?.title ?? "자료"} · {e.hit.sentenceNumber}번째 문장 · 나온 낱말: {e.words.map((w) => w.text).join(", ")}</span><span className="mt-1 flex items-center gap-2"><SourceLink url={byId.get(e.hit.materialId)?.url} materialId={e.hit.materialId} stage="analyze" className="-ml-2 px-2 py-0.5 text-[12px]" /><CopyButton text={e.hit.sentence} /></span></span>
+                              <span className="min-w-0 flex-1"><span className="block leading-relaxed"><Marked text={e.hit.sentence} words={e.words} /></span><span className="mt-1 block text-[11.5px] text-ink-3">{byId.get(e.hit.materialId)?.title ?? "자료"} · {e.hit.sentenceNumber}번째 문장 · 나온 낱말: {e.words.map((w) => w.text).join(", ")}</span><span className="mt-1 flex items-center gap-2"><SourceLink url={byId.get(e.hit.materialId)?.url} materialId={e.hit.materialId} stage="analyze" className="-ml-2 px-2 py-0.5 text-[12px]" /><CopyButton text={e.hit.sentence} />{rowBasket(e.hit)}</span></span>
                             </label>
                           );
                         })}
@@ -531,7 +505,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
                 return (
                   <label key={key(h)} className={clsx(PICK, on ? pickedCls : idleCls)} data-choice="data" data-selected={on || undefined}>
                     <input type="checkbox" checked={on} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
-                    <span className="min-w-0 flex-1"><span className="block leading-relaxed"><Marked text={h.sentence} words={words} /></span><span className="mt-1 block text-[11.5px] text-ink-3">{byId.get(h.materialId)?.title ?? "자료"} · {h.sentenceNumber}번째 문장 · 고르면 근거 카드로도 붙어요</span><span className="mt-1 flex items-center gap-2"><SourceLink url={byId.get(h.materialId)?.url} materialId={h.materialId} stage="analyze" className="-ml-2 px-2 py-0.5 text-[12px]" /><CopyButton text={h.sentence} /></span></span>
+                    <span className="min-w-0 flex-1"><span className="block leading-relaxed"><Marked text={h.sentence} words={words} /></span><span className="mt-1 block text-[11.5px] text-ink-3">{byId.get(h.materialId)?.title ?? "자료"} · {h.sentenceNumber}번째 문장</span><span className="mt-1 flex items-center gap-2"><SourceLink url={byId.get(h.materialId)?.url} materialId={h.materialId} stage="analyze" className="-ml-2 px-2 py-0.5 text-[12px]" /><CopyButton text={h.sentence} />{rowBasket(h)}</span></span>
                   </label>
                 );
               })}
@@ -564,7 +538,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
                     <label key={i} className={clsx(PICK, on ? pickedCls : idleCls)} data-choice="ai" data-selected={on || undefined}>
                       <input type="checkbox" checked={on} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
                       <span className="min-w-0 flex-1">{s} <span className="ml-1 inline-block whitespace-nowrap rounded-full border border-line px-2 py-0.5 align-middle text-[11px] text-ink-3" title={`AI(${ai.model})가 만든 예시예요`}>예시 · AI가 만든 문장</span></span>
-                      <CopyButton text={s} />
+                      <CopyButton text={s} /><span onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}><BasketAddButton options={baskets} value={aiPlaced[s]} onPick={(b) => { if (onPutText && aiPlaced[s] !== b) { onPutText(s, b, "ai"); setAiPlaced((v) => ({ ...v, [s]: b })); } }} /></span>
                     </label>
                   );
                 })}
@@ -628,7 +602,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
             <span className="flex-1" />
             <div data-testid="sentence-footer" className="flex shrink-0 items-center gap-1">
               <Button variant="ghost" className="whitespace-nowrap !px-1.5 text-[12px]" onClick={onClose} aria-label="닫기" title="닫기"><X size={14} className="@[340px]:hidden" /><span className="hidden @[340px]:inline">닫기</span></Button>
-              <Button variant="primary" className="whitespace-nowrap !px-1.5 text-[12px]" data-testid="sentence-start" disabled={!text} onClick={start} title={!text ? "문장을 하나 이상 골라요" : picked.length > 1 ? `고른 ${picked.length}개 문장을 이어 붙여 짝 판 ① 내 주장에 넣어요` : "짝 판에 새 줄을 만들고 이 문장을 ① 내 주장에 넣어요"}>글에 넣기{picked.length > 1 ? ` (${picked.length})` : ""}</Button>
+              <div className="relative"><AnimatePresence>{notice !== null ? <motion.p role="status" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="absolute bottom-full right-0 mb-1 whitespace-nowrap rounded-full bg-ink px-3 py-1 text-xs text-white">🧺 {notice}개를 바구니에 담았어요</motion.p> : null}</AnimatePresence><BasketAddButton options={baskets} value={undefined} onPick={put} disabled={!picked.length} title={!picked.length ? "문장을 하나 이상 골라요" : undefined} label={`🧺 바구니에 넣기${picked.length > 1 ? ` (${picked.length})` : ""}`} testId="sentence-start" /></div>
             </div>
           </div>
           {polish.state === "same" ? <p role="status" data-testid="polish-same" className="mt-1.5 w-fit rounded-full bg-[#e7f4ec] px-2.5 py-0.5 text-[12.5px] text-[#2f6b45]">고칠 곳이 없어요 👍</p> : null}

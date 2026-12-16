@@ -3,8 +3,8 @@
 import { revealSoon } from "../reveal";
 import { LiveObject } from "@liveblocks/client";
 import { useExampleLive, useMutation } from "../live";
-import { ChevronDown, Search, Undo2, X } from "lucide-react";
-import { AnimatePresence, motion, useAnimationControls } from "motion/react";
+import { ChevronDown, Search, X } from "lucide-react";
+import { nanoid } from "nanoid";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
@@ -26,6 +26,8 @@ import { AnalyzeStage } from "./AnalyzeStage";
 import { FloatingWordMap } from "../analysis/WordMap";
 import { MissingLink } from "../Missing";
 import { BasketPicker } from "./BasketPicker";
+import { BasketPanel } from "./BasketPanel";
+import { OwnMaker } from "./OwnMaker";
 
 /*
  * 3단계 자료 분석하기 2.0 — 내 질문에서 시작해 실제 문장을 고르고 바구니 3개에 나눠 담는다.
@@ -39,19 +41,7 @@ export const BASKETS: { key: BasketKey; label: string; desc: string; tone: strin
   { key: "other", label: "↔ 다른 관점", desc: "반대되거나 다르게 보는 문장", tone: "border-accent/50" },
   { key: "more", label: "❓ 더 알아볼 것", desc: "궁금하거나 확인이 필요한 문장", tone: "border-warn/50" },
 ];
-/** 바구니 칸 색: 쓸 근거 초록 · 다른 관점 주황 · 더 알아볼 것 파랑 (BasketPicker 조각 색과 같다) */
-const BASKET_HUE: Record<BasketKey, string> = { use: "#1a7f4b", other: "#b45309", more: "#2563c9" };
-/** n이 늘면(담길 때) 자식이 통 튄다 */
-function Bump({ n, className, style, children }: { n: number; className?: string; style?: React.CSSProperties; children: React.ReactNode }) {
-  const c = useAnimationControls();
-  const prev = useRef(n);
-  useEffect(() => {
-    if (n > prev.current) void c.start({ scale: [1, 1.06, 0.98, 1], transition: { duration: 0.4 } });
-    prev.current = n;
-  }, [n, c]);
-  return <motion.div animate={c} className={className} style={style}>{children}</motion.div>;
-}
-export type Item = { basket: BasketKey; materialId: string; sentenceNumber: number; sentence: string; question: string; why: string; at: number };
+export type Item = { own?: "own" | "ai"; basket: BasketKey; materialId: string; sentenceNumber: number; sentence: string; question: string; why: string; at: number };
 export const PREFIX = "basket2:";
 const keyOf = (h: { materialId: string; sentenceNumber: number }) => `${PREFIX}${h.materialId}:${h.sentenceNumber}`;
 const CARDS = 8;
@@ -111,21 +101,30 @@ export function useBaskets(enabled: boolean) {
   const [status, setStatus] = useState<"" | "saving" | "saved" | "error">("");
   const undo = useRef<{ key: string; prev: Item | null }[]>([]);
   const example = useExampleLive();
+  const source = useRef(nanoid());
   useEffect(() => {
     if (!enabled) return;
-    api<{ answers: Record<string, string> }>("/api/reflection")
-      .then((r) => setItems(Object.fromEntries(Object.entries(r.answers ?? {}).flatMap(([k, v]) => (k.startsWith(PREFIX) && parse(v) ? [[k, parse(v)!]] : [])))))
-      .catch(() => {
-        setItems({});
-        setStatus("error");
-      });
+    let timer: ReturnType<typeof setTimeout>;
+    let active = true;
+    const load = () => api<{ answers: Record<string, string> }>("/api/reflection")
+      .then((r) => { if (active) setItems(Object.fromEntries(Object.entries(r.answers ?? {}).flatMap(([k, v]) => (k.startsWith(PREFIX) && parse(v) ? [[k, parse(v)!]] : [])))); })
+      .catch(() => { if (active) setStatus("error"); });
+    load();
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<{ source: string }>).detail?.source === source.current) return;
+      clearTimeout(timer);
+      timer = setTimeout(load, 300);
+    };
+    window.addEventListener("basket:changed", changed);
+    return () => { active = false; clearTimeout(timer); window.removeEventListener("basket:changed", changed); };
   }, [enabled]);
   const write = useCallback(async (key: string, next: Item | null, record = true) => {
     // 「예시 보기」: 바구니를 바꾸지 않고 알리기만
     if (example) return example.blocked();
+    const prev = items?.[key] ?? null;
+    if (record) undo.current.push({ key, prev });
     setItems((cur) => {
       if (!cur) return cur;
-      if (record) undo.current.push({ key, prev: cur[key] ?? null });
       const copy = { ...cur };
       if (next) copy[key] = next;
       else delete copy[key];
@@ -136,10 +135,12 @@ export function useBaskets(enabled: boolean) {
       // 빈 값 = 바구니에서 뺌 (다른 기록은 건드리지 않음)
       await api("/api/reflection", { method: "PUT", json: { answers: { [key]: next ? JSON.stringify(next) : "" } } });
       setStatus("saved");
+      window.dispatchEvent(new CustomEvent("basket:changed", { detail: { key, source: source.current } }));
+      if (next && (!prev || prev.basket !== next.basket)) window.dispatchEvent(new CustomEvent("basket:added", { detail: { key } }));
     } catch {
       setStatus("error");
     }
-  }, [example]);
+  }, [example, items]);
   const back = useCallback(() => {
     const last = undo.current.pop();
     if (!last) return false;
@@ -147,7 +148,12 @@ export function useBaskets(enabled: boolean) {
     track("analyze2.undo", {}, { stage: "analyze" });
     return true;
   }, [write]);
-  return { items, status, write, back, canUndo: () => undo.current.length > 0 };
+  const putText = useCallback((text: string, basket: BasketKey, kind: "own" | "ai", question: string) => {
+    const key = `${PREFIX}own:${nanoid(8)}`;
+    void write(key, { own: kind, basket, materialId: "own", sentenceNumber: 0, sentence: text, question, why: "", at: Date.now() });
+    return key;
+  }, [write]);
+  return { items, status, write, putText, back, canUndo: () => undo.current.length > 0 };
 }
 
 function Highlight({ text, words }: { text: string; words: string[] }) {
@@ -220,7 +226,7 @@ export function StageWordMap({ composeFirst = false, hidden = false, headerExtra
   const baskets = useBaskets(editable);
   const put = useBasketPut(baskets, question);
   if (!editable) return null;
-  return <FloatingWordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} onDetail={bridge.detail} refresh={bridge.refresh} composeFirst={composeFirst} offstage={hidden} headerExtra={headerExtra} />;
+  return <FloatingWordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} onPutText={(t, b, k) => baskets.putText(t, b as BasketKey, k, question ?? "")} onDetail={bridge.detail} refresh={bridge.refresh} composeFirst={composeFirst} offstage={hidden} headerExtra={headerExtra} />;
 }
 
 /** refresh = 텍스트 마이닝 설정을 적용·되돌린 횟수(낱말 지도만 다시 받는다 — 고른 질문·펼친 목록은 그대로) */
@@ -384,11 +390,18 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
       <MaterialDetail material={viewing} onClose={() => setViewing(null)} stage="analyze" highlight={viewHl} words={viewWords} />
 
       {/* 낱말 지도는 오른쪽 아래 떠 있는 창(PIP) — StageShell 에 한 번만 떠 있어 단계를 오가도 그대로(③은 문장 카드만) */}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
+        <BasketPanel items={items} status={baskets.status} onUndo={baskets.back} dragging={!!drag.dragging} over={drag.over} className="max-lg:order-last lg:sticky lg:top-24 lg:self-start" renderItem={(key, it) => <div className="relative rounded-xl bg-surface p-2.5 pr-8 text-[13px] shadow-sm">
+          <button type="button" aria-label="바구니에서 빼기" title="바구니에서 빼기" onClick={() => baskets.write(key, null)} className="pressable absolute right-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-paper-2 hover:text-ink"><X size={13} /></button>
+          <p className="leading-snug">{it.sentence}</p>
+          <p className="mt-1 text-[11.5px] text-ink-3">{it.own ? (it.own === "own" ? "✍️ 내가 쓴 문장" : "🤖 AI 예시 문장(내 말로 고쳐 써요)") : byId.get(it.materialId)?.title ?? "지운 자료"}</p>
+          <WhyInput value={it.why} onSave={(why) => baskets.write(key, { ...it, why })} />
+          <div className="mt-1.5"><BasketPicker small options={BASKETS} value={it.basket} onPick={(o) => baskets.write(key, o === it.basket ? null : { ...it, basket: o, at: Date.now() })} /></div>
+        </div>} />
         {/* 3. 질문별 문장 카드 */}
-        <section aria-labelledby="a2-c">
+        <section aria-labelledby="a2-c" className="max-lg:order-first">
           <h2 id="a2-c" className="text-[17px] font-bold"><StepNum n={3} stage="analyze" className="mr-1.5" />내 질문과 뜻이 가까운 문장</h2>
-          <p className="mt-0.5 text-[13px] text-ink-3">정말 답이 되는지는 내가 읽고 판단해요. 카드를 오른쪽 바구니로 끌거나 아래 단추를 눌러 담아요.</p>
+          <p className="mt-0.5 text-[13px] text-ink-3">정말 답이 되는지는 내가 읽고 판단해요. 카드를 왼쪽 바구니로 끌거나 아래 단추를 눌러 담아요.</p>
           {!editable ? (
             <Notice className="mt-3">내 활동 공간에서 문장을 찾고 바구니에 담을 수 있어요.</Notice>
           ) : !question ? null : !list.length ? (
@@ -405,59 +418,10 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
               })}
             </ul>
           )}
+          {editable && question ? <OwnMaker viewerId={ctx.viewer.id} materialIds={list.map((m) => m.id)} personal={ctx.space.kind === "personal"} onPut={(text, b) => baskets.putText(text, b, "own", question ?? "")} /> : null}
         </section>
 
-        {/* 4. 바구니 3개 */}
-        <aside aria-label="바구니" data-testid="basket-aside" className="space-y-3 rounded-3xl border-2 border-line-strong bg-paper-2/60 p-3 shadow-sm lg:sticky lg:top-24 lg:self-start">
-          <Bump n={items.length} className="flex items-center justify-between rounded-2xl bg-ink px-3.5 py-2.5 text-white">
-            <h2 className="flex items-center gap-2 whitespace-nowrap text-[18px] font-extrabold"><span aria-hidden className="text-[22px]">🧺</span><StepNum n={4} stage="analyze" className="mr-0.5" />바구니<span data-testid="basket-total" className="rounded-full bg-white px-2 py-0.5 text-[12.5px] font-bold tabular-nums text-ink">{items.length}</span></h2>
-            <span className="flex shrink-0 items-center gap-2 whitespace-nowrap text-[12px] text-gray-200" role="status">
-              {baskets.status === "saving" ? "저장 중…" : baskets.status === "saved" ? "✓ 저장됨" : baskets.status === "error" ? <span className="text-bad">저장하지 못했어요. 다시 해 주세요</span> : null}
-              <button type="button" onClick={() => baskets.back()} className="pressable flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 hover:bg-white/15" title="직전 동작 되돌리기 (⌘Z)" aria-label="되돌리기">
-                <Undo2 size={13} /> ⌘Z
-              </button>
-            </span>
-          </Bump>
-          {BASKETS.map((b) => {
-            const mine = items.filter(([, it]) => it.basket === b.key).sort((x, y) => x[1].at - y[1].at);
-            return (
-              <Bump
-                key={b.key}
-                n={mine.length}
-                style={{ borderColor: BASKET_HUE[b.key] }}
-                className={clsx("overflow-hidden rounded-2xl border-2 bg-surface transition-[box-shadow,transform] duration-200", drag.dragging && "drop-pulse", drag.over === b.key && "drop-over")}
-              >
-               <div data-drop={b.key}>
-                <div className="flex items-center justify-between px-3 py-1.5 text-white" style={{ background: BASKET_HUE[b.key] }}>
-                  <p className="font-bold">{b.label}</p>
-                  <span data-testid={`basket-count-${b.key}`} className="min-w-[1.5rem] rounded-full bg-white px-1.5 text-center text-[12.5px] font-bold tabular-nums" style={{ color: BASKET_HUE[b.key] }}>{mine.length}</span>
-                </div>
-                <div className="p-3 pt-2">
-                <p className="text-[12.5px] text-ink-3">{b.desc}</p>
-                <ul className="mt-2 space-y-2">
-                  <AnimatePresence initial={false}>
-                    {mine.map(([key, it]) => (
-                      <motion.li key={key} layout initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.2 }} className="relative rounded-xl bg-surface p-2.5 pr-8 text-[13px] shadow-sm">
-                        <button type="button" aria-label="바구니에서 빼기" title="바구니에서 빼기" onClick={() => baskets.write(key, null)} className="pressable absolute right-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-paper-2 hover:text-ink">
-                          <X size={13} />
-                        </button>
-                        <p className="leading-snug">{it.sentence}</p>
-                        <p className="mt-1 text-[11.5px] text-ink-3">{byId.get(it.materialId)?.title ?? "지운 자료"}</p>
-                        <WhyInput value={it.why} onSave={(why) => baskets.write(key, { ...it, why })} />
-                        <div className="mt-1.5">
-                          {/* 지금 칸이 채워져 보인다. 다른 조각 = 옮기기, 같은 조각 한 번 더 = 풀기 */}
-                          <BasketPicker small options={BASKETS} value={it.basket} onPick={(o) => baskets.write(key, o === it.basket ? null : { ...it, basket: o, at: Date.now() })} />
-                        </div>
-                      </motion.li>
-                    ))}
-                  </AnimatePresence>
-                </ul>
-                </div>
-               </div>
-              </Bump>
-            );
-          })}
-        </aside>
+
       </div>
 
       {/* 6. 더 깊이 보기: 1.0 작업대(묶음·연결 관계·생각 지도)를 그대로 펼친다 */}

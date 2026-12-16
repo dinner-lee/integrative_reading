@@ -49,7 +49,7 @@ export function BasketPicker<B extends string>({ options, value, onPick, dark, s
  * 「바구니에 넣기」 단추: 누르면 단추 옆에 작은 팝업이 떠서 바구니 셋(options = 바구니 단일 출처) 중 하나를 고른다.
  * 고르면 닫히고 단추가 「○○에 담음」으로 바뀐다. 담긴 분류를 한 번 더 고르면 풀린다(onPick 쪽 처리). Esc·바깥 누르기로 닫힘.
  */
-export function BasketAddButton<B extends string>({ options, value, onPick, dark }: { options: readonly { key: B; label: string }[]; value: B | undefined; onPick: (b: B) => void; dark?: boolean }) {
+export function BasketAddButton<B extends string>({ options, value, onPick, dark, disabled, title, label, testId }: { options: readonly { key: B; label: string }[]; value: B | undefined; onPick: (b: B) => void; dark?: boolean; disabled?: boolean; title?: string; label?: string; testId?: string }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ x: number; y: number; up: boolean } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -77,16 +77,18 @@ export function BasketAddButton<B extends string>({ options, value, onPick, dark
       <button
         ref={btn}
         type="button"
-        data-testid="basket-add"
+        data-testid={testId ?? "basket-add"}
+        disabled={disabled}
+        title={title}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={toggle}
         className={clsx(
-          "flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold transition-colors duration-200",
+          "flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50",
           cur ? clsx(FILL[cur.key] ?? "bg-accent", "border-transparent text-white") : dark ? "border-[#6b6b78] text-gray-100 hover:bg-[#454552]" : "border-line-strong text-ink-2 hover:bg-paper-2",
         )}
       >
-        {cur ? <><Check size={12} strokeWidth={3} aria-hidden />{cur.label.replace(/^\S+\s+/, "")}에 담음</> : <>🧺 바구니에 넣기</>}
+        {cur ? <><Check size={12} strokeWidth={3} aria-hidden />{cur.label.replace(/^\S+\s+/, "")}에 담음</> : <>{label ?? "🧺 바구니에 넣기"}</>}
         <ChevronDown size={11} aria-hidden className={clsx("transition-transform duration-200", open && "rotate-180")} />
       </button>
       </Hint>
