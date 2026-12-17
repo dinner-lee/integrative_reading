@@ -6,6 +6,7 @@ import { EXAMPLE_ME } from "@/lib/example-data";
 import type { StageKey } from "@/lib/stages";
 import { useRoomCtx } from "../context";
 import { TUTORIALS, type Mood } from "./tutorials";
+import { pencil, W as PW, H as PH } from "./pencil";
 
 /** 모습마다 5장. 1→5→1 로 오가며(핑퐁) 끝없이 돈다. */
 export const PINGPONG = [1, 2, 3, 4, 5, 4, 3, 2];
@@ -158,15 +159,11 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
         .tut-ch{opacity:0;display:inline-block;animation:tutwave .6s ease-out forwards}
         @keyframes tutwave{0%{opacity:0;transform:translateY(.45em)}55%{opacity:1;transform:translateY(-.22em)}100%{opacity:1;transform:translateY(0)}}
         .tut-b{color:#C8643F;font-weight:800}
-        .tut-hl{position:absolute;border:3px solid #D97757;border-radius:12px;background:transparent;transition:left .35s ease,top .35s ease,width .35s ease,height .35s ease;pointer-events:none}
-        .tut-on .tut-hl{animation:tutpulse 1.1s ease-in-out 3}
-        @keyframes tutpulse{0%,100%{box-shadow:0 0 0 0 rgba(217,119,87,.6)}50%{box-shadow:0 0 0 9px rgba(217,119,87,0)}}
+        .tut-hl{position:absolute;border:3px solid #D97757;border-radius:12px;background:transparent;transition:left .35s ease,top .35s ease,width .35s ease,height .35s ease;pointer-events:none;box-shadow:0 0 0 9999px rgba(25,15,8,.16),0 0 0 0 rgba(217,119,87,0);animation:tutpulse 1.4s ease-in-out infinite}
+        @keyframes tutpulse{0%,100%{border-color:#D97757;box-shadow:0 0 0 9999px rgba(25,15,8,.16),0 0 0 0 rgba(217,119,87,0)}50%{border-color:#f08a5d;box-shadow:0 0 0 9999px rgba(25,15,8,.16),0 0 0 7px rgba(217,119,87,.45)}}
         .tut-ul{stroke-dasharray:1;stroke-dashoffset:1}
-        .tut-on .tut-ul{animation:tutdraw .7s ease-out forwards;animation-delay:var(--d)}
+        .tut-on .tut-ul{animation:tutdraw .45s ease-out forwards;animation-delay:var(--d)}
         @keyframes tutdraw{to{stroke-dashoffset:0}}
-        .tut-hi{opacity:0}
-        .tut-on .tut-hi{animation:tuthi .5s ease-out forwards;animation-delay:var(--d)}
-        @keyframes tuthi{to{opacity:1}}
         .tut-grp{--walk:0px}
         @media (min-width:768px){.tut-grp{--walk:min(320px,40vw)}}
         .tut-go{animation:tutgo 8s ease-in-out infinite}
@@ -177,7 +174,7 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
         .tut-txt{font-size:clamp(17px,min(calc((100cqw - 76px) / 23.5),3dvh),40px);min-height:7em;line-height:1.65}
         .tut-fade{animation:tutfade .2s ease-out}
         @keyframes tutfade{from{opacity:0}to{opacity:1}}
-        @media (prefers-reduced-motion:reduce){.tut-ch{animation:tutshow .01s forwards}.tut-hl,.tut-go,.tut-flip,.tut-fade{animation:none}.tut-ul,.tut-on .tut-ul{animation:none;stroke-dashoffset:0}.tut-hi,.tut-on .tut-hi{animation:none;opacity:1}}
+        @media (prefers-reduced-motion:reduce){.tut-ch{animation:tutshow .01s forwards}.tut-go,.tut-flip,.tut-fade{animation:none}.tut-hl{animation-duration:3s}.tut-ul,.tut-on .tut-ul{animation:none;stroke-dashoffset:0}}
         @keyframes tutshow{to{opacity:1}}
       `}</style>
       {/* 슬라이드: 위쪽 가운데에 크게. 아래 강아지 길·말풍선이 차지하고 남은 자리를 다 쓴다(강아지·글이 슬라이드를 가리지 않게) */}
@@ -185,20 +182,26 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
         <div className={`absolute left-1/2 top-0 aspect-video -translate-x-1/2 overflow-hidden rounded-xl border border-white/30 bg-white shadow-2xl ${typing ? "" : "tut-on"}`} style={{ width: "min(100cqw, 100cqh * 16 / 9, 1240px)" }} data-testid="tut-slidebox">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img key={line.slide} src={`/tutorial/slides/${line.slide}.jpg`} alt="수업 슬라이드" data-testid="tut-slide" className="tut-fade block h-full w-full object-contain" />
-          {/* 대사가 다 나오면: 강조 상자 pulse + 핵심 낱말에 형광 칠과 빨간 색연필 밑줄이 그어진다 */}
-          <svg key={`m${i}`} className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden data-testid="tut-marks">
-            {line.marks.map(([mx, my, mw, mh], k) => {
-              const yb = my + mh + 0.6, d = `${k * 0.35}s`;
-              return (
-                <g key={k} style={{ ["--d" as string]: d }}>
-                  <rect className="tut-hi" x={mx - 0.3} y={my - 0.2} width={mw + 0.6} height={mh + 0.4} rx={0.6} fill="rgba(255,214,0,.32)" />
-                  <path className="tut-ul" pathLength={1} d={`M${mx - 0.4},${yb + 0.35} Q${mx + mw * 0.3},${yb - 0.45} ${mx + mw * 0.55},${yb + 0.05} T${mx + mw + 0.5},${yb - 0.3}`} fill="none" stroke="#e03131" strokeWidth={3.2} strokeLinecap="round" opacity={0.85} vectorEffect="non-scaling-stroke" />
-                  <path className="tut-ul" pathLength={1} d={`M${mx - 0.2},${yb + 0.75} Q${mx + mw * 0.45},${yb + 0.15} ${mx + mw * 0.7},${yb + 0.55} T${mx + mw + 0.2},${yb + 0.25}`} fill="none" stroke="#c92a2a" strokeWidth={1.6} strokeLinecap="round" opacity={0.55} vectorEffect="non-scaling-stroke" />
-                </g>
-              );
-            })}
-          </svg>
+          {/* 강조 상자는 늘 pulse(바깥 슬라이드는 옅게 어둡게), 대사가 다 나오면 핵심 낱말에 빨간 색연필 표시(밑줄·동그라미·네모·별·물음표·세모)가 그려진다 */}
           <div data-testid="tut-box" className="tut-hl" style={{ left: `${bx}%`, top: `${by}%`, width: `${bw}%`, height: `${bh}%` }} />
+          <svg key={`m${i}`} className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${PW} ${PH}`} aria-hidden data-testid="tut-marks">
+            <defs>
+              {/* 색연필 결: 선 가장자리를 살짝 흔들고 군데군데 비게 */}
+              <filter id="tut-pencil" x="-5%" y="-5%" width="110%" height="110%">
+                <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves={2} seed={3} result="n" />
+                <feDisplacementMap in="SourceGraphic" in2="n" scale={2.6} result="d" />
+                <feTurbulence type="fractalNoise" baseFrequency="1.6" numOctaves={1} seed={7} result="g" />
+                <feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.6 1.45" result="ga" />
+                <feComposite in="d" in2="ga" operator="in" />
+              </filter>
+            </defs>
+            <g filter="url(#tut-pencil)">
+              {line.marks.flatMap((m, k) => pencil(m, i * 31 + k + 1).map((d, n, all) => (
+                <path key={`${k}-${n}`} className="tut-ul" pathLength={1} d={d} fill="none" stroke={n % 3 === 1 ? "#c92a2a" : "#e8383d"} strokeWidth={n % 3 === 0 ? 6 : n % 3 === 1 ? 4 : 2.6} strokeLinecap="round" strokeLinejoin="round" opacity={n % 3 === 0 ? 0.9 : 0.6}
+                  style={{ ["--d" as string]: `${k * 0.45 + (n / all.length) * 0.35}s` }} />
+              )))}
+            </g>
+          </svg>
         </div>
       </div>
       {/* 강아지 길: 말풍선 윗변 위. 강아지는 말풍선 오른쪽 위 모서리에 서 있고, 걸을 땐 이 윗변 위를 좌우로 오간다(슬라이드와는 이 길만큼 떨어져 있다) */}
