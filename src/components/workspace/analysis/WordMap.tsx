@@ -129,7 +129,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const ctx = useRoomCtx();
   const request = materials.length >= Math.max(1, minDocs) ? JSON.stringify({ questions: question ? [question] : [], materialIds: materials.map((m) => m.id), personal: ctx.space.kind === "personal" }) : "";
   const cacheKey = useMemo(() => wordMapCacheKey(ctx.groupId, request, materials), [ctx.groupId, request, materials]);
-  const [state, setState] = useState<{ key: string; req: string; data?: PhraseMap; error?: string }>(() => { const hit = request ? cachedWordMap<PhraseMap>(cacheKey, refresh) : undefined; return hit ? { key: "", req: request, data: hit } : { key: "", req: "" }; });
+  const [state, setState] = useState<{ key: string; req: string; data?: PhraseMap; error?: string }>(() => { const hit = request ? cachedWordMap<PhraseMap>(ctx.groupId, cacheKey, refresh) : undefined; return hit ? { key: "", req: request, data: hit } : { key: "", req: "" }; });
   const loadedOnce = useRef(!!state.data);
   const lastBump = useRef(0); // 숨기기·되살리기(bump)는 이 창에서만 — 바뀌면 기억이 있어도 다시 받는다
   // 숨긴 낱말 = 모둠 텍스트 마이닝 설정의 「뺀 낱말」과 같은 목록(/api/mining-settings 의 exclude). 지도에서 숨기면 바로 저장·적용한다
@@ -290,7 +290,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   }, [offstage]);
   useEffect(() => {
     if (!request || !ctx.canEdit) return;
-    const hit = cachedWordMap<PhraseMap>(cacheKey, refresh);
+    const hit = cachedWordMap<PhraseMap>(ctx.groupId, cacheKey, refresh);
     if (hit && lastBump.current === bump) { setState({ key: stateKey, req: request, data: hit }); loadedOnce.current = true; return; }
     lastBump.current = bump;
     const controller = new AbortController();
@@ -298,7 +298,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
     const t = window.setTimeout(() => api<PhraseMap>("/api/phrase-map", { method: "POST", json: JSON.parse(request), signal: controller.signal })
       .then((data) => {
         loadedOnce.current = true;
-        rememberWordMap(cacheKey, data);
+        rememberWordMap(ctx.groupId, cacheKey, data);
         setState({ key: stateKey, req: request, data });
         track("analyze2.wordmap_view", { nodes: data.nodes.length, links: data.links.length }, { stage: "analyze" });
       })
