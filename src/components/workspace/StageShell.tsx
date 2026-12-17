@@ -283,7 +283,7 @@ function VersionMenu({ at, value, onPick, onClose }: { at: DOMRect; value: Versi
     return () => { window.removeEventListener("pointerdown", down); window.removeEventListener("keydown", key); };
   }, [onClose]);
   const items: { v: Version; label: string; desc: string }[] = [
-    { v: "2.0", label: "2.0 (새 방식)", desc: "내 질문 → 문장 카드 → 문장 재료 바구니" },
+    { v: "2.0", label: "2.0 (새 방식)", desc: "내 질문 → 문장 카드 → 문장 바구니" },
     { v: "1.0", label: "1.0 (예전 방식)", desc: "자료 묶기 → 이름 붙이기 → 선별" },
   ];
   return (

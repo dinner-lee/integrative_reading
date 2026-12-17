@@ -15,7 +15,7 @@ import { FLOAT_RESET, useFloatDrag } from "../useFloatDrag";
 import type { MatchHit } from "../MatchDisplay";
 import type { Material } from "../types";
 import { Graph, type Link, type Node } from "./ThoughtMap";
-import { MySentences, PickBar, SentenceChooser, customWord, type ColorOf } from "./SentenceMaker";
+import { PickBar, SentenceChooser, customWord, type ColorOf } from "./SentenceMaker";
 import { DetailBody, closeUnpinned, openDetail, setDetailLive, setDocked, useDetailState, type DetailData, type DetailLive } from "./WordDetail";
 
 /*
@@ -487,7 +487,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
           {canHide ? (
             <div data-testid="wordmap-hidden" className="absolute right-2 top-2 z-20 flex max-w-[60%] flex-col items-end gap-1 text-[11.5px] text-white">
               <div className="relative flex items-center gap-1.5">
-                {canCompose ? <MySentences /> : null}
+                {/* 「내가 만든 문장」 칸은 12/17 사장님 지시로 없앰 — 그 문장들은 문장 바구니로 옮겨진다(StageWordMap) */}
                 {undoTerm ? (
                   <button type="button" onClick={() => restore([undoTerm])} title={`「${undoTerm}」 숨기기 취소`} className="flex cursor-pointer items-center gap-1 rounded-full bg-[#D97757] px-2.5 py-1 font-semibold hover:bg-[#C8643F]">
                     <Undo2 size={12} /> 숨기기 취소
@@ -719,6 +719,9 @@ const FLOAT_WIN = (): Win => {
   if (typeof window === "undefined") return { r: 16, b: 48, w: 420, h: 320, mode: "win" };
   const W = window.innerWidth, H = window.innerHeight, bl = basketLeft();
   const mode: WinMode = W < 900 ? "min" : "win";
+  // 문장 바구니가 아래쪽 넓은 떠 있는 창이면 그 위에 앉는다(12/17)
+  const fb = document.querySelector("[data-testid=basket-float]")?.getBoundingClientRect();
+  if (fb && fb.height > 0 && fb.top > H / 2) return { r: 16, b: Math.round(H - fb.top + 12), w: 420, h: Math.max(MIN_H, Math.min(320, fb.top - 100)), mode };
   if (!bl) return { r: 16, b: 48, w: 420, h: 320, mode };
   const w = Math.min(560, bl - 32), h = Math.min(420, H - 48 - 100);
   return { r: W - (bl - 16), b: 48, w: Math.max(w, MIN_W), h: Math.max(h, MIN_H), mode: w < MIN_W ? "min" : mode };
@@ -755,7 +758,7 @@ export function FloatingWordMap<B extends string>(props: Parameters<typeof WordM
   const exampleView = useExampleLive();
   const key = `wordmapWin:${viewer.id}`;
   // 저장값 + 창 크기(창 크기가 바뀌면 다시 맞춘다). 서버 렌더에서는 null → 아무것도 안 그림
-  const snap = useSyncExternalStore(subscribeWin, () => `${localStorage.getItem(key) ?? ""}\n${window.innerWidth}x${window.innerHeight}x${basketLeft()}`, () => null);
+  const snap = useSyncExternalStore(subscribeWin, () => `${localStorage.getItem(key) ?? ""}\n${window.innerWidth}x${window.innerHeight}x${basketLeft()}x${Math.round(document.querySelector("[data-testid=basket-float]")?.getBoundingClientRect().top ?? 0)}`, () => null);
   const [live, setLive] = useState<Win | null>(null); // 끄는 동안만
   const stored = snap === null ? null : parseWin(snap.split("\n")[0]);
   const win = stored === null ? null : fit(live ?? (stored.user ? stored : { ...DEFAULT_WIN(), mode: stored.mode }));

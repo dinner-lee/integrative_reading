@@ -450,8 +450,66 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
   return (
     <SidePanel open={open} onClose={onClose} title="낱말로 문장 만들기 · 예시 문장">
       <div data-testid="sentence-chooser" className="space-y-4 text-[14px]">
+        {/* 12/17 사장님 「직접쓰기는 상단부로 · 그 창의 상단 고정」: ③ 과 단추 줄을 한 덩어리로 창 맨 위에 붙인다(스크롤해도 위에 남음, 아래로 그림자) */}
+        <div data-testid="own-sticky" className="sticky -top-4 z-10 -mx-4 -mt-4 border-b border-line bg-surface px-4 pb-3 pt-4 shadow-[0_8px_16px_-8px_rgba(0,0,0,0.18)]">
+        <fieldset>
+          <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">③ 직접 쓰기</legend>
+          {/* 12/14 사장님 「문장 직접만들기 할때 어떤 키워드 누른상태인지 보여줘야지」: 고른 낱말 배지, 내 글에 넣은 낱말은 ✓ */}
+          <div data-testid="own-words" className="mb-1.5 flex flex-wrap items-center gap-1.5 pl-[2.375rem] text-[12.5px]">
+            <span className="font-semibold text-ink-2">고른 낱말</span>
+            {words.map((w) => {
+              const used = !!own.trim() && [w.text, ...w.forms].some((f) => !!norm(f) && norm(own).includes(norm(f)));
+              return (
+                <span key={w.id} data-own-word={w.text} data-used={used || undefined} style={badgeStyle(colorOf?.(w.id))} className={clsx("inline-flex items-center gap-0.5 rounded-full py-0.5 pl-2.5 font-semibold transition-[opacity,box-shadow] duration-200", onRemoveWord && words.length > 2 ? "pr-1" : "pr-2.5", !colorOf?.(w.id) && "bg-[#D97757] text-white", used ? "ring-2 ring-ok ring-offset-1" : "opacity-70")} title={used ? "내 문장에 넣었어요" : "아직 내 문장에 없어요"}>
+                  <button type="button" data-testid="own-word-locate" onClick={() => locateOnMap(w.id)} disabled={w.id.startsWith("c:")} title={w.id.startsWith("c:") ? "지도에 없는 말" : "누르면 지도를 전체 맞춤으로 돌리고 이 낱말을 화살표로 가리켜요"} className="cursor-pointer disabled:cursor-default">{used ? "✓ " : ""}{w.text}</button>
+                  {onRemoveWord && words.length > 2 ? <button type="button" onClick={() => onRemoveWord(w.id)} aria-label={`${w.text} 빼기`} title="이 낱말 빼기(2개는 남겨요)" className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full hover:bg-black/10"><X size={10} /></button> : null}
+                </span>
+              );
+            })}
+          </div>
+          <label className={clsx(PICK, picks.includes("own") ? pickedCls : idleCls)} data-choice="own" data-selected={picks.includes("own") || undefined}>
+            <input type="checkbox" checked={picks.includes("own")} onChange={() => togglePick("own")} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
+            <Textarea rows={2} value={own} maxLength={300} onFocus={() => setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"]))} onChange={(e) => { setOwn(e.target.value); setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"])); if (polish.state !== "loading") setPolish({ state: "idle" }); }} placeholder="고른 낱말을 넣어 내 문장을 직접 써요" className="block min-h-[3.25rem] flex-1 [field-sizing:content]" />
+          </label>
+          <div className="mt-1.5 flex flex-nowrap items-center gap-1">
+            <div role="group" aria-label="다듬기 정도" data-testid="polish-level" className="flex shrink-0 items-center gap-1 rounded-full bg-paper-2 px-1.5 py-1" title={POLISH_LEVELS[level - 1].tip}>
+              <input type="range" min={1} max={3} step={1} value={level} onChange={(e) => setLevel(Number(e.target.value) as PolishLevel)} aria-label="다듬기 정도 (1 살짝 · 2 중간 · 3 세련되게)" aria-valuetext={`${level} ${POLISH_LEVELS[level - 1].label}`} className="w-12 cursor-pointer accent-[#D97757]" />
+              <span data-testid={`polish-level-${level}`} className="whitespace-nowrap rounded-full bg-[#D97757] px-1.5 py-0.5 text-center text-[11px] font-semibold text-white">{level}<span className="hidden @[340px]:inline"> {POLISH_LEVELS[level - 1].label}</span></span>
+            </div>
+            <Button variant="ghost" className="shrink-0 whitespace-nowrap !px-1 text-[12px]" data-testid="polish-run" disabled={own.trim().length < 2 || polish.state === "loading"} onClick={runPolish} title={own.trim().length < 2 ? "먼저 문장을 써요" : POLISH_LEVELS[level - 1].tip}>
+              {polish.state === "loading" ? <><Spinner /> 다듬는 중…</> : <>✨<span className="hidden @[340px]:inline"> 다듬기</span></>}
+            </Button>
+            <span className="flex-1" />
+            <div data-testid="sentence-footer" className="flex shrink-0 items-center gap-1">
+              <Button variant="ghost" className="whitespace-nowrap !px-1.5 text-[12px]" onClick={onClose} aria-label="닫기" title="닫기"><X size={14} className="@[340px]:hidden" /><span className="hidden @[340px]:inline">닫기</span></Button>
+              <div className="relative"><AnimatePresence>{notice !== null ? <motion.p role="status" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="absolute bottom-full right-0 mb-1 whitespace-nowrap rounded-full bg-ink px-3 py-1 text-xs text-white">🧺 {notice}개를 문장 바구니에 담았어요</motion.p> : null}</AnimatePresence><BasketAddButton options={baskets} value={undefined} onPick={put} disabled={!picked.length} title={!picked.length ? "문장을 하나 이상 골라요" : undefined} label={`🧺 문장 바구니에 넣기${picked.length > 1 ? ` (${picked.length})` : ""}`} testId="sentence-start" /></div>
+            </div>
+          </div>
+          {polish.state === "same" ? <p role="status" data-testid="polish-same" className="mt-1.5 w-fit rounded-full bg-[#e7f4ec] px-2.5 py-0.5 text-[12.5px] text-[#2f6b45]">고칠 곳이 없어요 👍</p> : null}
+          {polish.state === "fail" ? <p role="status" data-testid="polish-fail" className="mt-1.5 w-fit rounded-full bg-warn-soft px-2.5 py-0.5 text-[12.5px] text-ink">{polish.message}</p> : null}
+          <AnimatePresence initial={false}>
+            {polish.state === "ok" ? (
+              <motion.div data-testid="polish-result" onAnimationComplete={(def) => { if ((def as { opacity?: number }).opacity === 1) polishRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }} ref={polishRef} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.2 }} className="ml-[2.375rem] mt-2 scroll-mb-24 overflow-hidden rounded-[12px] border border-line bg-paper-2 px-3.5 py-2.5">
+                <p className="mb-1 text-[12px] text-ink-3">바꾼 곳만 표시했어요 · <del className="text-[#b5473a]">지운 글</del> <ins className="font-semibold text-[#2f6b45] no-underline [text-decoration:underline_2px]">새 글</ins></p>
+                <p className="leading-7">
+                  {diffWords(polish.from, polish.fixed).map((d, i) => (
+                    <span key={i}>
+                      {i ? " " : ""}
+                      {d.op === "same" ? d.text : d.op === "del" ? <del className="rounded bg-[#fbe4e0] px-0.5 text-[#b5473a]">{d.text}</del> : <ins className="rounded bg-[#e1f2e6] px-0.5 font-semibold text-[#2f6b45] no-underline [text-decoration:underline_2px]">{d.text}</ins>}
+                    </span>
+                  ))}
+                </p>
+                <div className="mt-2 flex flex-wrap justify-end gap-2">
+                  <Button variant="ghost" data-testid="polish-keep" onClick={() => setPolish({ state: "idle" })}>그대로 두기</Button>
+                  <Button variant="primary" data-testid="polish-apply" onClick={() => { setOwn(polish.fixed); setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"])); setPolish({ state: "idle" }); track("wordsentence.polish.apply", {}, { stage: "analyze" }); }}>적용</Button>
+                </div>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
+        </fieldset>
+        </div>
         <p className="flex flex-wrap items-center gap-1 text-ink-2">
-          고른 낱말 {words.map((w) => <span key={w.id} className="rounded-full bg-accent-soft px-2 py-0.5 text-[12.5px] font-semibold text-ink">{w.text}<Made n={made.get(w.text)} /></span>)}<span className="-ml-1">{iGa(words[words.length - 1]?.text ?? "")}</span> 모두 든 문장 중 하나를 골라요. 고른 문장은 문장 재료 바구니에 담겨요. 조직하기에서 꺼내 써요
+          고른 낱말 {words.map((w) => <span key={w.id} className="rounded-full bg-accent-soft px-2 py-0.5 text-[12.5px] font-semibold text-ink">{w.text}<Made n={made.get(w.text)} /></span>)}<span className="-ml-1">{iGa(words[words.length - 1]?.text ?? "")}</span> 모두 든 문장 중 하나를 골라요. 고른 문장은 문장 바구니에 담겨요. 조직하기에서 꺼내 써요
         </p>
         {!data.length && !partial.length ? (
           <div data-testid="sentence-data-folded">
@@ -570,64 +628,6 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
             )}
           </AnimatePresence>
         </fieldset> : null}
-        {/* 12/14 사장님 「직접 쓰기는 하단 고정 · 위에 그림자 살짝」: ③ 과 단추 줄을 한 덩어리로 창 바닥에 붙인다(흐름 안이라 마지막 항목을 가리지 않음) */}
-        <div data-testid="own-sticky" className="sticky -bottom-4 z-10 -mx-4 -mb-4 border-t border-line bg-surface px-4 pb-4 pt-3 shadow-[0_-8px_16px_-8px_rgba(0,0,0,0.18)]">
-        <fieldset>
-          <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">③ 직접 쓰기</legend>
-          {/* 12/14 사장님 「문장 직접만들기 할때 어떤 키워드 누른상태인지 보여줘야지」: 고른 낱말 배지, 내 글에 넣은 낱말은 ✓ */}
-          <div data-testid="own-words" className="mb-1.5 flex flex-wrap items-center gap-1.5 pl-[2.375rem] text-[12.5px]">
-            <span className="font-semibold text-ink-2">고른 낱말</span>
-            {words.map((w) => {
-              const used = !!own.trim() && [w.text, ...w.forms].some((f) => !!norm(f) && norm(own).includes(norm(f)));
-              return (
-                <span key={w.id} data-own-word={w.text} data-used={used || undefined} style={badgeStyle(colorOf?.(w.id))} className={clsx("inline-flex items-center gap-0.5 rounded-full py-0.5 pl-2.5 font-semibold transition-[opacity,box-shadow] duration-200", onRemoveWord && words.length > 2 ? "pr-1" : "pr-2.5", !colorOf?.(w.id) && "bg-[#D97757] text-white", used ? "ring-2 ring-ok ring-offset-1" : "opacity-70")} title={used ? "내 문장에 넣었어요" : "아직 내 문장에 없어요"}>
-                  <button type="button" data-testid="own-word-locate" onClick={() => locateOnMap(w.id)} disabled={w.id.startsWith("c:")} title={w.id.startsWith("c:") ? "지도에 없는 말" : "누르면 지도를 전체 맞춤으로 돌리고 이 낱말을 화살표로 가리켜요"} className="cursor-pointer disabled:cursor-default">{used ? "✓ " : ""}{w.text}</button>
-                  {onRemoveWord && words.length > 2 ? <button type="button" onClick={() => onRemoveWord(w.id)} aria-label={`${w.text} 빼기`} title="이 낱말 빼기(2개는 남겨요)" className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full hover:bg-black/10"><X size={10} /></button> : null}
-                </span>
-              );
-            })}
-          </div>
-          <label className={clsx(PICK, picks.includes("own") ? pickedCls : idleCls)} data-choice="own" data-selected={picks.includes("own") || undefined}>
-            <input type="checkbox" checked={picks.includes("own")} onChange={() => togglePick("own")} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
-            <Textarea rows={2} value={own} maxLength={300} onFocus={() => setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"]))} onChange={(e) => { setOwn(e.target.value); setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"])); if (polish.state !== "loading") setPolish({ state: "idle" }); }} placeholder="고른 낱말을 넣어 내 문장을 직접 써요" className="block min-h-[3.25rem] flex-1 [field-sizing:content]" />
-          </label>
-          <div className="mt-1.5 flex flex-nowrap items-center gap-1">
-            <div role="group" aria-label="다듬기 정도" data-testid="polish-level" className="flex shrink-0 items-center gap-1 rounded-full bg-paper-2 px-1.5 py-1" title={POLISH_LEVELS[level - 1].tip}>
-              <input type="range" min={1} max={3} step={1} value={level} onChange={(e) => setLevel(Number(e.target.value) as PolishLevel)} aria-label="다듬기 정도 (1 살짝 · 2 중간 · 3 세련되게)" aria-valuetext={`${level} ${POLISH_LEVELS[level - 1].label}`} className="w-12 cursor-pointer accent-[#D97757]" />
-              <span data-testid={`polish-level-${level}`} className="whitespace-nowrap rounded-full bg-[#D97757] px-1.5 py-0.5 text-center text-[11px] font-semibold text-white">{level}<span className="hidden @[340px]:inline"> {POLISH_LEVELS[level - 1].label}</span></span>
-            </div>
-            <Button variant="ghost" className="shrink-0 whitespace-nowrap !px-1 text-[12px]" data-testid="polish-run" disabled={own.trim().length < 2 || polish.state === "loading"} onClick={runPolish} title={own.trim().length < 2 ? "먼저 문장을 써요" : POLISH_LEVELS[level - 1].tip}>
-              {polish.state === "loading" ? <><Spinner /> 다듬는 중…</> : <>✨<span className="hidden @[340px]:inline"> 다듬기</span></>}
-            </Button>
-            <span className="flex-1" />
-            <div data-testid="sentence-footer" className="flex shrink-0 items-center gap-1">
-              <Button variant="ghost" className="whitespace-nowrap !px-1.5 text-[12px]" onClick={onClose} aria-label="닫기" title="닫기"><X size={14} className="@[340px]:hidden" /><span className="hidden @[340px]:inline">닫기</span></Button>
-              <div className="relative"><AnimatePresence>{notice !== null ? <motion.p role="status" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="absolute bottom-full right-0 mb-1 whitespace-nowrap rounded-full bg-ink px-3 py-1 text-xs text-white">🧺 {notice}개를 문장 재료 바구니에 담았어요</motion.p> : null}</AnimatePresence><BasketAddButton options={baskets} value={undefined} onPick={put} disabled={!picked.length} title={!picked.length ? "문장을 하나 이상 골라요" : undefined} label={`🧺 문장 재료 바구니에 넣기${picked.length > 1 ? ` (${picked.length})` : ""}`} testId="sentence-start" /></div>
-            </div>
-          </div>
-          {polish.state === "same" ? <p role="status" data-testid="polish-same" className="mt-1.5 w-fit rounded-full bg-[#e7f4ec] px-2.5 py-0.5 text-[12.5px] text-[#2f6b45]">고칠 곳이 없어요 👍</p> : null}
-          {polish.state === "fail" ? <p role="status" data-testid="polish-fail" className="mt-1.5 w-fit rounded-full bg-warn-soft px-2.5 py-0.5 text-[12.5px] text-ink">{polish.message}</p> : null}
-          <AnimatePresence initial={false}>
-            {polish.state === "ok" ? (
-              <motion.div data-testid="polish-result" onAnimationComplete={(def) => { if ((def as { opacity?: number }).opacity === 1) polishRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }} ref={polishRef} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.2 }} className="ml-[2.375rem] mt-2 scroll-mb-24 overflow-hidden rounded-[12px] border border-line bg-paper-2 px-3.5 py-2.5">
-                <p className="mb-1 text-[12px] text-ink-3">바꾼 곳만 표시했어요 · <del className="text-[#b5473a]">지운 글</del> <ins className="font-semibold text-[#2f6b45] no-underline [text-decoration:underline_2px]">새 글</ins></p>
-                <p className="leading-7">
-                  {diffWords(polish.from, polish.fixed).map((d, i) => (
-                    <span key={i}>
-                      {i ? " " : ""}
-                      {d.op === "same" ? d.text : d.op === "del" ? <del className="rounded bg-[#fbe4e0] px-0.5 text-[#b5473a]">{d.text}</del> : <ins className="rounded bg-[#e1f2e6] px-0.5 font-semibold text-[#2f6b45] no-underline [text-decoration:underline_2px]">{d.text}</ins>}
-                    </span>
-                  ))}
-                </p>
-                <div className="mt-2 flex flex-wrap justify-end gap-2">
-                  <Button variant="ghost" data-testid="polish-keep" onClick={() => setPolish({ state: "idle" })}>그대로 두기</Button>
-                  <Button variant="primary" data-testid="polish-apply" onClick={() => { setOwn(polish.fixed); setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"])); setPolish({ state: "idle" }); track("wordsentence.polish.apply", {}, { stage: "analyze" }); }}>적용</Button>
-                </div>
-              </motion.div>
-            ) : null}
-          </AnimatePresence>
-        </fieldset>
-        </div>
       </div>
     </SidePanel>
   );

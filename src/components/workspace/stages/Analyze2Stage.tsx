@@ -2,7 +2,8 @@
 
 import { revealSoon } from "../reveal";
 import { LiveObject } from "@liveblocks/client";
-import { useExampleLive, useMutation } from "../live";
+import { useExampleLive, useMutation, useStorage } from "../live";
+import type { MySentence } from "@/lib/pairs";
 import { ChevronDown, Search, X } from "lucide-react";
 import { nanoid } from "nanoid";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -28,7 +29,7 @@ import { AnalyzeStage } from "./AnalyzeStage";
 import { FloatingWordMap } from "../analysis/WordMap";
 import { MissingLink } from "../Missing";
 import { BasketPicker } from "./BasketPicker";
-import { BasketPanel } from "./BasketPanel";
+import { BasketPanel, FloatingBasket, useWideScreen } from "./BasketPanel";
 import { OwnMaker } from "./OwnMaker";
 
 /*
@@ -46,6 +47,8 @@ export const BASKETS: { key: BasketKey; label: string; desc: string; tone: strin
 /** words: 그 문장을 찾을 때 쓴 낱말(카드에서 굵게). 예전 카드는 없을 수 있다 */
 export type Item = { own?: "own" | "ai"; basket: BasketKey; materialId: string; sentenceNumber: number; sentence: string; question: string; why: string; at: number; words?: string[] };
 export const PREFIX = "basket2:";
+/** 낱말 지도 「내가 만든 문장」을 바구니로 옮겼다는 표시 키 앞머리 */
+const MOVED = "mymoved:";
 const keyOf = (h: { materialId: string; sentenceNumber: number }) => `${PREFIX}${h.materialId}:${h.sentenceNumber}`;
 const CARDS = 8;
 
@@ -102,6 +105,7 @@ function useSentences(query: string | null, materials: Material[], top: number) 
 export function useBaskets(enabled: boolean) {
   const [items, setItems] = useState<Record<string, Item> | null>(null);
   const [status, setStatus] = useState<"" | "saving" | "saved" | "error">("");
+  const [moved, setMoved] = useState<Set<string> | null>(null); // 낱말 지도 「내가 만든 문장」에서 바구니로 옮긴 문장 id
   const undo = useRef<{ key: string; prev: Item | null }[]>([]);
   const example = useExampleLive();
   const source = useRef(nanoid());
@@ -110,7 +114,7 @@ export function useBaskets(enabled: boolean) {
     let timer: ReturnType<typeof setTimeout>;
     let active = true;
     const load = () => api<{ answers: Record<string, string> }>("/api/reflection")
-      .then((r) => { if (active) setItems(Object.fromEntries(Object.entries(r.answers ?? {}).flatMap(([k, v]) => (k.startsWith(PREFIX) && parse(v) ? [[k, parse(v)!]] : [])))); })
+      .then((r) => { if (active) { setItems(Object.fromEntries(Object.entries(r.answers ?? {}).flatMap(([k, v]) => (k.startsWith(PREFIX) && parse(v) ? [[k, parse(v)!]] : [])))); setMoved(new Set(Object.keys(r.answers ?? {}).filter((k) => k.startsWith(MOVED) && r.answers[k]).map((k) => k.slice(MOVED.length)))); } })
       .catch(() => { if (active) setStatus("error"); });
     load();
     const changed = (event: Event) => {
@@ -156,7 +160,26 @@ export function useBaskets(enabled: boolean) {
     void write(key, { own: kind, basket, materialId: "own", sentenceNumber: 0, sentence: text, question, why: "", at: Date.now() });
     return key;
   }, [write]);
-  return { items, status, write, putText, back, canUndo: () => undo.current.length > 0 };
+  /** 낱말 지도 「내가 만든 문장」(방 저장소) → 내 문장 바구니 「쓸 근거」 칸으로 한 번만 옮긴다. 원래 목록은 지우지 않는다(표현하기 「글로 묶기」가 아직 읽음).
+   *  옮긴 표시(mymoved:id)를 같이 남겨, 학생이 바구니에서 뺀 문장이 다시 들어오지 않게 한다 */
+  const moveMine = useCallback(async (list: readonly { id: string; text: string; words: string[]; at: number }[]) => {
+    if (example || !items || !moved) return 0;
+    const todo = list.filter((m) => m.text.trim() && !moved.has(m.id) && !items[`${PREFIX}own:my-${m.id}`]);
+    if (!todo.length) return 0;
+    const answers: Record<string, string> = {};
+    for (const m of todo) {
+      answers[`${PREFIX}own:my-${m.id}`] = JSON.stringify({ own: "own", basket: "use", materialId: "own", sentenceNumber: 0, sentence: m.text, question: "", why: "", at: m.at || Date.now(), words: m.words } satisfies Item);
+      answers[`${MOVED}${m.id}`] = "1";
+    }
+    setMoved(new Set([...moved, ...todo.map((m) => m.id)]));
+    try {
+      await api("/api/reflection", { method: "PUT", json: { answers } });
+      window.dispatchEvent(new CustomEvent("basket:changed", { detail: { key: "", source: "" } }));
+      track("analyze2.mine_moved", { n: todo.length }, { stage: "analyze" });
+    } catch { setStatus("error"); }
+    return todo.length;
+  }, [example, items, moved]);
+  return { items, status, write, putText, back, moveMine, canUndo: () => undo.current.length > 0 };
 }
 
 function Highlight({ text, words }: { text: string; words: string[] }) {
@@ -228,6 +251,9 @@ export function StageWordMap({ composeFirst = false, hidden = false, headerExtra
   const question = bridge.question && questions.includes(bridge.question) ? bridge.question : (questions[0] ?? null);
   const baskets = useBaskets(editable);
   const put = useBasketPut(baskets, question);
+  const mine = useStorage((root) => (root.mySentences ?? []) as readonly MySentence[]);
+  const { moveMine } = baskets;
+  useEffect(() => { if (editable && mine.length) void moveMine(mine); }, [editable, mine, moveMine]);
   if (!editable) return null;
   return <FloatingWordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} onPutText={(t, b, k) => baskets.putText(t, b as BasketKey, k, question ?? "")} onDetail={bridge.detail} refresh={bridge.refresh} composeFirst={composeFirst} offstage={hidden} headerExtra={headerExtra} minDocs={minDocs} />;
 }
@@ -274,6 +300,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
     onError: setListError,
   });
 
+  const wideBasket = useWideScreen();
   const put = useBasketPut(baskets, question);
 
   // 끌어 놓기: 카드 id = 「basket2:자료:문장」, 놓을 자리 = 바구니 key
@@ -308,6 +335,23 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
     );
   }
 
+  const basketEl = <BasketPanel items={items} status={baskets.status} onUndo={baskets.back} dragging={!!drag.dragging} over={drag.over} wide={wideBasket} className={wideBasket ? "rounded-t-none" : "max-lg:order-last lg:sticky lg:top-24 lg:self-start"} renderItem={(key, it) => <div data-own={it.own || undefined} className={clsx("relative rounded-xl p-2.5 pr-8 text-[13px] shadow-sm", it.own ? "border-2 border-dashed border-[#D97757] bg-[#fff7f2]" : "bg-surface")}>
+          {it.own ? <span data-testid="own-badge" className="absolute right-8 top-1.5 rounded-full bg-[#D97757] px-2 py-0.5 text-[10.5px] font-bold text-white">{it.own === "own" ? "직접 만든 문장" : "AI 예시 → 내 말로"}</span> : null}
+          {it.own ? <div className="h-4" aria-hidden /> : null}
+          <button type="button" aria-label="문장 바구니에서 빼기" title="문장 바구니에서 빼기" onClick={() => baskets.write(key, null)} className="pressable absolute right-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-paper-2 hover:text-ink"><X size={13} /></button>
+          {editing === key ? (
+            <textarea autoFocus defaultValue={it.sentence} data-testid="basket-edit" rows={3} className="w-full resize-y rounded-lg border border-accent bg-surface-2 p-1.5 text-[13px] leading-snug"
+              onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== it.sentence) baskets.write(key, { ...it, sentence: v }); setEditing(null); }}
+              onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setEditing(null); } if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.target as HTMLTextAreaElement).blur(); }} />
+          ) : (
+            <p className="cursor-context-menu leading-snug" title="오른쪽 클릭: 고치기·복제·순서 옮기기·지우기" onContextMenu={(e) => { e.preventDefault(); setMenu({ key, x: e.clientX, y: e.clientY }); }}>
+              {hlSegments(it.sentence, it.words?.length ? it.words : focusWords(it.question)).map((g, k) => g.word ? <b key={k} className="font-extrabold">{g.text}</b> : g.text)}
+            </p>
+          )}
+          <p className="mt-1 text-[11.5px] text-ink-3">{it.own ? (it.own === "own" ? "✍️ 내가 쓴 문장" : "🤖 AI 예시 문장(내 말로 고쳐 써요)") : byId.get(it.materialId)?.title ?? "지운 자료"}</p>
+          <WhyInput value={it.why} onSave={(why) => baskets.write(key, { ...it, why })} />
+          <div className="mt-1.5"><BasketPicker small options={BASKETS} value={it.basket} onPick={(o) => baskets.write(key, o === it.basket ? null : { ...it, basket: o, at: Date.now() })} /></div>
+        </div>} />;
   return (
     <div className="mx-auto max-w-6xl space-y-5" data-testid="analyze2">
       {/* 미션 줄 */}
@@ -399,29 +443,16 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
         onEdit={() => setEditing(menu.key)}
         onCopy={(it) => { const k = baskets.putText(it.sentence, it.basket, "own", it.question); toast({ message: "내 문장으로 복제했어요. 고쳐 써 보세요." }); setEditing(k); }}
         onMove={(other) => { const a = baskets.items![menu.key], b = baskets.items![other]; void baskets.write(menu.key, { ...a, at: b.at }); void baskets.write(other, { ...b, at: a.at }); }}
-        onDelete={() => { void baskets.write(menu.key, null); toast({ message: "문장 재료 바구니에서 뺐어요.", action: { label: "되살리기", onClick: () => { void baskets.back(); } } }); }} /> : null}
-      <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
-        <BasketPanel items={items} status={baskets.status} onUndo={baskets.back} dragging={!!drag.dragging} over={drag.over} className="max-lg:order-last lg:sticky lg:top-24 lg:self-start" renderItem={(key, it) => <div className="relative rounded-xl bg-surface p-2.5 pr-8 text-[13px] shadow-sm">
-          <button type="button" aria-label="문장 재료 바구니에서 빼기" title="문장 재료 바구니에서 빼기" onClick={() => baskets.write(key, null)} className="pressable absolute right-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-paper-2 hover:text-ink"><X size={13} /></button>
-          {editing === key ? (
-            <textarea autoFocus defaultValue={it.sentence} data-testid="basket-edit" rows={3} className="w-full resize-y rounded-lg border border-accent bg-surface-2 p-1.5 text-[13px] leading-snug"
-              onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== it.sentence) baskets.write(key, { ...it, sentence: v }); setEditing(null); }}
-              onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setEditing(null); } if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.target as HTMLTextAreaElement).blur(); }} />
-          ) : (
-            <p className="cursor-context-menu leading-snug" title="오른쪽 클릭: 고치기·복제·순서 옮기기·지우기" onContextMenu={(e) => { e.preventDefault(); setMenu({ key, x: e.clientX, y: e.clientY }); }}>
-              {hlSegments(it.sentence, it.words?.length ? it.words : focusWords(it.question)).map((g, k) => g.word ? <b key={k} className="font-extrabold">{g.text}</b> : g.text)}
-            </p>
-          )}
-          <p className="mt-1 text-[11.5px] text-ink-3">{it.own ? (it.own === "own" ? "✍️ 내가 쓴 문장" : "🤖 AI 예시 문장(내 말로 고쳐 써요)") : byId.get(it.materialId)?.title ?? "지운 자료"}</p>
-          <WhyInput value={it.why} onSave={(why) => baskets.write(key, { ...it, why })} />
-          <div className="mt-1.5"><BasketPicker small options={BASKETS} value={it.basket} onPick={(o) => baskets.write(key, o === it.basket ? null : { ...it, basket: o, at: Date.now() })} /></div>
-        </div>} />
+        onDelete={() => { void baskets.write(menu.key, null); toast({ message: "문장 바구니에서 뺐어요.", action: { label: "되살리기", onClick: () => { void baskets.back(); } } }); }} /> : null}
+      {wideBasket ? <FloatingBasket dragging={!!drag.dragging}>{basketEl}</FloatingBasket> : null}
+      <div className={clsx("grid gap-5", !wideBasket && "lg:grid-cols-[340px_minmax(0,1fr)]")}>
+        {wideBasket ? null : basketEl}
         {/* 3. 질문별 문장 카드 */}
         <section aria-labelledby="a2-c" className="max-lg:order-first">
           <h2 id="a2-c" className="text-[17px] font-bold"><StepNum n={3} stage="analyze" className="mr-1.5" />내 질문과 뜻이 가까운 문장</h2>
-          <p className="mt-0.5 text-[13px] text-ink-3">정말 답이 되는지는 내가 읽고 판단해요. 카드를 왼쪽 문장 재료 바구니로 끌거나 아래 단추를 눌러 담아요.</p>
+          <p className="mt-0.5 text-[13px] text-ink-3">정말 답이 되는지는 내가 읽고 판단해요. 카드를 왼쪽 문장 바구니로 끌거나 아래 단추를 눌러 담아요.</p>
           {!editable ? (
-            <Notice className="mt-3">내 활동 공간에서 문장을 찾고 문장 재료 바구니에 담을 수 있어요.</Notice>
+            <Notice className="mt-3">내 활동 공간에서 문장을 찾고 문장 바구니에 담을 수 있어요.</Notice>
           ) : !question ? null : !list.length ? (
             <Notice className="mt-3">자료가 아직 없어요. 「자료 불러오기」로 뉴스를 찾아 넣어 주세요.<MissingLink action="analyze.find" /></Notice>
           ) : found.loading ? (

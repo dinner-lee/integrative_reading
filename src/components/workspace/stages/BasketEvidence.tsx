@@ -17,7 +17,7 @@ export function useBasketItems(enabled: boolean) {
     let active = true;
     const load = () => api<{ answers: Record<string, string> }>("/api/reflection")
       .then((r) => { if (active) setItems(Object.entries(r.answers ?? {}).flatMap(([k, v]) => (k.startsWith(PREFIX) && parse(v) ? [[k, parse(v)!] as [string, Item]] : []))); })
-      .catch((error) => { console.error("문장 재료 바구니를 불러오지 못했어요", error); });
+      .catch((error) => { console.error("문장 바구니를 불러오지 못했어요", error); });
     load();
     const changed = () => { clearTimeout(timer); timer = setTimeout(load, 300); };
     window.addEventListener("basket:changed", changed);

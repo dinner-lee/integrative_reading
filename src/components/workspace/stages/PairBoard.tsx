@@ -21,11 +21,10 @@ import { useScopedMaterials } from "../Space";
 import { TipButton } from "../TipButton";
 import type { Material } from "../types";
 import { UNDO_BTN, useGone } from "../useGone";
-import { useFloatDrag } from "../useFloatDrag";
 import type { SectionData } from "../../../../liveblocks.config";
 import { BASKETS, type BasketKey, type Item } from "./Analyze2Stage";
 import { useBasketItems } from "./BasketEvidence";
-import { BasketPanel } from "./BasketPanel";
+import { BasketPanel, FloatingBasket } from "./BasketPanel";
 
 /** 새 줄을 만드는 놓을 자리 */
 const NEW = "_pair_new";
@@ -191,22 +190,6 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
     return () => { ro.disconnect(); window.removeEventListener("resize", measure); };
   }, [loaded]);
 
-  // 넓은 화면: 문장 재료 바구니는 왼쪽 위에 떠 있는 창(끌어 옮기기·자리 기억). 짝 판은 창이 덮는 만큼 왼쪽을 비운다(12/17 사장님)
-  const [floatRef, fl] = useFloatDrag("pair-basket", { keys: false });
-  const boardRef = useRef<HTMLElement>(null);
-  const [padLeft, setPadLeft] = useState(0);
-  useEffect(() => {
-    if (!canDrag) return;
-    const f = () => {
-      const a = fl.el?.getBoundingClientRect(), b = boardRef.current?.parentElement?.getBoundingClientRect();
-      if (!a || !b) return;
-      setPadLeft(a.left < b.left + b.width / 2 ? Math.max(0, Math.ceil(a.right + 16 - b.left)) : 0);
-    };
-    f();
-    window.addEventListener("resize", f);
-    return () => window.removeEventListener("resize", f);
-  }, [canDrag, fl.el, fl.pos?.x, fl.pos?.y]);
-
   // 줄 순서: 끄는 동안은 로컬 순서, 놓으면 한 번만 저장
   const [localOrder, setLocalOrder] = useState<string[] | null>(null);
   const order = (localOrder ?? rows.map((r) => r.id)).filter((id) => rows.some((r) => r.id === id));
@@ -235,19 +218,13 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
   };
   const goAnalyze = () => window.dispatchEvent(new CustomEvent(GO_STAGE, { detail: "analyze" }));
 
-  return (
-    <div className="@container">
-      <SectionTitle title="주장–근거 짝 맞추기" desc="한 줄이 글의 한 문단이 돼요. 줄마다 ① 내 주장을 쓰고 ② 왼쪽 문장 카드를 근거로 끌어다 놓고 ③ 둘을 잇는 이음말을 써요. 다 채운 줄은 「개요로 보내기」를 누르면 개요 칸이 돼요." />
-      {/* 개요의 화제·목적·독자(조직하기 개요 탭과 같은 띠). 예전 「내 질문」 푸른 칸 자리 — 12/17 사장님 */}
-      <PlanSummary className="mb-6" />
-      <div ref={gridRef} className={clsx("grid grid-cols-1 gap-8", !canDrag && "@[700px]:grid-cols-[minmax(240px,300px)_minmax(0,1fr)]")}>
-        <div ref={floatRef} data-testid="pair-basket-float" className={clsx(canDrag && "fixed left-3 top-[84px] z-40 w-[300px] rounded-3xl shadow-2xl", canDrag && !dnd.dragging && "max-h-[calc(100dvh-100px)] overflow-auto")} style={canDrag ? fl.style : undefined}>
-        {canDrag ? <div {...fl.handle} className="sticky top-0 z-10 flex cursor-move touch-none select-none items-center justify-center rounded-t-3xl bg-ink/90 py-1 text-[11.5px] text-gray-200" title="끌어서 옮기기 · 오른쪽 클릭: 처음 자리로">✥ 끌어 옮기기</div> : null}
-        <BasketPanel asideRef={asideRef} items={shown} className={clsx("min-w-0 @[700px]:self-start", !canDrag && fits && "@[700px]:sticky @[700px]:top-24", dnd.dragging && "relative z-30")} renderItem={(key, it) => {
+  // 넓은 화면: 문장 바구니는 아래쪽 넓은 떠 있는 창(끌어 옮기기, 자리는 분석하기와 같이 기억) — 12/17 사장님
+  const basketEl = (<BasketPanel asideRef={asideRef} items={shown} wide={canDrag} className={clsx("min-w-0 @[700px]:self-start", canDrag && "rounded-t-none", !canDrag && fits && "@[700px]:sticky @[700px]:top-24", dnd.dragging && "relative z-30")} renderItem={(key, it) => {
           const m = byId.get(it.materialId);
           const b = basketOf(it.basket);
           const used = usedIn(it);
-          return <DraggableItem id={key} enabled={canEdit && canDrag} handlers={dnd.handlers(key)} className={clsx("flex gap-2 rounded-xl border-l-4 px-3 py-2.5 text-sm card-sm", b.tone, canEdit && canDrag && "cursor-grab active:cursor-grabbing")}>
+          return <DraggableItem id={key} enabled={canEdit && canDrag} handlers={dnd.handlers(key)} className={clsx("relative flex gap-2 rounded-xl border-l-4 px-3 py-2.5 text-sm card-sm", b.tone, it.own && "border-2 border-dashed !border-[#D97757] bg-[#fff7f2] pt-6", canEdit && canDrag && "cursor-grab active:cursor-grabbing")}>
+            {it.own ? <span data-testid="own-badge" className="absolute right-2 top-1.5 rounded-full bg-[#D97757] px-2 py-0.5 text-[10.5px] font-bold text-white">{it.own === "own" ? "직접 만든 문장" : "AI 예시 → 내 말로"}</span> : null}
             {canEdit && canDrag ? <GripVertical size={14} className="mt-0.5 shrink-0 text-ink-3/70" aria-hidden /> : null}
             <div className="min-w-0 flex-1"><p className="line-clamp-4" title={it.sentence}>{it.sentence}</p>
               {it.own ? <p className="mt-1 text-xs text-ink-3">{it.own === "own" ? "✍️ 내가 쓴 문장" : "🤖 AI 예시 문장(내 말로 고쳐 써요)"}</p> : m ? <button type="button" onClick={() => setViewing(m)} onPointerDown={(e) => e.stopPropagation()} title={`${m.title} — 자료 열어 보기`} className="mt-1 block max-w-full cursor-pointer truncate text-left text-xs text-ink-3 hover:text-accent">{m.title} · {it.sentenceNumber}번 문장</button> : null}
@@ -263,11 +240,19 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
               </select> : null}{used.length ? <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-ok"><Check size={13} aria-hidden /> {used.join("·")}번 아이디어 문단</span> : null}</div>
             </div></DraggableItem>;
         }}>
-          {cards.length ? <><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="카드 찾기" aria-label="카드 찾기" className="h-9 w-full rounded-full bg-paper-2/70 px-3.5 text-sm text-ink placeholder:text-ink-3 focus:outline-none focus:shadow-[0_0_0_2px_var(--focus)]" />{!shown.length ? <p className="text-center text-[13px] text-ink-3">찾는 카드가 없어요.</p> : null}</> : <Empty title="아직 담은 문장이 없어요">{basket.length ? <>예전에 담은 문장 {basket.length}개는 다른 {gw}·예전 자료의 문장이라 여기에 나오지 않아요. 지금 {gw} 자료에서 다시 담아 주세요.</> : "분석하기에서 문장을 문장 재료 바구니에 담으면 여기에 나와요."}<button type="button" onClick={goAnalyze} className="mt-3 block w-full cursor-pointer rounded-full bg-paper-2 px-4 py-2 text-sm font-semibold text-ink hover:bg-paper-3">→ 분석으로 가기</button></Empty>}
+          {cards.length ? <><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="카드 찾기" aria-label="카드 찾기" className="h-9 w-full rounded-full bg-paper-2/70 px-3.5 text-sm text-ink placeholder:text-ink-3 focus:outline-none focus:shadow-[0_0_0_2px_var(--focus)]" />{!shown.length ? <p className="text-center text-[13px] text-ink-3">찾는 카드가 없어요.</p> : null}</> : <Empty title="아직 담은 문장이 없어요">{basket.length ? <>예전에 담은 문장 {basket.length}개는 다른 {gw}·예전 자료의 문장이라 여기에 나오지 않아요. 지금 {gw} 자료에서 다시 담아 주세요.</> : "분석하기에서 문장을 문장 바구니에 담으면 여기에 나와요."}<button type="button" onClick={goAnalyze} className="mt-3 block w-full cursor-pointer rounded-full bg-paper-2 px-4 py-2 text-sm font-semibold text-ink hover:bg-paper-3">→ 분석으로 가기</button></Empty>}
         </BasketPanel>
-        </div>
+  );
+  return (
+    <div className="@container">
+      <SectionTitle title="주장–근거 짝 맞추기" desc="한 줄이 글의 한 문단이 돼요. 줄마다 ① 내 주장을 쓰고 ② 왼쪽 문장 카드를 근거로 끌어다 놓고 ③ 둘을 잇는 이음말을 써요. 다 채운 줄은 「개요로 보내기」를 누르면 개요 칸이 돼요." />
+      {/* 개요의 화제·목적·독자(조직하기 개요 탭과 같은 띠). 예전 「내 질문」 푸른 칸 자리 — 12/17 사장님 */}
+      <PlanSummary className="mb-6" />
+      {canDrag ? <FloatingBasket dragging={!!dnd.dragging}>{basketEl}</FloatingBasket> : null}
+      <div ref={gridRef} className={clsx("grid grid-cols-1 gap-8", !canDrag && "@[700px]:grid-cols-[minmax(240px,300px)_minmax(0,1fr)]")}>
+        {canDrag ? null : basketEl}
 
-        <section ref={boardRef} data-pair-board className="min-w-0 transition-[padding] duration-200" style={{ paddingLeft: (canDrag && padLeft) || undefined }}>
+        <section data-pair-board className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-bold tracking-tight">짝 판 <span className="ml-1 text-sm font-normal text-ink-3">줄 {rows.length}개 · 다 채운 줄 {ready.length}개</span></h2>
           </div>
@@ -454,7 +439,7 @@ function PairRowCard({
                     {b.label} · {m?.title ?? "지워진 자료"} · {e.sentenceNo}번 문장
                   </button>
                 </div>
-                {canEdit ? <button type="button" onClick={() => onCut(e)} className={clsx(ICON_BTN, "h-7 w-7 shrink-0")} aria-label="이 줄에서 근거 빼기" title="이 줄에서 빼기 (문장 재료 바구니에는 그대로 남아요)"><X size={14} /></button> : null}
+                {canEdit ? <button type="button" onClick={() => onCut(e)} className={clsx(ICON_BTN, "h-7 w-7 shrink-0")} aria-label="이 줄에서 근거 빼기" title="이 줄에서 빼기 (문장 바구니에는 그대로 남아요)"><X size={14} /></button> : null}
               </li>
             );
           })}

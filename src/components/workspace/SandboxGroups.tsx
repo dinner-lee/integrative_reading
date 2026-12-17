@@ -76,7 +76,7 @@ export function SandboxGroups({ me, reload }: { me: Me; reload: () => void | Pro
       setPick(r.needMode ? { id, set, scope, ask: true } : null);
     });
   const clear = async (g: G) => {
-    if (!(await confirm({ title: `「${g.name}」 모둠을 빈 모둠으로 만들까요?`, body: `자료 ${g.materials}개는 숨겨지고, 질문·계획·분석 기록·문장 재료 바구니·개요·글이 지워져요.`, confirmLabel: "예시 지우기", danger: true }))) return;
+    if (!(await confirm({ title: `「${g.name}」 모둠을 빈 모둠으로 만들까요?`, body: `자료 ${g.materials}개는 숨겨지고, 질문·계획·분석 기록·문장 바구니·개요·글이 지워져요.`, confirmLabel: "예시 지우기", danger: true }))) return;
     await run(async () => { await api(`/api/me/groups/${g.id}/seed`, { method: "DELETE" }); toast({ message: `「${g.name}」 모둠을 비웠어요.` }); });
   };
 
