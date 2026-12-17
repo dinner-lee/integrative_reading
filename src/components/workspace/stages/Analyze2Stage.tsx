@@ -215,7 +215,7 @@ const setBridge = (p: Partial<WordMapBridge>) => { wordMapBridge = { ...wordMapB
 const useBridge = () => useSyncExternalStore((f) => { bridgeSubs.add(f); return () => { bridgeSubs.delete(f); }; }, () => wordMapBridge, () => wordMapBridge);
 
 /** 조직하기에도 분석 2.0 과 같은 낱말 지도. 숨긴 낱말·고정 자리·묶음 수·보기 설정은 같은 모둠 저장값을 이어받고, 구를 누르면 「문장 만들기」에 그 낱말이 들어간다 */
-export function StageWordMap({ composeFirst = false, hidden = false, headerExtra }: { composeFirst?: boolean; hidden?: boolean; headerExtra?: React.ReactNode }) {
+export function StageWordMap({ composeFirst = false, hidden = false, headerExtra, minDocs }: { composeFirst?: boolean; hidden?: boolean; headerExtra?: React.ReactNode; minDocs?: number }) {
   const ctx = useRoomCtx();
   const editable = ctx.canEdit && ctx.viewer.role === "student";
   const { materials } = useScopedMaterials();
@@ -226,7 +226,7 @@ export function StageWordMap({ composeFirst = false, hidden = false, headerExtra
   const baskets = useBaskets(editable);
   const put = useBasketPut(baskets, question);
   if (!editable) return null;
-  return <FloatingWordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} onPutText={(t, b, k) => baskets.putText(t, b as BasketKey, k, question ?? "")} onDetail={bridge.detail} refresh={bridge.refresh} composeFirst={composeFirst} offstage={hidden} headerExtra={headerExtra} />;
+  return <FloatingWordMap question={question} materials={list} baskets={BASKETS} placedOf={(h) => baskets.items?.[keyOf(h)]?.basket} onPut={put} onPutText={(t, b, k) => baskets.putText(t, b as BasketKey, k, question ?? "")} onDetail={bridge.detail} refresh={bridge.refresh} composeFirst={composeFirst} offstage={hidden} headerExtra={headerExtra} minDocs={minDocs} />;
 }
 
 /** refresh = 텍스트 마이닝 설정을 적용·되돌린 횟수(낱말 지도만 다시 받는다 — 고른 질문·펼친 목록은 그대로) */

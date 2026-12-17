@@ -122,10 +122,11 @@ export function wordScores(nodes: PNode[], docs: number) {
 }
 
 const MULTI = "∗";
-export function WordMap<B extends string>({ question, materials, baskets, placedOf, onPut, onPutText, onDetail, refresh = 0, composeFirst = false, offstage = false }: { question: string | null; materials: Material[]; baskets: readonly BasketOpt[]; placedOf: (h: MatchHit) => B | undefined; onPut: (h: MatchHit, b: B) => void; onPutText?: (text: string, b: B, kind: "own" | "ai") => void; onDetail?: (m: Material, sentence: string) => void; refresh?: number; /** 조직하기: 처음부터 「문장 만들기」 — 구를 누르면 그 낱말이 문장 만들기에 들어간다 */ composeFirst?: boolean; /** 지도가 단계를 넘어 계속 떠 있는 동안 다른 단계(자료 찾기·계획 등)에서는 숨김 — 상태는 그대로 */ offstage?: boolean }) {
+export function WordMap<B extends string>({ question, materials, baskets, placedOf, onPut, onPutText, onDetail, refresh = 0, composeFirst = false, offstage = false, minDocs = 1 }: { /** 자료가 이만큼 모여야 지도를 만든다(자료 모으기 단계 = 2) */ minDocs?: number; question: string | null; materials: Material[]; baskets: readonly BasketOpt[]; placedOf: (h: MatchHit) => B | undefined; onPut: (h: MatchHit, b: B) => void; onPutText?: (text: string, b: B, kind: "own" | "ai") => void; onDetail?: (m: Material, sentence: string) => void; refresh?: number; /** 조직하기: 처음부터 「문장 만들기」 — 구를 누르면 그 낱말이 문장 만들기에 들어간다 */ composeFirst?: boolean; /** 지도가 단계를 넘어 계속 떠 있는 동안 다른 단계(자료 찾기·계획 등)에서는 숨김 — 상태는 그대로 */ offstage?: boolean }) {
   const ctx = useRoomCtx();
-  const request = materials.length ? JSON.stringify({ questions: question ? [question] : [], materialIds: materials.map((m) => m.id), personal: ctx.space.kind === "personal" }) : "";
+  const request = materials.length >= Math.max(1, minDocs) ? JSON.stringify({ questions: question ? [question] : [], materialIds: materials.map((m) => m.id), personal: ctx.space.kind === "personal" }) : "";
   const [state, setState] = useState<{ key: string; req: string; data?: PhraseMap; error?: string }>({ key: "", req: "" });
+  const loadedOnce = useRef(false);
   // 숨긴 낱말 = 모둠 텍스트 마이닝 설정의 「뺀 낱말」과 같은 목록(/api/mining-settings 의 exclude). 지도에서 숨기면 바로 저장·적용한다
   const example = useExampleLive();
   const toast = useToast();
@@ -285,15 +286,17 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   useEffect(() => {
     if (!request || !ctx.canEdit) return;
     const controller = new AbortController();
-    api<PhraseMap>("/api/phrase-map", { method: "POST", json: JSON.parse(request), signal: controller.signal })
+    // 자료를 연달아 넣고 뺄 때(자료 모으기) 매번 부르지 않게, 처음 지도 다음부터는 0.5초 모았다가 부른다
+    const t = window.setTimeout(() => api<PhraseMap>("/api/phrase-map", { method: "POST", json: JSON.parse(request), signal: controller.signal })
       .then((data) => {
+        loadedOnce.current = true;
         setState({ key: stateKey, req: request, data });
         track("analyze2.wordmap_view", { nodes: data.nodes.length, links: data.links.length }, { stage: "analyze" });
       })
       .catch((err) => {
         if (!controller.signal.aborted) setState({ key: stateKey, req: request, error: err instanceof ClientApiError && err.status < 500 ? err.message : "낱말 지도를 만들지 못했어요. 분석 서버를 확인해 주세요." });
-      });
-    return () => controller.abort();
+      }), loadedOnce.current ? 500 : 0);
+    return () => { window.clearTimeout(t); controller.abort(); };
   }, [request, stateKey, ctx.canEdit]);
   // 같은 질문·자료면 다시 받는 동안에도 앞 지도를 그대로 보여 준다(설정 적용·숨기기 뒤 깜박이지 않게)
   const data = state.req === request ? state.data : undefined;
@@ -408,6 +411,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [relTerm]);
   if (!materials.length) return <Notice className="m-3">자료가 아직 없어요. 「자료 불러오기」로 뉴스를 찾아 넣어 주세요.</Notice>;
+  if (materials.length < minDocs) return <Notice className="m-3" data-testid="wordmap-need-more">자료를 {minDocs}개 이상 모으면 낱말 지도가 생겨요. (지금 {materials.length}개)</Notice>;
   if (state.req !== request) return <p className="m-4 flex items-center gap-2 text-sm text-ink-3"><Spinner /> 함께 나온 말을 세는 중… <Elapsed typical="2~5초" /></p>;
   if (state.error || !data || !graph) return <Notice tone="bad" className="m-3">{state.error}</Notice>;
   if (!data.nodes.length) return <Notice className="m-3">자료에 두 번 넘게 나온 말이 아직 없어요. 자료를 더 넣어 주세요.</Notice>;

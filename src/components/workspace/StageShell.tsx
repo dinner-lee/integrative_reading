@@ -90,9 +90,10 @@ export function StageShell({
   const updatePresence = useUpdateMyPresence();
   const enteredAt = useRef(0);
   const stage = (openStages.includes(chosen) ? chosen : firstOpen) as StageKey;
-  // 낱말 지도가 뜨는 단계(분석·조직·표현). 한 번 떴으면 단계를 떠나도 숨기기만 하고 계속 살려 둔다
+  // 낱말 지도가 뜨는 단계(자료 모으기·분석·조직·표현). 한 번 떴으면 단계를 떠나도 숨기기만 하고 계속 살려 둔다
   const boxActive = useSentenceBoxActive();
-  const mapOn = stage === "analyze" || stage === "organize" || stage === "write";
+  // 자료 모으기에서도 띄운다 — 자료를 넣고 뺄 때마다 그 자료들로 다시 센다(12/17 사장님)
+  const mapOn = stage === "collect" || stage === "analyze" || stage === "organize" || stage === "write";
   const [mapSeen, setMapSeen] = useState(false);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -194,7 +195,7 @@ export function StageShell({
           </motion.div>
         </AnimatePresence>
         {/* 낱말 지도: 분석·조직·표현하기 사이를 오가도 다시 만들지 않게 단계 밖에 한 번만 둔다(다른 단계에선 숨기기만) */}
-        <div data-print-hide>{mapSeen ? <KeepSpace stage={stage === "organize" ? "organize" : "analyze"}><StageWordMap hidden={!mapOn || (stage === "write" && boxActive)} headerExtra={stage === "write" && !!me?.classroom.sandbox ? <PanelSwitch /> : undefined} composeFirst={stage === "organize" && !!me?.classroom.sandbox} /></KeepSpace> : null}
+        <div data-print-hide>{mapSeen ? <KeepSpace stage={stage === "organize" ? "organize" : "analyze"}><StageWordMap minDocs={stage === "collect" ? 2 : 1} hidden={!mapOn || (stage === "write" && boxActive)} headerExtra={stage === "write" && !!me?.classroom.sandbox ? <PanelSwitch /> : undefined} composeFirst={stage === "organize" && !!me?.classroom.sandbox} /></KeepSpace> : null}
         {me?.classroom.sandbox && viewer.role === "student" ? <SentenceBox visible={stage === "write"} /> : null}</div>
       </main>
       {/* 낱말 상세 창: 핀을 켜면 다른 단계로 가도 남아야 해서 단계 밖(여기)에 둔다 */}
