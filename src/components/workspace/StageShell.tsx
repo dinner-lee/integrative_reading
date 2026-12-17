@@ -25,6 +25,7 @@ import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { EXAMPLE_ME } from "@/lib/example-data";
 import { CollectStage } from "./stages/CollectStage";
 import { PrepStage } from "./stages/PrepStage";
+import { StageTutorial } from "./tutorial/StageTutorial";
 import { OrganizeStage } from "./stages/OrganizeStage";
 import { PlanStage } from "./stages/PlanStage";
 import { SurveyStage } from "./stages/SurveyStage";
@@ -166,6 +167,7 @@ export function StageShell({
       <main className="mx-auto max-w-[1400px] px-4 py-6 max-sm:pb-20 transition-[padding] duration-200 sm:px-6 pl-[max(1rem,var(--guide-inset,0px))] sm:pl-[max(1.5rem,var(--guide-inset,0px))] pr-[max(1rem,var(--check-inset,0px))] sm:pr-[max(1.5rem,var(--check-inset,0px))]">
         <div className="print-heading">{viewer.name} · {current?.label} · {printDate}</div>
         {top}
+        <StageTutorial stage={stage} />
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={stage}
