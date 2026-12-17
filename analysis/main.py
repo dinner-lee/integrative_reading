@@ -172,6 +172,8 @@ class MiningSettingsIn(BaseModel):
     a: float = Field(default=0.6, ge=0, le=5)  # 영향력 = a×횟수 + b×낱말 개성
     b: float = Field(default=0.4, ge=0, le=5)
     exclude: list[str] = Field(default=[], max_length=300)
+    show: list[str] = Field(default=[], max_length=100)  # 강제 보이기(순위 밖이어도 지도에)
+    hide: list[str] = Field(default=[], max_length=300)  # 숨기기(분석엔 남기고 지도에만 안 보임)
     merge: bool = True  # 같은 뜻·같은 핵심 낱말 묶음 접기
     noise: bool = True  # 기사 틀 말·뜻 넓은 서술어 빼기
     top: int = Field(default=30, ge=10, le=60)  # 지도에 올릴 낱말 수

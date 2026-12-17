@@ -15,6 +15,8 @@ export const MiningSettings = z.object({
   a: z.number().min(0).max(5),
   b: z.number().min(0).max(5),
   exclude: z.array(z.string().trim().min(1).max(40)).max(300),
+  show: z.array(z.string().trim().min(1).max(40)).max(100).default([]), // 강제 보이기: 순위 밖이어도 지도에(분석 서버 phrases.py)
+  hide: z.array(z.string().trim().min(1).max(40)).max(300).default([]), // 숨기기: 분석엔 남기고 지도에만 안 보임(숨기기가 보이기를 이긴다)
   merge: z.boolean().default(true), // 같은 뜻·같은 핵심 낱말 묶음 접기 (앞서 저장한 설정에는 없으므로 기본 켬)
   noise: z.boolean().default(true), // 기사 틀 말·뜻 넓은 서술어 빼기
   top: z.number().int().min(10).max(60).default(30), // 지도에 올릴 낱말 수
@@ -30,7 +32,7 @@ export const MiningSettings = z.object({
   longPhrase: z.number().min(0).max(1).default(0.3), // 긴 구(3묶음 넘는 말) 보이기
 });
 export type MiningSettings = z.infer<typeof MiningSettings>;
-export const DEFAULT_MINING: MiningSettings = { method: "tfidf", ratio: 1 / 30, min: 2, a: 0.6, b: 0.4, exclude: [], merge: true, noise: true, top: 30, phraseShare: 0.5, phraseBoost: 1.3, topics: 0, seed: 42, ldaAlpha: 1, ldaEta: 1, ldaMinDf: 1, ldaLambda: 1, byQuestion: true, longPhrase: 0.3 };
+export const DEFAULT_MINING: MiningSettings = { method: "tfidf", ratio: 1 / 30, min: 2, a: 0.6, b: 0.4, exclude: [], show: [], hide: [], merge: true, noise: true, top: 30, phraseShare: 0.5, phraseBoost: 1.3, topics: 0, seed: 42, ldaAlpha: 1, ldaEta: 1, ldaMinDf: 1, ldaLambda: 1, byQuestion: true, longPhrase: 0.3 };
 export const MINING_KEY = "mining2";
 /** 딥러닝(뜻 임베딩) 방식은 선생님이 반 설정 「텍스트 마이닝 딥러닝」을 켠 반만. 꺼진 반에 저장된 deep 은 TF-IDF 로 돌린다(저장값은 그대로 둔다) */
 export const deepOk = (classroom: { features: unknown }) => normalizeFeatures(classroom.features).deepMining;
