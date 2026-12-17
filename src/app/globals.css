@@ -140,6 +140,26 @@
   color-scheme: dark;
 }
 
+/* 12/17 사장님 「고른 낱말이 나온 문장 창 — 하나 골랐을 때처럼 어둡게」: 어두운 떠 있는 창(DarkPane) 안의 테마 토큰을 그 창 색으로 */
+.word-dark {
+  --paper: #1e1e24;
+  --paper-2: #343440;
+  --paper-3: #454552;
+  --surface: #292933;
+  --surface-2: #343440;
+  --panel: #292933;
+  --ink: #ffffff;
+  --ink-2: #e5e7eb;
+  --ink-3: #c9cad3;
+  --line: #454552;
+  --line-strong: #5a5a68;
+  --accent-soft: rgba(217, 119, 87, 0.3);
+  --field-bg: #343440;
+  --field-border: #5a5a68;
+  --warn-soft: #4a3a20;
+  color-scheme: dark;
+}
+
 /* Liveblocks 기본 UI를 앱 토큰에 연결. 기본 CSS가 .lb-root에 같은 변수를 다시 두므로 .lb-root에도 걸어야 먹는다 */
 :root,
 .lb-root {

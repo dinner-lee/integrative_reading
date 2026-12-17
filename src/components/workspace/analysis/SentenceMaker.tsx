@@ -21,7 +21,8 @@ import { dragToBasket } from "../stages/BasketPanel";
 import { SourceLink } from "../SourceLink";
 import type { Material } from "../types";
 import { groupByWords } from "./shared";
-import { CopyButton, besideMap } from "./WordDetail";
+import { FLOAT_RESET } from "../useFloatDrag";
+import { CopyButton, DarkPane, fit, paneDrag, topLeftPane, type Geom, type PaneDrag } from "./WordDetail";
 
 /*
  * 낱말 지도 「✏ 문장 만들기」(시험용 반 88888 에서만): 이어진 낱말 2~4개를 고르면
@@ -57,7 +58,7 @@ function Marked({ text, words }: { text: string; words: PickWord[] }) {
   const forms = [...new Set(words.flatMap((w) => [w.text, ...w.forms]).filter(Boolean))].sort((a, b) => b.length - a.length);
   if (!forms.length) return <>{text}</>;
   const re = new RegExp(`(${forms.map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
-  return <>{text.split(re).map((part, i) => (i % 2 ? <mark key={i} className="rounded-full bg-[#fcd34d]/80 px-1 font-semibold text-ink">{part}</mark> : part))}</>;
+  return <>{text.split(re).map((part, i) => (i % 2 ? <mark key={i} className="rounded bg-[#ffd166] px-0.5 font-semibold text-[#1e1e24]">{part}</mark> : part))}</>;
 }
 
 /** 띄어쓰기·대소문자·문장 부호·특수 기호(「」『』"'·-/()… 등) 무시 비교용 — 12/14 사장님 「검색어 특수기호도 무시한 결과도 같이」 */
@@ -189,20 +190,39 @@ export function PickBar({ words, all, colorOf, onRemove, onClear, onRelated, onA
     } else return;
     setQ(""); setAt(0); setSugOpen(false);
   };
-  const side = useSideOpen();
+  const side = useSide();
   if (typeof document === "undefined") return null;
   const map = document.querySelector("[data-testid=wordmap-window]")?.getBoundingClientRect();
-  const W = window.innerWidth, H = window.innerHeight, leftWidth = map ? Math.min(380, map.left - 16) : 0;
-  const pw = leftWidth >= 280 ? leftWidth : Math.min(380, W - 16);
+  const W = window.innerWidth, H = window.innerHeight;
   const pickHeight = document.querySelector("[data-testid=sentence-pickbar]")?.getBoundingClientRect().height || 160;
-  const aboveMap = !!map && leftWidth < 280 && map.top - 8 - pickHeight >= 8;
-  const x = map && leftWidth >= 280 ? map.left - 8 - pw : map && aboveMap ? Math.max(8, Math.min(map.left, W - pw - 8)) : map && map.right + 8 + pw <= W - 8 ? map.right + 8 : Math.max(8, W - pw - 16);
-  const y = side && map && leftWidth >= 280 ? 8 : map && aboveMap ? Math.max(8, map.top - 8 - pickHeight) : map && map.height > 0 ? Math.max(8, map.top) : 80;
+  let pw: number, x: number, y: number;
+  if (side) {
+    // 12/17 사장님 「문장 만들기 창도 그룹처럼 한몸처럼」: 관련 문장 창이 열려 있으면 그 오른쪽 위에 붙는다(자리가 없으면 그 아래)
+    pw = Math.min(380, W - 16);
+    const right = side.x + side.w + 8 + pw <= W - 8;
+    x = right ? side.x + side.w + 8 : Math.max(8, Math.min(side.x, W - pw - 8));
+    y = right ? side.y : Math.min(side.y + side.h + 8, H - pickHeight - 8);
+  } else {
+    const leftWidth = map ? Math.min(380, map.left - 16) : 0;
+    pw = leftWidth >= 280 ? leftWidth : Math.min(380, W - 16);
+    const aboveMap = !!map && leftWidth < 280 && map.top - 8 - pickHeight >= 8;
+    x = map && leftWidth >= 280 ? map.left - 8 - pw : map && aboveMap ? Math.max(8, Math.min(map.left, W - pw - 8)) : map && map.right + 8 + pw <= W - 8 ? map.right + 8 : Math.max(8, W - pw - 16);
+    y = map && aboveMap ? Math.max(8, map.top - 8 - pickHeight) : map && map.height > 0 ? Math.max(8, map.top) : 80;
+  }
+  /** 머리를 끌면 붙어 있는 창과 같이 움직인다: 관련 문장 창이 열려 있으면 그 창을, 아니면 낱말 지도 창을 옮긴다(이 창은 거기 붙어 따라감) */
+  const dragGroup = (e: React.PointerEvent) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button, input")) return;
+    if (side) return dragSide("move")(e);
+    const head = document.querySelector<HTMLElement>("[data-testid=wordmap-window] header");
+    if (!head) return;
+    e.preventDefault();
+    head.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, buttons: 1, clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: true }));
+  };
   return createPortal(
-    <motion.section role="dialog" aria-label="문장 만드는 중" data-testid="sentence-pickbar" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={{ duration: 0.2 }} className="fixed z-[58] text-[12px] text-ink transition-[top,left] duration-300 ease-out" style={{ left: x, top: y, width: pw, display: hidden ? "none" : undefined }}>
+    <motion.section role="dialog" aria-label="문장 만드는 중" data-testid="sentence-pickbar" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={{ duration: 0.2 }} className="fixed z-[58] text-[12px] text-ink" style={{ left: x, top: y, width: pw, display: hidden ? "none" : undefined }}>
       {below}
       <div className="flex flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl" style={{ maxHeight: H - y - 16 }}>
-        <header className="flex shrink-0 items-center gap-1 border-b border-line bg-paper-2 py-1 pl-3.5 pr-1.5">
+        <header onPointerDown={dragGroup} title="끌면 붙어 있는 창과 같이 옮겨져요" className="flex shrink-0 cursor-move select-none items-center gap-1 border-b border-line bg-paper-2 py-1 pl-3.5 pr-1.5">
           <p className="min-w-0 flex-1 truncate text-[13px] font-semibold">✏ 문장 만드는 중</p>
           <button type="button" onClick={() => setFold((v) => !v)} aria-expanded={!fold} aria-label={fold ? "펼치기" : "접기"} title={fold ? "펼치기" : "접기"} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-black/5 hover:text-ink"><ChevronDown size={15} className={clsx("transition-transform duration-200", fold && "-rotate-90")} /></button>
           {onClose ? <button type="button" onClick={onClose} aria-label="닫기" title="문장 만들기 닫기" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-black/5 hover:text-ink"><X size={15} /></button> : null}
@@ -449,11 +469,11 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
     noticeTimer.current = setTimeout(() => setNotice(null), 2000);
   };
   const [aiPlaced, setAiPlaced] = useState<Record<string, string>>({});
-  const rowBasket = (hit: Hit) => <span onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}><BasketAddButton options={baskets} value={placedOf?.(hitOf(hit))} onPick={(b) => { const h = hitOf(hit); if (placedOf?.(h) !== b) onPut?.(h, b); }} /></span>;
+  const rowBasket = (hit: Hit) => <span onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}><BasketAddButton dark options={baskets} value={placedOf?.(hitOf(hit))} onPick={(b) => { const h = hitOf(hit); if (placedOf?.(h) !== b) onPut?.(h, b); }} /></span>;
 
   const PICK = "flex cursor-pointer items-start gap-2.5 rounded-[12px] border border-l-4 p-2.5 transition-colors duration-200";
   const pickedCls = "border-[#D97757] bg-accent-soft";
-  const idleCls = "border-line border-l-[#D97757] bg-paper-2 hover:bg-[#eeeeea]";
+  const idleCls = "border-line border-l-[#D97757] bg-paper-2 hover:bg-paper-3";
   return (
     <SidePanel open={open} onClose={onClose} title="낱말로 문장 만들기 · 예시 문장">
       <Modal open={!!refine} onClose={() => setRefine(null)} title="✨ 세련되게 — 바꿀 표현 고르기">
@@ -494,7 +514,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
             {words.map((w) => {
               const used = !!own.trim() && [w.text, ...w.forms].some((f) => !!norm(f) && norm(own).includes(norm(f)));
               return (
-                <span key={w.id} data-own-word={w.text} data-used={used || undefined} style={badgeStyle(colorOf?.(w.id))} className={clsx("inline-flex items-center gap-0.5 rounded-full py-0.5 pl-2.5 font-semibold transition-[opacity,box-shadow] duration-200", onRemoveWord && words.length > 2 ? "pr-1" : "pr-2.5", !colorOf?.(w.id) && "bg-[#D97757] text-white", used ? "ring-2 ring-ok ring-offset-1" : "opacity-70")} title={used ? "내 문장에 넣었어요" : "아직 내 문장에 없어요"}>
+                <span key={w.id} data-own-word={w.text} data-used={used || undefined} style={badgeStyle(colorOf?.(w.id))} className={clsx("inline-flex items-center gap-0.5 rounded-full py-0.5 pl-2.5 font-semibold transition-[opacity,box-shadow] duration-200", onRemoveWord && words.length > 2 ? "pr-1" : "pr-2.5", !colorOf?.(w.id) && "bg-[#D97757] text-white", used ? "ring-2 ring-ok ring-offset-1 ring-offset-surface" : "opacity-70")} title={used ? "내 문장에 넣었어요" : "아직 내 문장에 없어요"}>
                   <button type="button" data-testid="own-word-locate" onClick={() => locateOnMap(w.id)} disabled={w.id.startsWith("c:")} title={w.id.startsWith("c:") ? "지도에 없는 말" : "누르면 지도를 전체 맞춤으로 돌리고 이 낱말을 화살표로 가리켜요"} className="cursor-pointer disabled:cursor-default">{used ? "✓ " : ""}{w.text}</button>
                   {onRemoveWord && words.length > 2 ? <button type="button" onClick={() => onRemoveWord(w.id)} aria-label={`${w.text} 빼기`} title="이 낱말 빼기(2개는 남겨요)" className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full hover:bg-black/10"><X size={10} /></button> : null}
                 </span>
@@ -516,7 +536,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
             <span className="flex-1" />
             <div data-testid="sentence-footer" className="flex shrink-0 items-center gap-1">
               <Button variant="ghost" className="whitespace-nowrap !px-1.5 text-[12px]" onClick={onClose} aria-label="닫기" title="닫기"><X size={14} className="@[340px]:hidden" /><span className="hidden @[340px]:inline">닫기</span></Button>
-              <div className="relative"><AnimatePresence>{notice !== null ? <motion.p role="status" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="absolute bottom-full right-0 mb-1 whitespace-nowrap rounded-full bg-ink px-3 py-1 text-xs text-white">🧺 {notice}개를 문장 바구니에 담았어요</motion.p> : null}</AnimatePresence><BasketAddButton options={baskets} value={undefined} onPick={put} disabled={!picked.length} title={!picked.length ? "문장을 하나 이상 골라요" : undefined} label={`🧺 문장 바구니에 넣기${picked.length > 1 ? ` (${picked.length})` : ""}`} testId="sentence-start" /></div>
+              <div className="relative"><AnimatePresence>{notice !== null ? <motion.p role="status" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="absolute bottom-full right-0 mb-1 whitespace-nowrap rounded-full bg-[#59a14f] px-3 py-1 text-xs text-white">🧺 {notice}개를 문장 바구니에 담았어요</motion.p> : null}</AnimatePresence><BasketAddButton dark options={baskets} value={undefined} onPick={put} disabled={!picked.length} title={!picked.length ? "문장을 하나 이상 골라요" : undefined} label={`🧺 문장 바구니에 넣기${picked.length > 1 ? ` (${picked.length})` : ""}`} testId="sentence-start" /></div>
             </div>
           </div>
           {polish.state === "same" ? <p role="status" data-testid="polish-same" className="mt-1.5 w-fit rounded-full bg-[#e7f4ec] px-2.5 py-0.5 text-[12.5px] text-[#2f6b45]">고칠 곳이 없어요 👍</p> : null}
@@ -575,7 +595,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
                           return (
                             <label key={id} className={clsx(PICK, sel ? pickedCls : idleCls)} data-choice="data" data-selected={sel || undefined} title="끌어서 문장 바구니 칸에 놓을 수 있어요" onPointerDown={(ev) => onPut && dragToBasket(ev, (b) => { if (placedOf?.(hitOf(e.hit)) !== b) onPut(hitOf(e.hit), b); })}>
                               <input type="checkbox" checked={sel} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
-                              <span className="min-w-0 flex-1"><span className="block leading-relaxed"><Marked text={e.hit.sentence} words={e.words} /></span><span className="mt-1 block text-[11.5px] text-ink-3">{byId.get(e.hit.materialId)?.title ?? "자료"} · {e.hit.sentenceNumber}번째 문장 · 나온 낱말: {e.words.map((w) => w.text).join(", ")}</span><span className="mt-1 flex items-center gap-2"><SourceLink url={byId.get(e.hit.materialId)?.url} materialId={e.hit.materialId} stage="analyze" className="-ml-2 px-2 py-0.5 text-[12px]" /><CopyButton text={e.hit.sentence} />{rowBasket(e.hit)}</span></span>
+                              <span className="min-w-0 flex-1"><span className="block leading-relaxed"><Marked text={e.hit.sentence} words={e.words} /></span><span className="mt-1 block text-[11.5px] text-ink-3">{byId.get(e.hit.materialId)?.title ?? "자료"} · {e.hit.sentenceNumber}번째 문장 · 나온 낱말: {e.words.map((w) => w.text).join(", ")}</span><span className="mt-1 flex items-center gap-2"><SourceLink dark url={byId.get(e.hit.materialId)?.url} materialId={e.hit.materialId} stage="analyze" className="-ml-2 px-2 py-0.5 text-[12px]" /><CopyButton text={e.hit.sentence} />{rowBasket(e.hit)}</span></span>
                             </label>
                           );
                         })}
@@ -597,7 +617,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
                 return (
                   <label key={key(h)} className={clsx(PICK, on ? pickedCls : idleCls)} data-choice="data" data-selected={on || undefined} title="끌어서 문장 바구니 칸에 놓을 수 있어요" onPointerDown={(ev) => onPut && dragToBasket(ev, (b) => { if (placedOf?.(hitOf(h)) !== b) onPut(hitOf(h), b); })}>
                     <input type="checkbox" checked={on} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
-                    <span className="min-w-0 flex-1"><span className="block leading-relaxed"><Marked text={h.sentence} words={words} /></span><span className="mt-1 block text-[11.5px] text-ink-3">{byId.get(h.materialId)?.title ?? "자료"} · {h.sentenceNumber}번째 문장</span><span className="mt-1 flex items-center gap-2"><SourceLink url={byId.get(h.materialId)?.url} materialId={h.materialId} stage="analyze" className="-ml-2 px-2 py-0.5 text-[12px]" /><CopyButton text={h.sentence} />{rowBasket(h)}</span></span>
+                    <span className="min-w-0 flex-1"><span className="block leading-relaxed"><Marked text={h.sentence} words={words} /></span><span className="mt-1 block text-[11.5px] text-ink-3">{byId.get(h.materialId)?.title ?? "자료"} · {h.sentenceNumber}번째 문장</span><span className="mt-1 flex items-center gap-2"><SourceLink dark url={byId.get(h.materialId)?.url} materialId={h.materialId} stage="analyze" className="-ml-2 px-2 py-0.5 text-[12px]" /><CopyButton text={h.sentence} />{rowBasket(h)}</span></span>
                   </label>
                 );
               })}
@@ -668,78 +688,45 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
 }
 
 /**
- * 12/14 사장님 「예시 문장 보기 원래 모달 창을 고정 뷰 옆쪽 새끼 뷰처럼」: 낱말 지도 창 옆(왼쪽, 모자라면 오른쪽, 지도 창과 같은 높이)에 붙는 창.
- * 지도 창을 옮기거나 크기를 바꾸면 따라간다. 자리가 없으면(지도 「크게」) 화면 왼쪽 위
+ * 「관련 문장 보기」 창(고른 낱말이 든 문장): 12/17 사장님 「키워드 들어간 문장 완전 왼쪽 위에 고정, 너비는 좁게」 + 「하나 골랐을 때처럼 어둡게」
+ * → 낱말 상세 창과 같은 어두운 창 틀(DarkPane), 처음 자리 화면 왼쪽 위·폭 380. 끌어 옮기거나 크기를 바꾸면 이 브라우저에 기억.
+ * 「문장 만드는 중」 창은 이 창 오른쪽 위에 붙어 다니고, 둘 중 어느 머리를 끌어도 같이 움직인다(한몸).
  */
-/** 「관련 문장 보기」 옆 창이 열렸는지(문장 만드는 중 창이 위로 비켜 가게) */
+const SIDE_KEY = "sentenceSide:geom";
+let sideGeom: Geom | null = null;
 let sideOpen = false;
 const sideSubs = new Set<() => void>();
-const setSideOpen = (v: boolean) => { if (sideOpen !== v) { sideOpen = v; sideSubs.forEach((f) => f()); } };
-const useSideOpen = () => useSyncExternalStore((f) => { sideSubs.add(f); return () => { sideSubs.delete(f); }; }, () => sideOpen, () => false);
+const emitSide = () => sideSubs.forEach((f) => f());
+const sideSnap = () => (sideOpen ? sideGeom : null);
+/** 열려 있으면 그 자리, 닫혀 있으면 null */
+const useSide = () => useSyncExternalStore((f) => { sideSubs.add(f); return () => { sideSubs.delete(f); }; }, sideSnap, () => null);
+function setSide(open: boolean) {
+  if (open && !sideGeom) { try { const v = JSON.parse(localStorage.getItem(SIDE_KEY) || "null") as Geom | null; sideGeom = v && [v.x, v.y, v.w, v.h].every(Number.isFinite) ? fit(v) : topLeftPane(); } catch { sideGeom = topLeftPane(); } }
+  if (sideOpen !== open) { sideOpen = open; emitSide(); }
+}
+if (typeof window !== "undefined") window.addEventListener(FLOAT_RESET, () => { try { localStorage.removeItem(SIDE_KEY); } catch {} sideGeom = topLeftPane(); emitSide(); });
+/** 관련 문장 창 끌기(그 창 머리·가장자리, 그리고 붙어 있는 「문장 만드는 중」 머리가 같이 쓴다) */
+const dragSide: PaneDrag = (kind) => (e) => {
+  if (!sideGeom) return;
+  paneDrag(sideGeom, (g) => { sideGeom = g; emitSide(); }, (g) => { sideGeom = g; emitSide(); try { localStorage.setItem(SIDE_KEY, JSON.stringify(g)); } catch {} })(kind)(e);
+};
 
 function SidePanel({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
-  const [, relayout] = useState(0);
+  const g = useSide();
   useEffect(() => {
     if (!open) return;
-    setSideOpen(true);
-    let raf = 0, last = "";
-    const tick = () => {
-      const rects = ["wordmap-window", "basket-aside", "sentence-pickbar"].map((id) => document.querySelector(`[data-testid=${id}]`)?.getBoundingClientRect());
-      const sig = rects.map((r) => r ? `${r.left}|${r.top}|${r.width}|${r.height}` : "").join(";") + `|${window.innerWidth}|${window.innerHeight}`;
-      if (sig !== last) { last = sig; relayout((n) => n + 1); }
-      raf = requestAnimationFrame(tick);
-    };
-    tick();
-    const f = () => { relayout((n) => n + 1); window.setTimeout(() => relayout((n) => n + 1), 350); };
+    setSide(true);
+    const onResize = () => { if (sideGeom) { sideGeom = fit(sideGeom); emitSide(); } };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && document.documentElement.dataset.modal !== "open") onClose(); };
-    window.addEventListener("resize", f);
-    window.addEventListener("pointerup", f);
+    window.addEventListener("resize", onResize);
     window.addEventListener("keydown", onKey);
-    return () => { setSideOpen(false); cancelAnimationFrame(raf); window.removeEventListener("resize", f); window.removeEventListener("pointerup", f); window.removeEventListener("keydown", onKey); };
+    return () => { setSide(false); window.removeEventListener("resize", onResize); window.removeEventListener("keydown", onKey); };
   }, [open, onClose]);
-  if (!open || typeof document === "undefined") return null;
-  const g = besideMap();
-  const W = window.innerWidth, H = window.innerHeight;
-  // 폭: 옆 자리만큼(380px 보다 좁으면 지도를 조금 덮는다). 높이: 지도 창보다 작으면 위로 늘려 600px 까지(아래 끝은 지도 창과 맞춤)
-  let w = Math.min(Math.max(g?.w ?? 520, 380), W - 16), h = Math.min(Math.max(g?.h ?? H - 32, 600), H - 16);
-  let x = !g ? 16 : g.x < W / 2 ? Math.max(8, g.x + g.w - w) : Math.min(g.x, W - w - 8), y = g ? Math.min(Math.max(8, g.y + g.h - h), H - h - 8) : 16;
-  const map = document.querySelector("[data-testid=wordmap-window]")?.getBoundingClientRect();
-  const basket = document.querySelector("[data-testid=basket-aside]")?.getBoundingClientRect();
-  const pickbar = document.querySelector("[data-testid=sentence-pickbar]")?.getBoundingClientRect();
-  // 12/17 사장님: 문장 만드는 중 창은 위로 비켜 가고, 이 창이 낱말 지도 왼쪽에 딱 붙는다(아래 끝을 지도와 맞춤)
-  if (map && map.left - 16 >= 320) {
-    w = Math.min(440, map.left - 16); x = map.left - 8 - w;
-    const top = pickbar && pickbar.width > 0 && pickbar.right <= map.left + 1 ? pickbar.bottom + 8 : 8;
-    y = Math.max(top, map.bottom - 640); h = Math.max(240, map.bottom - y);
-  } else if (map && pickbar && pickbar.width > 0 && pickbar.right <= map.left + 1) {
-    if (pickbar.left - 16 >= 380) { w = 380; x = pickbar.left - 8 - w; }
-    else {
-      const above = Math.max(0, pickbar.top - 16), below = Math.max(0, H - pickbar.bottom - 16);
-      w = pickbar.width; x = pickbar.left; h = Math.min(600, Math.max(above, below));
-      y = above >= below ? pickbar.top - 8 - h : pickbar.bottom + 8;
-    }
-  } else if (map && pickbar && pickbar.width > 0 && pickbar.bottom <= map.top - 7) {
-    const right = Math.max(map.right, basket?.right ?? map.right) + 8;
-    if (W - 8 - right >= 260) { x = right; w = Math.min(380, W - 8 - right); y = 8; h = H - 16; }
-    else if (pickbar.top - 16 >= 220) { x = pickbar.left; w = pickbar.width; y = 8; h = pickbar.top - 16; }
-  }
+  if (!open || !g || typeof document === "undefined") return null;
   return createPortal(
-    <motion.section
-      role="dialog"
-      aria-label={title}
-      data-testid="sentence-side"
-      initial={{ opacity: 0, x: 12 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ duration: 0.2 }}
-      className="fixed z-[59] flex flex-col overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-2xl"
-      style={{ left: x, top: y, width: w, height: h }}
-    >
-      <header className="flex shrink-0 items-center gap-1 border-b border-line bg-paper-2 py-1.5 pl-4 pr-1.5">
-        <p className="min-w-0 flex-1 truncate text-[14px] font-semibold" title={title}>{title}</p>
-        <button type="button" onClick={onClose} aria-label="닫기" title="닫기 (Esc)" className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-black/5 hover:text-ink"><X size={15} /></button>
-      </header>
+    <DarkPane g={g} drag={dragSide} label={title} title={title} onClose={onClose} rootProps={{ "data-testid": "sentence-side" }}>
       <div className="@container min-h-0 flex-1 overflow-auto p-4">{children}</div>
-    </motion.section>,
+    </DarkPane>,
     document.body,
   );
 }
