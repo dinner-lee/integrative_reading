@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDown, ArrowLeft, ChevronDown, CircleHelp, EyeOff, Maximize2, Minimize2, Minus, Pencil, Settings, SquareArrowOutUpRight, Undo2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ChevronDown, CircleHelp, EyeOff, Maximize2, Minimize2, Minus, Pencil, Search, Settings, SquareArrowOutUpRight, Undo2, X } from "lucide-react";
 import { api, ClientApiError } from "@/lib/client/api";
 import { cachedWordMap, rememberWordMap, wordMapCacheKey } from "@/lib/wordmap-cache";
 import { track } from "@/lib/client/logger";
 import { Collapse, Notice, Spinner, clsx } from "../../ui";
 import { useToast } from "../../toast";
 import { useRoomCtx } from "../context";
+import { searchWords } from "@/lib/word-search";
 import { useExampleLive } from "../live";
 import { Elapsed } from "../Elapsed";
 import { FLOAT_RESET, useFloatDrag } from "../useFloatDrag";
@@ -47,6 +48,8 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const HELP: [string, string, ("3d" | "2d" | "edit")?][] = [
   ["빈 곳 끌기", "지도 돌리기 (옆 = 좌우, 위아래 = 굴리기)", "3d"],
   ["⇧ + 빈 곳 끌기", "지도 옮기기", "3d"],
+  ["오른쪽 버튼 끌기", "지도 옮기기 (2D·3D 모두, 안 끌고 떼면 메뉴)"],
+  ["⌘F", "낱말 찾기 — 맞는 구로 옮겨 확대 · Enter·↓ 다음 · ↑ 앞 · Esc 원래 보기"],
   ["빈 곳 끌기", "지도 옮기기", "2d"],
   ["구 누르기 (「선택 노드 확대」 켜짐)", "그 낱말을 가운데로 확대 · 이웃 2~3칸만 또렷하게 · 가운데를 다시 누르면 앞 보기로"],
   ["구 끌기", "그 낱말 옮겨 고정 (📌) — 「선택 노드 확대」 켰을 때만"],
@@ -315,6 +318,10 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const topics = useMemo(() => (data?.methodUsed === "lda" ? (data.topics ?? []) : []), [data]);
   const [topicFocus, setTopicFocus] = useState<number | null>(null);
   const faded = useMemo(() => (data && topics.some((t) => t.id === topicFocus) ? new Set(data.nodes.filter((n) => n.topic !== topicFocus).map((n) => n.id)) : undefined), [data, topics, topicFocus]);
+  // 낱말 찾기(⌘F): 띄어쓰기 무시·부분 일치·조사 뗀 말머리. 맞는 구로 화면을 옮겨 확대하고, 안 맞는 구는 흐리게
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const [hitIdx, setHitIdx] = useState(0);
   const hasSemantic = !!data?.links.some((l) => l.semantic);
   const scores = useMemo(() => wordScores(data?.nodes ?? [], docs), [data, docs]);
   // 구: 색 = 낱말마다, 크기(반지름 16~44px) = 영향력, 진하기(35~100%) = 낱말 개성.
@@ -366,6 +373,13 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
       return group === undefined ? n : { ...n, group, color: topics.length && prefs.colorBy === "topic" ? n.color : TOPIC_COLORS[group % TOPIC_COLORS.length] };
     }) };
   }, [graph, grouping, prefs.colorBy, topics.length]);
+  const hits = useMemo(() => {
+    const shown = new Set((groupedGraph ?? graph)?.nodes.filter((n) => !n.ghost).map((n) => n.id));
+    return searchWords((data?.nodes ?? []).filter((n) => shown.has(n.id)), query);
+  }, [data, graph, groupedGraph, query]);
+  const hit = hits.length ? hits[Math.min(hitIdx, hits.length - 1)] : null;
+  const searchFaded = useMemo(() => (hits.length ? new Set((data?.nodes ?? []).flatMap((n) => (hits.includes(n) ? [] : [n.id]))) : undefined), [data, hits]);
+  const stepHit = (d: number) => { if (hits.length) setHitIdx((i) => (Math.min(i, hits.length - 1) + d + hits.length) % hits.length); };
   const hasBridge = !!graph?.links.some((l) => l.dotted);
   const byId = useMemo(() => new Map(materials.map((m) => [m.id, m])), [materials]);
   const hide = (id: string, text: string) => {
@@ -456,6 +470,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
       onPointerDown={(e) => { if (!(e.target as HTMLElement).closest("input, textarea, button, [role=button]")) e.currentTarget.focus({ preventScroll: true }); }}
       onPointerUp={(e) => { if (e.target instanceof HTMLInputElement && e.target.type === "range") e.currentTarget.focus({ preventScroll: true }); }}
       onKeyDown={(e) => {
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "f") { e.preventDefault(); e.stopPropagation(); searchRef.current?.focus(); searchRef.current?.select(); return; } // ⌘F = 낱말 찾기(지도에 초점이 있을 때)
         const t = e.target as HTMLElement;
         if (t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
         if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z") { if (undoMove()) { e.preventDefault(); e.stopPropagation(); } return; } // 바구니 ⌘Z(창 전체)까지 같이 되돌리지 않게
@@ -480,6 +495,18 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
               if (on && pre.length) { setPicked(pre); setTapHint(false); closeUnpinned(); setChooser(true); track("wordsentence.related", { words: pre, auto: true }, { stage: "analyze" }); }
             }} aria-pressed={compose} title={compose ? "문장 만드는 중 — 다시 누르면 끝나요 (고른 낱말은 남아요)" : "낱말을 골라 그 낱말이 모두 든 문장 만들기"} className={clsx("relative flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-bold transition-[background-color,box-shadow] duration-200", compose ? "bg-white text-[#C8643F] ring-2 ring-[#D97757] hover:bg-[#fff3ee]" : "bg-[#D97757] text-white shadow-[0_0_0_3px_rgba(217,119,87,0.35),0_4px_14px_rgba(217,119,87,0.6)] hover:bg-[#C8643F] animate-[pulse_1.6s_ease-in-out_3]")}>{compose ? pulseRing : null}<Pencil size={14} /> {compose ? "문장 만드는 중" : "문장 만들기"}</button> : null}
             <button type="button" data-testid="wordmap-help-toggle" onClick={() => setHelpOpen((v) => !v)} aria-expanded={helpOpen} aria-label="조작 안내" title="조작 안내 (키보드·마우스) · ? 키" className={clsx("flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-200 hover:bg-[#454552]", helpOpen ? "bg-[#D97757] text-white" : "bg-[#292933]/90 text-gray-300")}><CircleHelp size={14} /></button>
+            <span className="relative flex items-center">
+              <Search size={13} aria-hidden className="pointer-events-none absolute left-2 text-gray-300" />
+              <input ref={searchRef} type="search" data-testid="wordmap-search" value={query} placeholder="낱말 찾기 ⌘F" aria-label="낱말 찾기" title="낱말 찾기 (⌘F) — 띄어쓰기·조사는 신경 안 써도 돼요 · Enter·↓ 다음 · ↑ 앞 · Esc 원래 보기"
+                onChange={(e) => { setQuery(e.target.value); setHitIdx(0); }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(""); setHitIdx(0); e.currentTarget.closest<HTMLElement>("[data-graph-keys]")?.focus({ preventScroll: true }); }
+                  else if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); stepHit(e.key === "Enter" && e.shiftKey ? -1 : 1); if (e.key === "Enter" && hit) track("analyze2.wordmap_search", { q: query, hits: hits.length }, { stage: "analyze" }); }
+                  else if (e.key === "ArrowUp") { e.preventDefault(); stepHit(-1); }
+                }}
+                className="h-7 w-[7.5rem] rounded-full bg-[#292933]/90 pl-6 pr-2 text-[12.5px] text-white outline-none transition-[width,box-shadow] duration-200 placeholder:text-gray-400 focus:w-[10rem] focus:ring-2 focus:ring-[#D97757]" />
+              {query.trim() ? <span data-testid="wordmap-search-count" aria-live="polite" className="ml-1 whitespace-nowrap rounded-full bg-[#292933]/90 px-1.5 py-0.5 tabular-nums text-gray-200">{hits.length ? `${Math.min(hitIdx, hits.length - 1) + 1}/${hits.length}` : "없음"}</span> : null}
+            </span>
           </div>
           <AnimatePresence>
             {helpOpen ? (
@@ -599,7 +626,8 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
             onReset={resetLayout}
             resetKey={resetKey}
             fitInset={fitInset}
-            faded={faded}
+            faded={searchFaded ?? faded}
+            seek={hit?.id ?? null}
             picked={compose ? pickedSet : multiIds.length ? new Set(multiIds) : undefined}
             onContext={canHide ? (n, x, y) => setMenu({ id: n.id, text: n.text, x, y, ghost: n.ghost }) : undefined}
             selected={selected}
