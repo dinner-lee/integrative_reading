@@ -6,6 +6,7 @@ import { track } from "@/lib/client/logger";
 import { Button, Card } from "../../ui";
 import { GO_STAGE } from "../Missing";
 import { useRoomCtx } from "../context";
+import { PrepMining } from "./PrepMining";
 
 /** 배화 수업 사이트의 「주제 통합적 읽기와 보고서 쓰기」 슬라이드(주제통 설명). 12/16 확인: X-Frame-Options·frame-ancestors 없음 */
 const SLIDES = "https://baehwa-ai-2026.web.app/eokkeo1.html";
@@ -37,11 +38,12 @@ export function PrepStage() {
           {!loaded ? <p className="absolute inset-0 grid place-items-center text-sm text-ink-3">슬라이드를 불러오는 중…</p> : null}
           <iframe key={rate} data-testid="prep-frame" src={url} title="주제 통합적 읽기와 보고서 쓰기 슬라이드" loading="lazy" allow="fullscreen" onLoad={() => setLoaded(true)} className="block h-[min(78vh,760px)] w-full" />
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[12.5px] text-ink-3">슬라이드가 안 보이면 위의 「새 창에서 크게 보기」를 눌러요.</span>
-          <Button variant="primary" onClick={go} data-testid="prep-done">다 봤어요 → 자료 분석하기</Button>
-        </div>
+        <span className="block text-[12.5px] text-ink-3">슬라이드가 안 보이면 위의 「새 창에서 크게 보기」를 눌러요.</span>
       </Card>
+      <PrepMining />
+      <div className="flex justify-end">
+        <Button variant="primary" onClick={go} data-testid="prep-done">다 봤어요 → 자료 분석하기</Button>
+      </div>
     </div>
   );
 }
