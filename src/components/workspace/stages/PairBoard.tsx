@@ -24,6 +24,7 @@ import { UNDO_BTN, useGone } from "../useGone";
 import { BASKETS, type BasketKey, type Item } from "./Analyze2Stage";
 import { useBasketItems } from "./BasketEvidence";
 import { BasketPanel, FloatingBasket, useWideScreen } from "./BasketPanel";
+import { pulseInto } from "../reveal";
 
 /** 새 줄을 만드는 놓을 자리 */
 const NEW = "_pair_new";
@@ -56,6 +57,8 @@ export function PairBoard() {
   const [query, setQuery] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
   const active = rows.find((r) => r.id === activeId) ?? rows[rows.length - 1] ?? null;
+  /** 카드를 넣거나 새로 만든 줄: 고른 줄로 삼고, 화면 밖이면 그 줄로 스크롤 + pulse(12/17 사장님 「추가되면 그 자리로 스크롤 + pulse」) */
+  const focusRow = (id: string) => { setActiveId(id); pulseInto(() => document.querySelector(`[data-pair-row="${CSS.escape(id)}"]`), { delay: 150 }); };
 
   // 주장 Tip 의 낱말 칩: 낱말 지도에서 많이 나온 낱말 5개(못 받으면 칩 없이)
   const [words, setWords] = useState<string[]>([]);
@@ -133,11 +136,11 @@ export function PairBoard() {
     if (target === NEW) {
       const id = nanoid(8);
       addRow(id, it.own ? undefined : toEvidence(it), it.own ? it.sentence : "");
-      setActiveId(id);
+      focusRow(id);
     } else {
       if (it.own) putClaim(target, it.sentence);
       else put(target, toEvidence(it), "drag");
-      setActiveId(target);
+      focusRow(target);
     }
   }, [cards, addRow, put, putClaim]);
   const dnd = useDragToDrop(onDrop);
@@ -198,8 +201,8 @@ export function PairBoard() {
               <div className="mt-2 flex flex-wrap items-center gap-2">{canEdit ? <select data-pair-put={key} value="" aria-label="이 카드를 넣을 아이디어 문단 고르기" onPointerDown={(e) => e.stopPropagation()} onChange={(e) => {
                 const v = e.target.value;
                 if (!v) return;
-                if (v === NEW) { const id = nanoid(8); addRow(id, it.own ? undefined : toEvidence(it), it.own ? it.sentence : ""); setActiveId(id); }
-                else { if (it.own) putClaim(v, it.sentence); else put(v, toEvidence(it), "button"); setActiveId(v); }
+                if (v === NEW) { const id = nanoid(8); addRow(id, it.own ? undefined : toEvidence(it), it.own ? it.sentence : ""); focusRow(id); }
+                else { if (it.own) putClaim(v, it.sentence); else put(v, toEvidence(it), "button"); focusRow(v); }
               }} className="max-w-full cursor-pointer rounded-full bg-surface px-2.5 py-1 text-xs font-semibold text-ink shadow-[0_0_0_1px_var(--line)] hover:bg-paper-2">
                 <option value="">＋ 아이디어 문단에 넣기…</option>
                 {rows.map((r, i) => <option key={r.id} value={r.id} disabled={used.includes(i + 1)}>{i + 1}번 아이디어 문단{used.includes(i + 1) ? " (넣음)" : r.id === active?.id ? " (지금 고른 문단)" : ""}</option>)}
@@ -259,7 +262,7 @@ export function PairBoard() {
           {cutRows.gone.filter((g) => !rows.some((r) => r.id === g.data.id)).map((g) => (
             <p key={g.data.id} data-pair-gone={g.data.id} className="mt-3 flex flex-wrap items-baseline gap-2 rounded-xl border border-dashed border-line px-5 py-3 text-sm text-ink-3" style={{ animation: "enter-fade 0.2s ease-out" }}>
               <span className="min-w-0 flex-1"><span className="line-through">{g.data.claim.trim() || "주장을 아직 안 쓴 줄"}</span> 줄을 지웠어요.</span>
-              <button type="button" onClick={() => { restoreRow(g.at, g.data); cutRows.drop(g); }} className={UNDO_BTN}>↩ 되돌리기 {g.left}초</button>
+              <button type="button" onClick={() => { restoreRow(g.at, g.data); cutRows.drop(g); focusRow(g.data.id); }} className={UNDO_BTN}>↩ 되돌리기 {g.left}초</button>
             </p>
           ))}
           {canEdit ? (
@@ -272,7 +275,7 @@ export function PairBoard() {
                   <p><b className="mr-1 text-ink-2">③ 이음말</b>스스로 고른 양은 남기지 않으려 하기 때문에, 이 결과가 내 주장을 받쳐 준다.</p>
                 </div>
               ) : null}
-              <Button variant={rows.length ? "secondary" : "primary"} onClick={() => { const id = nanoid(8); addRow(id); setActiveId(id); }} data-pair-add>
+              <Button variant={rows.length ? "secondary" : "primary"} onClick={() => { const id = nanoid(8); addRow(id); focusRow(id); }} data-pair-add>
                 <Plus size={15} /> {rows.length ? "줄 더하기" : "첫 줄 만들기"}
               </Button>
               <p className="mt-2 text-xs text-ink-3">왼쪽 문장 카드를 여기에 놓아도 새 줄이 생겨요.</p>

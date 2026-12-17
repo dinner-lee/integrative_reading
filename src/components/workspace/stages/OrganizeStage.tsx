@@ -22,6 +22,7 @@ import { Discussion } from "../Discussion";
 import { OutlineEvidence } from "../write/OutlineEvidence";
 import { BasketCards, useBasketItems } from "./BasketEvidence";
 import { FloatingBasket, useWideScreen } from "./BasketPanel";
+import { pulseInto } from "../reveal";
 import { PairBoard } from "./PairBoard";
 import { PREFIX, type Item } from "./Analyze2Stage";
 import { DraggableItem, dropClass, useDragToDrop } from "../dnd";
@@ -124,7 +125,9 @@ function OutlineStage() {
     });
     list.insert(new LiveObject({ id, title: `가운데 ${n}`, role: "body" as Role, point: "", materialIds: new LiveList<string>([]) }), at);
     track("outline.add_section", { sectionId: id }, { stage: "organize" });
+    return id;
   }, []);
+  const pulseSection = (id: string) => pulseInto(() => document.querySelector(`li[data-drop="${CSS.escape(id)}"]`), { delay: 150 });
 
   const place = useMutation(({ storage }, sectionId: string, materialId: string) => {
     const s = storage.get("outline").find((x) => x.get("id") === sectionId);
@@ -168,11 +171,13 @@ function OutlineStage() {
   const goneSection = (g: (typeof cutSections.gone)[number]) => (
     <li key={`gone-${g.data.id}`} data-sec-gone={g.data.id} className="flex flex-wrap items-baseline gap-2 rounded-xl border border-dashed border-line px-5 py-3 text-sm text-ink-3" style={{ animation: "enter-fade 0.2s ease-out" }}>
       <span className="min-w-0 flex-1"><span className="line-through">‘{g.data.title || "이름 없는 칸"}’ 칸</span>을 지웠어요.{g.data.materialIds.length ? ` 넣어 둔 자료 ${g.data.materialIds.length}개는 왼쪽 목록에 그대로 남아요.` : ""}</span>
-      <button type="button" onClick={() => { restoreSection(g.at, g.data); cutSections.drop(g); }} className={UNDO_BTN}>↩ 되돌리기 {g.left}초</button>
+      <button type="button" onClick={() => { restoreSection(g.at, g.data); cutSections.drop(g); pulseSection(g.data.id); }} className={UNDO_BTN}>↩ 되돌리기 {g.left}초</button>
     </li>
   );
 
   const onDrop = useCallback((id: string, sectionId: string) => {
+    // 놓은 칸 pulse(12/17 사장님 「추가되면 그 자리로 스크롤 + pulse」)
+    pulseSection(sectionId);
     if (!id.startsWith(PREFIX)) return place(sectionId, id);
     const it = basket.find(([k]) => k === id)?.[1];
     if (it) placeSentence(sectionId, it);
@@ -304,7 +309,7 @@ function OutlineStage() {
           <div className="mb-3 flex items-center justify-between gap-2">
             <h2 className="text-lg font-bold tracking-tight">개요</h2>
             {canEdit ? (
-              <Button size="sm" onClick={addSection}>
+              <Button size="sm" onClick={() => pulseSection(addSection())}>
                 <Plus size={14} /> 가운데 칸 더하기
               </Button>
             ) : null}

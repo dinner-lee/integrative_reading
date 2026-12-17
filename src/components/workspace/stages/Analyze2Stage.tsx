@@ -176,6 +176,8 @@ export function useBaskets(enabled: boolean) {
     try {
       await api("/api/reflection", { method: "PUT", json: { answers } });
       window.dispatchEvent(new CustomEvent("basket:changed", { detail: { key: "", source: "" } }));
+      // 낱말 지도에서 만든 문장이 바구니로 들어왔다: 마지막 문장 자리로 펼치기·스크롤·pulse(바구니가 다시 읽어 오면)
+      window.dispatchEvent(new CustomEvent("basket:added", { detail: { key: `${PREFIX}own:my-${todo[todo.length - 1].id}` } }));
       track("analyze2.mine_moved", { n: todo.length }, { stage: "analyze" });
     } catch { setStatus("error"); }
     return todo.length;

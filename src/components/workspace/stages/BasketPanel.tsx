@@ -4,6 +4,7 @@ import { Undo2 } from "lucide-react";
 import { AnimatePresence, motion, useAnimationControls } from "motion/react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type Ref } from "react";
 import { setFloatPos, useFloatDrag } from "../useFloatDrag";
+import { pulseInto } from "../reveal";
 import { isBlankTarget, isRealClick, nextPinned } from "@/lib/basket-pin";
 import { clsx, StepNum } from "../../ui";
 import { BASKETS, type BasketKey, type Item } from "./Analyze2Stage";
@@ -15,10 +16,11 @@ function Bump({ n, className, style, children }: { n: number; className?: string
   useEffect(() => { if (n > prev.current) void controls.start({ scale: [1, 1.06, 0.98, 1], transition: { duration: 0.4 } }); prev.current = n; }, [n, controls]);
   return <motion.div animate={controls} className={className} style={style}>{children}</motion.div>;
 }
-function BasketItem({ itemKey, pulse, children }: { itemKey: string; pulse: boolean; children: ReactNode }) {
+function BasketItem({ itemKey, pulse, children }: { itemKey: string; pulse: number; children: ReactNode }) {
   const ref = useRef<HTMLLIElement>(null);
-  useEffect(() => { if (pulse && ref.current) { const r = ref.current.getBoundingClientRect(); if (r.top < 0 || r.bottom > window.innerHeight) ref.current.scrollIntoView({ block: "nearest", behavior: "smooth" }); } }, [pulse, itemKey]);
-  return <motion.li ref={ref} layout initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0, boxShadow: pulse ? ["0 0 0 0 #D9775700", "0 0 0 3px #D97757, 0 0 14px #D97757", "0 0 0 0 #D9775700", "0 0 0 3px #D97757, 0 0 14px #D97757", "0 0 0 0 #D9775700"] : "0 0 0 0 #D9775700" }} exit={{ opacity: 0, height: 0 }} transition={{ layout: { duration: 0.2 }, opacity: { duration: 0.2 }, y: { duration: 0.2 }, boxShadow: { duration: 1 } }} className="rounded-xl">{children}</motion.li>;
+  // 새로 담긴 카드: 떠 있는 바구니가 펼쳐질 때(0.25초)를 기다렸다가 그 카드로 스크롤 + pulse. 떠 있는 창 안은 머리 띠(끌어 옮기기) 밑으로
+  useEffect(() => { if (pulse) pulseInto(ref.current, { delay: 280, margin: ref.current?.closest("[data-testid=basket-float]") ? 40 : 80 }); }, [pulse, itemKey]);
+  return <motion.li ref={ref} layout data-basket-item={itemKey} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }} transition={{ layout: { duration: 0.2 }, opacity: { duration: 0.2 }, y: { duration: 0.2 } }} className="rounded-xl">{children}</motion.li>;
 }
 /** 칸 순서(쓸 근거·다른 관점·더 알아볼 것): 이 브라우저에 학생별 저장. 모든 문장 바구니가 같이 쓴다 */
 const ORDER_KEY = "basketOrder:v1";
@@ -48,14 +50,37 @@ export function moveKey(order: BasketKey[], a: BasketKey, to: number) {
 }
 
 export function BasketPanel({ items, status, onUndo, dragging, over, renderItem, className, asideRef, children, wide }: { /** 아래쪽 넓은 떠 있는 창: 넓으면 세 칸 나란히, 좁으면 책갈피 탭 */ wide?: boolean; items: [string, Item][]; status?: "" | "saving" | "saved" | "error"; onUndo?: () => unknown; dragging?: boolean; over?: string | null; renderItem: (key: string, item: Item) => ReactNode; className?: string; asideRef?: Ref<HTMLElement>; children?: ReactNode }) {
-  const [pulse, setPulse] = useState<string | null>(null);
+  /**
+   * 담기(basket:added — 뉴스·논문·낱말 지도·문장 만들기·직접 쓰기·칸 옮기기·되살리기 모두 useBaskets.write 한 곳에서 보낸다)를 들으면:
+   * 그 카드가 이 바구니에 나타날 때까지(다른 단계·창의 바구니는 다시 읽어 오느라 늦게 들어온다, 최대 6초) 기다렸다가
+   * 좁은 책갈피면 그 칸 탭으로 · 떠 있는 창이면 펼치고(basket:reveal) · 그 카드로 스크롤 + pulse.
+   */
+  const [want, setWant] = useState<{ key: string; until: number } | null>(null);
+  const [pulse, setPulse] = useState<{ key: string; n: number } | null>(null);
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const added = (event: Event) => { const key = (event as CustomEvent<{ key: string }>).detail?.key; if (!key) return; setPulse(key); clearTimeout(timer); timer = setTimeout(() => setPulse(null), 1100); };
+    const added = (event: Event) => { const key = (event as CustomEvent<{ key: string }>).detail?.key; if (key) setWant({ key, until: Date.now() + 6000 }); };
     window.addEventListener("basket:added", added);
-    return () => { clearTimeout(timer); window.removeEventListener("basket:added", added); };
+    return () => window.removeEventListener("basket:added", added);
   }, []);
   const order = useBasketOrder();
+  const [tab, setTab] = useState<BasketKey>(order[0].key);
+  useEffect(() => {
+    if (!want) return;
+    const hit = items.find(([k]) => k === want.key);
+    const t = setTimeout(() => {
+      setWant(null);
+      if (!hit) return; // 6초 안에 안 들어오면 포기
+      setTab(hit[1].basket);
+      window.dispatchEvent(new Event("basket:reveal"));
+      setPulse((p) => ({ key: want.key, n: (p?.n ?? 0) + 1 }));
+    }, hit ? 0 : Math.max(0, want.until - Date.now()));
+    return () => clearTimeout(t);
+  }, [want, items]);
+  useEffect(() => { // 2.5초 뒤 지워서, 나중에 탭을 오가다 다시 그려질 때 또 깜빡이지 않게
+    if (!pulse) return;
+    const t = setTimeout(() => setPulse(null), 2500);
+    return () => clearTimeout(t);
+  }, [pulse]);
   // 너비: 좁으면(560px 미만) 두루마리 폴더처럼 책갈피 탭 줄 + 고른 칸만
   const [box, setBox] = useState<HTMLElement | null>(null);
   const [narrow, setNarrow] = useState(false);
@@ -65,7 +90,6 @@ export function BasketPanel({ items, status, onUndo, dragging, over, renderItem,
     ro.observe(box);
     return () => ro.disconnect();
   }, [box]);
-  const [tab, setTab] = useState<BasketKey>(order[0].key);
   // 칸 끌어 순서 바꾸기: 끄는 칸과 놓일 자리(그 칸 앞)를 점선으로
   const [dragKey, setDragKey] = useState<BasketKey | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
@@ -98,7 +122,7 @@ export function BasketPanel({ items, status, onUndo, dragging, over, renderItem,
       </div>
     ) : null}
     <div ref={setBox} className={clsx(wide && !narrow ? "flex items-start gap-3 [&>*]:min-w-0 [&>*]:flex-1" : "space-y-3")}>
-    {shown.flatMap((b, i) => { const mine = items.filter(([, it]) => it.basket === b.key).sort((a, z) => a[1].at - z[1].at); return [narrow ? null : ph(i), <Bump key={b.key} n={mine.length} style={{ borderColor: HUE[b.key] }} className={clsx("overflow-hidden rounded-2xl border-2 bg-surface transition-[box-shadow,transform,opacity] duration-200", narrow && "rounded-tl-none", dragging && "drop-pulse", over === b.key && "drop-over", dragKey === b.key && "opacity-50")}><div data-drop={b.key}><div className={clsx("flex items-center justify-between px-3 py-1.5 text-white", !narrow && "cursor-grab active:cursor-grabbing")} style={{ background: HUE[b.key] }} {...(narrow ? {} : reorderProps(b.key, i))}><p className="font-bold">{narrow ? null : <span aria-hidden className="mr-1 opacity-70">⠿</span>}{b.label}</p><span data-testid={`basket-count-${b.key}`} className="min-w-[1.5rem] rounded-full bg-white px-1.5 text-center text-[12.5px] font-bold tabular-nums" style={{ color: HUE[b.key] }}>{mine.length}</span></div><div className="p-3 pt-2"><p className="text-[12.5px] text-ink-3">{b.desc}</p><ul className="mt-2 space-y-2"><AnimatePresence initial={false}>{mine.map(([key, it]) => <BasketItem key={key} itemKey={key} pulse={pulse === key}>{renderItem(key, it)}</BasketItem>)}</AnimatePresence></ul></div></div></Bump>]; })}
+    {shown.flatMap((b, i) => { const mine = items.filter(([, it]) => it.basket === b.key).sort((a, z) => a[1].at - z[1].at); return [narrow ? null : ph(i), <Bump key={b.key} n={mine.length} style={{ borderColor: HUE[b.key] }} className={clsx("overflow-hidden rounded-2xl border-2 bg-surface transition-[box-shadow,transform,opacity] duration-200", narrow && "rounded-tl-none", dragging && "drop-pulse", over === b.key && "drop-over", dragKey === b.key && "opacity-50")}><div data-drop={b.key}><div className={clsx("flex items-center justify-between px-3 py-1.5 text-white", !narrow && "cursor-grab active:cursor-grabbing")} style={{ background: HUE[b.key] }} {...(narrow ? {} : reorderProps(b.key, i))}><p className="font-bold">{narrow ? null : <span aria-hidden className="mr-1 opacity-70">⠿</span>}{b.label}</p><span data-testid={`basket-count-${b.key}`} className="min-w-[1.5rem] rounded-full bg-white px-1.5 text-center text-[12.5px] font-bold tabular-nums" style={{ color: HUE[b.key] }}>{mine.length}</span></div><div className="p-3 pt-2"><p className="text-[12.5px] text-ink-3">{b.desc}</p><ul className="mt-2 space-y-2"><AnimatePresence initial={false}>{mine.map(([key, it]) => <BasketItem key={key} itemKey={key} pulse={pulse?.key === key ? pulse.n : 0}>{renderItem(key, it)}</BasketItem>)}</AnimatePresence></ul></div></div></Bump>]; })}
     {narrow ? null : ph(order.length)}
   </div>
   </aside>;
@@ -158,6 +182,14 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
   }, [fl.el, sized]);
   const [hover, setHover] = useState(false);
   const [raised, setRaised] = useState(false); // 밖에서 끌어 오는 중(dragToBasket)
+  // 새 카드가 담기면(BasketPanel 이 basket:reveal) 2.6초 동안 펼쳐서 그 카드로 스크롤·pulse 를 보여 준다. 마우스를 올리고 있으면 그대로 펼친 채
+  const [revealing, setRevealing] = useState(false);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>;
+    const on = () => { setRevealing(true); clearTimeout(t); t = setTimeout(() => setRevealing(false), 2600); };
+    window.addEventListener("basket:reveal", on);
+    return () => { clearTimeout(t); window.removeEventListener("basket:reveal", on); };
+  }, []);
   useEffect(() => {
     const up = () => setRaised(true), down = () => setRaised(false);
     window.addEventListener("basket:raise", up); window.addEventListener("basket:lower", down);
@@ -177,7 +209,7 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
   const [resizing, setResizing] = useState(false);
   // 옮긴 뒤에도 창 아랫변이 화면 아래(48px 안)에 붙어 있으면 처음 자리처럼 걸쳐 있다가 올라온다. 위로 띄워 둔 창은 늘 펼친 채(내려가면 손에서 도망가므로)
   const tucked = !fl.moved || (!!fl.pos && fl.pos.y + Math.min(size.h, window.innerHeight - 40) >= window.innerHeight - 48);
-  const open = pinned || !tucked || hover || raised || resizing || fl.dragging || !!dragging || !!draggingOut;
+  const open = pinned || !tucked || hover || raised || revealing || resizing || fl.dragging || !!dragging || !!draggingOut;
   // 걸쳐 있을 때 아래로 내려 두는 만큼: 넓으면 절반, 좁으면(1024px 미만) 머리줄+카드 1장만 보이게(12/17 사장님 「카드 하나라도 보이게」)
   const narrowWin = typeof window !== "undefined" && window.innerWidth < 1024;
   const peek = narrowWin && firstH > 0 ? Math.max(0, Math.min(size.h, window.innerHeight - 40) - firstH) : Math.round(size.h / 2);

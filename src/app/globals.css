@@ -757,5 +757,12 @@ h3 {
 body:has([data-tutbox]) .pulse-hl{animation:none}
 @media (prefers-reduced-motion:reduce){.pulse-hl{animation:none}}
 
+/* 새로 생긴·바뀐 항목 pulse(reveal.ts pulseInto) — 테마 오렌지 테두리·배경이 약 1초에 두 번(스크롤이 닿을 때쯤 시작) */
+.pulse-new{position:relative;animation:pulse-new .5s ease-in-out .25s 2}
+.pulse-new::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;animation:pulse-new-bg .5s ease-in-out .25s 2}
+@keyframes pulse-new{0%,100%{box-shadow:0 0 0 0 rgba(217,119,87,0)}50%{box-shadow:0 0 0 3px #D97757,0 0 14px #D97757}}
+@keyframes pulse-new-bg{0%,100%{background:transparent}50%{background:rgba(217,119,87,.22)}}
+@media (prefers-reduced-motion:reduce){.pulse-new{animation:none;box-shadow:0 0 0 3px #D97757}.pulse-new::after{animation:none}}
+
 /* 12/17 튜토리얼이 떠 있는 동안 떠 있는 창들(우리 계획·문장 바구니·낱말 지도·문장 만들기)은 그 뒤로 */
 body:has([data-tutbox]) :is([data-testid=collect-panel], [data-testid=collect-panel-tab], [data-testid=basket-float], [data-testid=wordmap-window], [data-testid=sentence-pickbar], [data-testid=sentence-side], [data-testid=own-window]) { z-index: 1 !important; }
