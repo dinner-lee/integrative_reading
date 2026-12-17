@@ -8,6 +8,7 @@ import { ChevronDown, Search, X } from "lucide-react";
 import { nanoid } from "nanoid";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, ClientApiError } from "@/lib/client/api";
+import { cachedMatch } from "@/lib/match-cache";
 import { track } from "@/lib/client/logger";
 import { useToast } from "../../toast";
 import { hlSegments } from "@/lib/news-search";
@@ -91,10 +92,10 @@ function useSentences(query: string | null, materials: Material[], top: number) 
   useEffect(() => {
     if (!request || !ctx.canEdit) return;
     const controller = new AbortController();
-    api<{ results: { top: MatchHit[] }[] }>("/api/match", { method: "POST", json: JSON.parse(request), signal: controller.signal })
+    cachedMatch<{ results: { top: MatchHit[] }[] }>(JSON.parse(request), materials, controller.signal)
       .then(({ results }) => setState({ key: request, hits: results[0]?.top ?? [] }))
       .catch((err) => {
-        if (!controller.signal.aborted) setState({ key: request, error: err instanceof ClientApiError && err.status < 500 ? err.message : "문장 찾기 서버가 쉬고 있어요. 잠시 뒤 다시 열어 주세요." });
+        if (!controller.signal.aborted) setState({ key: request, error: err instanceof ClientApiError && err.status < 500 ? err.message : "문장 찾기 서버와 연결이 잠깐 끊겼어요. 1~2분 뒤 다시 열어 주세요." });
       });
     return () => controller.abort();
   }, [request, ctx.canEdit]);

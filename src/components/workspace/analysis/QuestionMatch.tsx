@@ -2,7 +2,8 @@
 
 import { useStorage } from "../live";
 import { useEffect, useMemo, useState } from "react";
-import { api, ClientApiError } from "@/lib/client/api";
+import { ClientApiError } from "@/lib/client/api";
+import { cachedMatch } from "@/lib/match-cache";
 import { track } from "@/lib/client/logger";
 import { userKey, useRoomCtx } from "../context";
 import { MaterialDetail } from "../MaterialDetail";
@@ -31,7 +32,7 @@ export function QuestionMatch({ materials }: { materials: Material[] }) {
     if (!source.ready || !questions.length || !ctx.canEdit) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      api<{ results: Result[] }>("/api/match", { method: "POST", json: JSON.parse(request), signal: controller.signal })
+      cachedMatch<{ results: Result[] }>(JSON.parse(request), eligible, controller.signal)
         .then(({ results }) => { setState({ key: request, results }); track("match.view", { questionCount: questions.length, materialCount: eligible.length }, { stage: "analyze" }); })
         .catch((err) => { if (!controller.signal.aborted) setState({ key: request, error: err instanceof ClientApiError && err.status < 500 ? err.message : "분석 서버가 꺼져 있어요" }); });
     }, 400);

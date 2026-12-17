@@ -2,7 +2,7 @@
 
 import type { Editor } from "@tiptap/react";
 import { useState } from "react";
-import { api } from "@/lib/client/api";
+import { cachedMatch } from "@/lib/match-cache";
 import { track } from "@/lib/client/logger";
 import { useRoomCtx } from "../context";
 import { mergeClusters, mergeDecisions, useSource } from "../Space";
@@ -29,7 +29,7 @@ export function WriteCheck({ editor, materials, owner }: { editor: Editor | null
     setState({ loading: true });
     try {
       const questions = text.split(/(?<=[.!?。！？])\s+|\n+/u).map((s) => s.trim()).filter(Boolean).slice(0, 100);
-      const result = await api<{ results: Result[] }>("/api/match", { method: "POST", json: { questions, materialIds: selected.map((m) => m.id), personal: ctx.space.kind === "personal", mode } });
+      const result = await cachedMatch<{ results: Result[] }>({ questions, materialIds: selected.map((m) => m.id), personal: ctx.space.kind === "personal", mode }, selected);
       setState({ results: result.results, text: questions.join("\n") });
       track("check.run", { sentenceCount: questions.length, materialCount: selected.length }, { stage: "write" });
     } catch { setState({ error: "분석 서버에 연결할 수 없어요. 나중에 다시 확인해 주세요." }); }
