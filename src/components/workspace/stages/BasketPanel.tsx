@@ -4,6 +4,7 @@ import { Undo2 } from "lucide-react";
 import { AnimatePresence, motion, useAnimationControls } from "motion/react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type Ref } from "react";
 import { setFloatPos, useFloatDrag } from "../useFloatDrag";
+import { isBlankTarget, nextPinned } from "@/lib/basket-pin";
 import { clsx, StepNum } from "../../ui";
 import { BASKETS, type BasketKey, type Item } from "./Analyze2Stage";
 
@@ -162,7 +163,16 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
     window.addEventListener("basket:raise", up); window.addEventListener("basket:lower", down);
     return () => { window.removeEventListener("basket:raise", up); window.removeEventListener("basket:lower", down); };
   }, []);
-  const open = fl.moved || hover || raised || !!dragging || !!draggingOut;
+  // 펼침 고정(12/17 사장님): 바구니 빈 곳을 누르면 마우스가 나가도 펼친 채 — 바구니 밖 빈 곳을 누르면 풀린다
+  const [pinned, setPinned] = useState(false);
+  useEffect(() => {
+    const el = fl.el;
+    if (!el) return;
+    const on = (e: MouseEvent) => { const t = e.target as Element | null; setPinned((p) => nextPinned(p, !!t && el.contains(t), isBlankTarget(t))); };
+    document.addEventListener("click", on, true);
+    return () => document.removeEventListener("click", on, true);
+  }, [fl.el]);
+  const open = fl.moved || hover || pinned || raised || !!dragging || !!draggingOut;
   // 걸쳐 있을 때 아래로 내려 두는 만큼: 넓으면 절반, 좁으면(1024px 미만) 머리줄+카드 1장만 보이게(12/17 사장님 「카드 하나라도 보이게」)
   const narrowWin = typeof window !== "undefined" && window.innerWidth < 1024;
   const peek = narrowWin && firstH > 0 ? Math.max(0, Math.min(size.h, window.innerHeight - 40) - firstH) : Math.round(size.h / 2);
@@ -195,7 +205,7 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
   };
   const edge = "absolute z-20";
   return (
-    <div ref={ref} data-testid="basket-float" data-open={open || undefined} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} onFocusCapture={() => setHover(true)}
+    <div ref={ref} data-testid="basket-float" data-open={open || undefined} data-pinned={pinned || undefined} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} onFocusCapture={() => setHover(true)}
       className={clsx("fixed bottom-3 left-1/2 z-40 -translate-x-1/2 rounded-3xl shadow-2xl transition-transform duration-200 ease-out", draggingOut && "pointer-events-none")}
       style={{ width: w, height: h, transform: open ? undefined : `translateY(${peek}px)`, ...fl.style }}>
       <div aria-hidden onPointerDown={resize(0, -1)} className={clsx(edge, "inset-x-6 -top-1.5 h-3 cursor-ns-resize")} />
@@ -204,7 +214,7 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
       <div aria-hidden onPointerDown={(e) => resizeBoth(e, -1)} className={clsx(edge, "-left-1.5 -top-1.5 h-5 w-5 cursor-nwse-resize")} />
       <div aria-hidden onPointerDown={(e) => resizeBoth(e, 1)} className={clsx(edge, "-right-1.5 -top-1.5 h-5 w-5 cursor-nesw-resize")} />
       <div className={clsx("h-full rounded-3xl", draggingOut ? "overflow-visible" : "overflow-auto")}>
-        <div {...fl.handle} className="sticky top-0 z-10 flex cursor-move touch-none select-none items-center justify-center rounded-t-3xl bg-ink/90 py-1 text-[11.5px] text-gray-200" title="끌어서 옮기기 · 오른쪽 클릭: 처음 자리(아래쪽)로 · 가장자리를 끌면 크기 조절">✥ 끌어 옮기기 {open ? "" : "· 마우스를 올리면 올라와요"}</div>
+        <div {...fl.handle} className="sticky top-0 z-10 flex cursor-move touch-none select-none items-center justify-center rounded-t-3xl bg-ink/90 py-1 text-[11.5px] text-gray-200" title="끌어서 옮기기 · 오른쪽 클릭: 처음 자리(아래쪽)로 · 가장자리를 끌면 크기 조절">✥ 끌어 옮기기 {open ? (pinned || fl.moved ? "" : "· 빈 곳을 누르면 펼친 채 고정") : "· 마우스를 올리면 올라와요"}{pinned ? <button type="button" data-testid="basket-pin" onPointerDown={(e) => e.stopPropagation()} onClick={() => setPinned(false)} title="펼침 고정 풀기 (바구니 밖 빈 곳을 눌러도 풀려요)" aria-label="펼침 고정 풀기" className="pressable ml-2 cursor-pointer rounded-full bg-white/15 px-2 py-0.5 hover:bg-white/25">📌 고정됨</button> : null}</div>
         {children}
       </div>
     </div>
