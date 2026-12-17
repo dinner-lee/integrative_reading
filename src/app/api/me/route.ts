@@ -28,8 +28,11 @@ export const GET = handle(async () => {
   // 개인 프로젝트(시험용 반 빼고 모든 반): 내가 만든 프로젝트 목록
   const projects = isSandbox(c) ? undefined : await myProjects(st);
   const seeds = isSandbox(c) ? await seedStates(c.id, groups.map((g) => g.id)) : null;
+  // 처음 들어온 학생은 사전설문부터(12/17 사장님): 사전설문을 끝냈는지(기존 기록으로만 판정)
+  const done = await db.student.findUnique({ where: { id: st.id }, select: { reflection: { select: { answers: true } }, surveys: { select: { kind: true } } } });
+  const presurveyDone = ((done?.reflection?.answers ?? {}) as Record<string, string>)["survey:presurvey"] === "done" || !!done?.surveys.some((x) => x.kind === "pre");
   return NextResponse.json({
-    student: { id: st.id, name: st.name },
+    student: { id: st.id, name: st.name, presurveyDone },
     group: st.group ? { id: st.group.id, name: st.group.name, roomId: groupRoomId(c.id, st.group.id) } : null,
     members,
     projects,

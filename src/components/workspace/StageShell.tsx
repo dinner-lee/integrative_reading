@@ -82,7 +82,10 @@ export function StageShell({
   const stages = TAB_STAGES.filter((s) => !hideStages.includes(s.key));
   const firstOpen = stages.find((s) => openStages.includes(s.key))?.key ?? "plan";
   const [chosen, setStage] = useState<StageKey>(() => {
-    const saved = initialStage ?? (typeof window !== "undefined" ? localStorageGet(`stage:${groupId}`) : null);
+    // 이 학생이 이 모둠에서 마지막으로 본 단계(학생마다 — 교실 컴퓨터를 같이 써도 섞이지 않게). 없으면(처음) 사전설문을 아직 안 했고 열려 있으면 사전설문부터(12/17 사장님), 아니면 예전 모둠 기록·첫 단계
+    const mine = typeof window !== "undefined" ? localStorageGet(`stage:${groupId}:${viewer.id}`) : null;
+    const firstTime = !mine && viewer.role === "student" && me?.student.presurveyDone === false && openStages.includes("presurvey");
+    const saved = initialStage ?? mine ?? (firstTime ? "presurvey" : typeof window !== "undefined" ? localStorageGet(`stage:${groupId}`) : null);
     return (stages.find((s) => s.key === saved && openStages.includes(s.key))?.key ?? firstOpen) as StageKey;
   });
   const updatePresence = useUpdateMyPresence();
@@ -107,12 +110,13 @@ export function StageShell({
     track("stage.enter", { stage, peer }, { stage, groupId: peer });
     setLogStage(stage);
     localStorageSet(`stage:${groupId}`, stage);
+    localStorageSet(`stage:${groupId}:${viewer.id}`, stage);
     window.scrollTo({ top: 0 });
     return () => {
       track("stage.leave", { stage, ms: Date.now() - enteredAt.current, peer }, { stage, groupId: peer });
       setLogStage(null);
     };
-  }, [stage, updatePresence, groupId, isOwnGroup]);
+  }, [stage, updatePresence, groupId, isOwnGroup, viewer.id]);
 
   const go = (k: StageKey) => openStages.includes(k) && setStage(k);
   // 빠진 곳 안내(Missing)·체크리스트가 다른 단계로 보낼 때

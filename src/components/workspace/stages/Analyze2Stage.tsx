@@ -12,8 +12,8 @@ import { track } from "@/lib/client/logger";
 import { useToast } from "../../toast";
 import { hlSegments } from "@/lib/news-search";
 import { focusWords } from "@/lib/tips";
-import { Button, Collapse, Modal, Notice, Segmented, Spinner, StepNum, clsx } from "../../ui";
-import { userKey, useRoomCtx, useGroupWord } from "../context";
+import { Collapse, Modal, Notice, Segmented, Spinner, StepNum, clsx } from "../../ui";
+import { userKey, useRoomCtx } from "../context";
 import { DraggableItem, useDragToDrop } from "../dnd";
 import { KeywordImport } from "../KeywordImport";
 import { NewsSearch, NewsThumb } from "../NewsSearch";
@@ -261,7 +261,6 @@ export function StageWordMap({ composeFirst = false, hidden = false, headerExtra
 /** refresh = 텍스트 마이닝 설정을 적용·되돌린 횟수(낱말 지도만 다시 받는다 — 고른 질문·펼친 목록은 그대로) */
 export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
   const ctx = useRoomCtx();
-  const gw = useGroupWord();
   const editable = ctx.canEdit && ctx.viewer.role === "student";
   const { materials, notify } = useScopedMaterials();
   const { questions, focus, ready } = useMyQuestions();
@@ -274,7 +273,6 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
   const [importing, setImporting] = useState(false);
   const [importFrom, setImportFrom] = useState<"news" | "keyword">(SCAFFOLD_CONFIG.newsSearch ? "news" : "keyword");
   const [deep, setDeep] = useState(false);
-  const [showList, setShowList] = useState(false);
   const [viewing, setViewing] = useState<Material | null>(null);
   const [viewHl, setViewHl] = useState<string>(); // 「본문으로 자세히」: 본문에서 표시할 문장
   const [viewWords, setViewWords] = useState<string[]>(); // 그 문장에서 형광펜 친 낱말(본문 창에서 더 진하게, 스크롤 목표)
@@ -290,7 +288,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
   useEffect(() => { if (question) setBridge({ question }); }, [question]);
   const lastRefresh = useRef(refresh);
   useEffect(() => { if (refresh !== lastRefresh.current) { lastRefresh.current = refresh; setBridge({ refresh: wordMapBridge.refresh + 1 }); } }, [refresh]);
-  const [listError, setListError] = useState<string | null>(null);
+  const [, setListError] = useState<string | null>(null);
   const toast = useToast();
   const pick = useMaterialSelect({
     list,
@@ -371,7 +369,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
       <section aria-labelledby="a2-q" className="rounded-2xl border border-line p-4">
         <h2 id="a2-q" className="text-[17px] font-bold"><StepNum n={1} stage="analyze" className="mr-1.5" />내 질문</h2>
         {questions.length ? (
-          <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="질문 고르기">
+          <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(14rem,1fr))] gap-2" role="radiogroup" aria-label="질문 고르기">
             {questions.map((q, i) => (
               <button
                 key={q}
@@ -400,41 +398,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
         )}
       </section>
 
-      {/* 2. 자료 넣기 */}
-      <section aria-labelledby="a2-m" className="flex flex-wrap items-center gap-3 rounded-2xl border border-line p-4">
-        <h2 id="a2-m" className="text-[17px] font-bold"><StepNum n={2} stage="analyze" className="mr-1.5" />자료</h2>
-        <button type="button" onClick={(e) => { const sec = e.currentTarget.closest("section"); if (!showList) revealSoon(() => sec); setShowList((v) => !v); }} aria-expanded={showList} className="pressable flex cursor-pointer items-center gap-1 text-sm text-ink-2 hover:text-ink">
-          {gw} 자료 {list.length}개 <ChevronDown size={14} className={clsx("transition-transform duration-200", showList && "rotate-180")} />
-        </button>
-        {list.length < 10 ? <span className="text-sm text-warn">자료가 많을수록 잘 찾아요</span> : null}
-        {editable ? (
-          <Button className="ml-auto cursor-pointer" onClick={() => setImporting(true)}>
-            <Search size={15} /> 자료 불러오기
-          </Button>
-        ) : null}
-        <Collapse open={showList && list.length > 0} className="basis-full">
-          <div className="space-y-2 pt-1">
-            {listError ? <Notice tone="bad">{listError}</Notice> : null}
-            {pick.toolbar}
-            {/* 줄 사이·아래 빈 곳에서 끌면 네모로 고르기 */}
-            <div {...pick.areaProps} className="relative max-h-72 select-none overflow-auto rounded-lg border border-line pb-6">
-            {pick.areaBox}
-            <ul className="divide-y divide-line text-[13px]">
-              {list.map((m) => (
-                <li key={m.id} {...pick.itemProps(m)} className={clsx("flex items-center gap-2.5 px-2.5 py-1.5", pick.sel.has(m.id) && "bg-accent/8")}>
-                  {pick.checkbox(m)}
-                  <NewsThumb src={m.imageUrl} label={m.source ?? m.title} size={32} className="rounded-md" />
-                  <button type="button" onClick={() => openPlain(m)} className="min-w-0 flex-1 cursor-pointer truncate text-left font-medium hover:text-accent" title={m.title}>
-                    {m.title}
-                  </button>
-                  <span className="shrink-0 text-ink-3">{[m.source, m.publishedAt?.slice(0, 10)].filter(Boolean).join(" · ")}</span>
-                </li>
-              ))}
-            </ul>
-            </div>
-          </div>
-        </Collapse>
-      </section>
+      {/* 12/17 사장님: 「2) 자료」 칸은 뺌(자료 모으기에서 이미 다 함). 자료 불러오기·목록은 3단계에서 */}
       {pick.menuEl}
       <MaterialDetail material={viewing} onClose={() => setViewing(null)} stage="analyze" highlight={viewHl} words={viewWords} />
 
@@ -449,7 +413,7 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
         {wideBasket ? null : basketEl}
         {/* 3. 질문별 문장 카드 */}
         <section aria-labelledby="a2-c" className="max-lg:order-first">
-          <h2 id="a2-c" className="text-[17px] font-bold"><StepNum n={3} stage="analyze" className="mr-1.5" />내 질문과 뜻이 가까운 문장</h2>
+          <h2 id="a2-c" className="text-[17px] font-bold"><StepNum n={2} stage="analyze" className="mr-1.5" />내 질문과 뜻이 가까운 문장</h2>
           <p className="mt-0.5 text-[13px] text-ink-3">정말 답이 되는지는 내가 읽고 판단해요. 카드를 왼쪽 문장 바구니로 끌거나 아래 단추를 눌러 담아요.</p>
           {!editable ? (
             <Notice className="mt-3">내 활동 공간에서 문장을 찾고 문장 바구니에 담을 수 있어요.</Notice>

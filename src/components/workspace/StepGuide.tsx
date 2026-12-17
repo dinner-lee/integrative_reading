@@ -157,7 +157,9 @@ export function StepGuide() {
     pillRef.current?.animate([{ transform: "translateY(0)" }, { transform: "translateY(-10px)" }, { transform: "translateY(0)" }, { transform: "translateY(-5px)" }, { transform: "translateY(0)" }], { duration: 700, delay: 300, easing: "ease-out" });
   }, [autoClosed, content.stage]);
   const src = `/guide/${GUIDE_GIF[key] ?? key}.gif`;
-  const hasImage = key !== "presurvey" && key !== "postsurvey" && failedImage !== key;
+  // 12/17: 화면이 크게 바뀐 단계(자료 분석 「2) 자료」 뺌·조직하기·표현하기 재구성)는 옛 그림이 틀린 화면을 보여 줘서, 새로 녹화할 때까지 숨긴다
+  const STALE_GIF = new Set(["analyze", "organize", "write"]);
+  const hasImage = key !== "presurvey" && key !== "postsurvey" && !STALE_GIF.has(key) && failedImage !== key;
   // 「예시 보기」 단추(왼쪽 아래 bottom-4) 위로 띄워 겹치지 않게 한다. 휴대폰 폭에서는 아래쪽 띠 안, 「예시 보기」 오른쪽에 둔다.
   const pill = `fixed bottom-[4.5rem] left-4 max-sm:bottom-3 max-sm:left-[6.5rem] z-30 touch-none whitespace-nowrap rounded-full border border-line bg-surface px-3 py-2 text-xs font-semibold shadow-lg ${pillF.dragging ? "cursor-grabbing" : "cursor-pointer"}`;
   if (closed) return <button ref={setPill} {...pillF.handle} onKeyDown={pillF.onKeyDown} title="끌어서 옮겨요 · 오른쪽 클릭: 처음 자리로" type="button" aria-label="단계 안내 다시 보기"

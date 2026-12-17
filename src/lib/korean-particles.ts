@@ -10,3 +10,13 @@ export function stripParticle(word: string) {
   const m = w.match(PARTICLE);
   return m && w.length - m[0].length >= 2 ? w.slice(0, -m[0].length) : w;
 }
+
+/** 낱말 칩용: 조사에 더해 물음·서술 어미까지 떼어 검색에 쓸 말머리만(일자리가→일자리, 영향을→영향, 공정한가→공정, 사용하는지→사용). 두 번까지 뗀다 */
+const ENDING = /(이라는|이라고|에게는|으로는|에서도|하는가|하는지|되는가|되는지|이란|라는|라고|에는|에도|로는|인가|일까|할까|까요|는가|은가|인지|는지|이다|한다|된다|했다|하다|되다|하는|되는|하게|되게|이며|하며|하고|해서|하여|했을|할|될|된|까)$/;
+export function stemWord(word: string) {
+  const w = word.trim().replace(/[?!.,「」"'()~…]/g, "");
+  const m = w.match(ENDING);
+  if (m && w.length - m[0].length >= 2) return w.slice(0, -m[0].length); // 어미는 한 번만(줄어들까→줄어들)
+  const p = stripParticle(w);
+  return p === w ? w : stripParticle(p); // 조사는 두 번까지(학생들의→학생)
+}

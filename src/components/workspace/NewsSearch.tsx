@@ -4,7 +4,7 @@ import { Check, ChevronDown, ExternalLink, RotateCcw, Search, Square, X } from "
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "@/lib/client/api";
 import { markDuplicates } from "@/lib/keyword-import";
-import { stripParticle } from "@/lib/korean-particles";
+import { stemWord } from "@/lib/korean-particles";
 import { MAX_NEWS, MAX_PAGES, buildNewsQuery, hitMatch, hlSegments, hlSentences, moveItem, orderHits, queryWords, hasAllWords, variantQueries, type NewsHit } from "@/lib/news-search";
 import { Badge, Button, Collapse, Modal, Notice, Spinner, clsx } from "../ui";
 import type { Material } from "./types";
@@ -553,8 +553,8 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
                 <li key={i} className="flex gap-2 leading-relaxed">
                   <span className="shrink-0 font-semibold text-accent">{i + 1}위</span>
                   <span>{q.split(/\s+/).map((w, j) => {
-                    const word = stripParticle(w.replace(/[?!.,「」"'()]/g, ""));
-                    return <span key={j}>{word.length >= 2 ? <button type="button" disabled={!!run} title={`${word} — 검색 단어에 넣기`} onClick={() => { addTerm(word); if (rankTip) closeRankTip(); }} className="cursor-pointer rounded hover:bg-accent/10 hover:text-accent disabled:cursor-default">{w}</button> : w}{" "}</span>;
+                    const word = stemWord(w); // 12/17 사장님 「형태소 단위로」: 조사·어미 뗀 말머리만 넣는다
+                    return <span key={j}>{word.length >= 2 ? <button type="button" disabled={!!run} title={`「${word}」만 검색 단어에 넣어요`} onClick={() => { addTerm(word); if (rankTip) closeRankTip(); }} className="cursor-pointer rounded hover:bg-accent/10 hover:text-accent disabled:cursor-default">{w.startsWith(word) ? <><b className="font-semibold">{word}</b><span className="text-ink-3">{w.slice(word.length)}</span></> : w}</button> : w}{" "}</span>;
                   })}</span>
                 </li>
               ) : null)}

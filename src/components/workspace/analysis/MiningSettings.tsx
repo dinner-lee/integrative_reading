@@ -265,7 +265,8 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
   const loading = view.key !== request;
   // LDA 는 처음 한 번 몇 초 걸린다 → 기다리는 동안 가운데 안내 카드(막지 않음: 닫거나 다른 단계로 가도 분석 서버는 끝까지 돌리고 캐시에 남긴다)
   const [hideWait, setHideWait] = useState("");
-  const ldaWait = editable && draft.method === "lda" && loading && !!request && hideWait !== request;
+  // 12/17 사장님 「첫 TF-IDF 적용할 때도 LDA 처럼 로딩 토스트」: 방식과 상관없이 같은 안내 카드(문구만 방식에 맞게)
+  const ldaWait = editable && (draft.method === "lda" || draft.method === "tfidf") && loading && !!request && hideWait !== request;
   const per = Math.round(1 / draft.ratio);
   const isOut = (w: string) => draft.exclude.some((x) => squash(x) === squash(w));
   const exclude = (w: string) => { const t = w.trim(); if (t && !isOut(t)) set({ exclude: [...draft.exclude, t] }); };
@@ -714,7 +715,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
               <div role="status" aria-live="polite" data-testid="lda-wait" className="pointer-events-auto relative w-[min(420px,100%)] rounded-2xl border border-line bg-surface px-6 pb-5 pt-6 text-center shadow-xl">
                 <button type="button" aria-label="안내 닫기" title="닫기(분석은 계속돼요)" onClick={() => setHideWait(request)} className="absolute right-2.5 top-2.5 flex size-8 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-paper-2 hover:text-ink"><X size={16} aria-hidden /></button>
                 <span className="mx-auto mb-3 flex size-11 items-center justify-center rounded-full bg-[#D97757]/12 text-[#C8643F]"><Spinner /></span>
-                <b className="block text-[15px]">LDA 주제 분석 중…</b>
+                <b className="block text-[15px]">{draft.method === "lda" ? "LDA 주제 분석 중…" : "TF-IDF 특징어 세는 중…"}</b>
                 <p className="mt-2 text-[13px] leading-relaxed text-ink-2">다른 단계로 이동해도 계속 진행돼요.<br />끝나면 여기서 바로 볼 수 있어요.</p>
               </div>
             </motion.div>

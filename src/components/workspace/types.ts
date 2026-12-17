@@ -23,7 +23,7 @@ export type Material = {
 };
 
 export type Me = {
-  student: { id: string; name: string };
+  student: { id: string; name: string; /** 사전설문을 끝냈는지(처음 들어온 학생은 사전설문부터) */ presurveyDone?: boolean };
   group: { id: string; name: string; roomId: string } | null;
   members: { id: string; name: string }[];
   /** 개인 프로젝트(학생 한 명짜리 모둠) 목록. 시험용 반은 없음(모둠으로 씀) */
