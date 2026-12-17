@@ -7,7 +7,7 @@ const MOODS = ["talk", "smile", "cry", "walk", "surprised", "think"];
 
 describe("단계 튜토리얼 자료", () => {
   it("2~6단계(plan·collect·analyze·organize·write)마다 대사가 있다", () => {
-    for (const k of ["presurvey", "plan", "collect", "analyze", "organize", "write"]) expect(TUTORIALS[k]?.lines.length).toBeGreaterThan(3);
+    for (const k of ["presurvey", "plan", "collect", "analyze", "organize", "write", "postsurvey"]) expect(TUTORIALS[k]?.lines.length).toBeGreaterThan(3);
     expect(TUTORIALS.prep).toBeUndefined(); // 3.5 는 건드리지 않는다
   });
   it("3.5 단계는 단계 목록에서 빠지고 번호는 1~7 그대로, 예전 prep 링크·기록 키는 그대로 받는다", () => {
@@ -28,10 +28,14 @@ describe("단계 튜토리얼 자료", () => {
       expect(MOODS).toContain(l.mood);
     }
   });
-  it("쪽→단계 배분: 사전설문은 표지(p1)로 시작, 자료 모으기는 11쪽(p8)을 안 쓴다", () => {
-    expect(TUTORIALS.presurvey.lines[0].slide).toBe("p1");
-    expect(TUTORIALS.collect.lines.some((l) => l.slide === "p8")).toBe(false);
-    expect(new Set(TUTORIALS.collect.lines.map((l) => l.slide))).toEqual(new Set(["p7", "p9", "p10"]));
+  it("쪽→단계 배분(12/17 사장님 확정, 적은 순서대로): 11·15·19·22·24·25쪽은 안 쓴다", () => {
+    // 원본 쪽 → 슬라이드 그림 이름
+    const SID = { 1: "p1", 2: "p2", 3: "p3", 4: "q4", 5: "q5", 6: "q6", 7: "p4", 8: "p5", 9: "p6", 10: "p7", 12: "p9", 13: "p10", 14: "p11", 16: "p13", 17: "p14", 18: "p15", 20: "p17", 21: "p18", 23: "p20", 26: "p23", 27: "p24", 28: "p25" };
+    const want = { presurvey: [1], plan: [2, 7, 8, 9], collect: [10, 3, 4, 5, 6, 18], analyze: [14, 12, 13, 16, 17], organize: [20, 21], write: [23, 26, 27], postsurvey: [28] };
+    for (const [k, pages] of Object.entries(want)) {
+      const order = TUTORIALS[k].lines.map((l) => l.slide).filter((s, i, a) => a[i - 1] !== s); // 연달아 같은 장은 한 번
+      expect(order).toEqual(pages.map((p) => SID[p]));
+    }
   });
   it("글자 속도: 0.25배속이면 3.5단계와 같이 글자 하나에 84ms", () => {
     expect(charMs(0.25)).toBe(84);
