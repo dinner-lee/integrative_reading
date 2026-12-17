@@ -138,7 +138,7 @@ export function editRatio(a: string, b: string) {
   return prev[y.length] / Math.max(x.length, y.length);
 }
 
-/** 다듬기 단계: 1 살짝(맞춤법·띄어쓰기·조사) · 2 중간(흐름·연결·중복) · 3 세련되게(정확하고 학술적인 낱말) */
+/** 다듬기 단계(12/17 사장님): 1 살짝(맞춤법·띄어쓰기·조사) · 2 중간(예전 「세련되게」: 정확한 낱말로 한 번에 바꿔 씀) · 3 세련되게(구절마다 고급 표현 후보를 골라 바꿈 — aiRefine) */
 export type PolishLevel = 1 | 2 | 3;
 /**
  * 단계별로 얼마나 바꿔도 되나(띄어쓰기 뺀 글자 편집 거리 비율)와 문장 수를 지켜야 하나. 숫자·말투(~다/~요)는 모든 단계에서 지킨다.
@@ -147,7 +147,7 @@ export type PolishLevel = 1 | 2 | 3;
  */
 const POLISH_RULES: Record<PolishLevel, { maxRatio: number; keepCount: boolean; role: string }> = {
   1: { maxRatio: POLISH_MAX_RATIO, keepCount: true, role: "너는 고등학생 글의 맞춤법 교정기다." },
-  2: { maxRatio: 0.5, keepCount: false, role: "너는 고등학생 글을 매끄럽게 다듬는 글쓰기 도우미다." },
+  2: { maxRatio: 1, keepCount: false, role: "너는 고등학생 글을 정확하고 세련된 학술적 표현으로 다듬는 글쓰기 도우미다." },
   3: { maxRatio: 1, keepCount: false, role: "너는 고등학생 글을 정확하고 세련된 학술적 표현으로 다듬는 글쓰기 도우미다." },
 };
 
@@ -156,17 +156,7 @@ export function polishPrompt(text: string, level: PolishLevel = 1) {
     "- 새 내용 추가 금지. 뜻·주장·숫자는 그대로 둔다. 말투(~다, ~요 등)도 그대로 둔다(「~다」를 「~습니다」로 바꾸지 않는다).",
     "- 설명 없이 고친 글만 쓴다.",
   ];
-  if (level === 2) return [
-    "아래 학생 글을 문장 흐름이 자연스럽게 다듬어라. 맞춤법·띄어쓰기도 함께 고친다.",
-    "- 어색한 연결(접속어·어미)을 매끄럽게 고치고, 같은 말이 겹치면 한 번으로 정리한다.",
-    "- 낱말은 되도록 학생이 쓴 것을 살린다. 어려운 말로 바꾸지 않는다.",
-    ...keep,
-    "",
-    "보기) 학생 글: 기술이 발전 하고 있다. 그래서 기술이 발전하면서 일자리가 줄어든다. → {\"fixed\": \"기술이 발전하면서 일자리가 줄어든다.\"}",
-    "",
-    `학생 글: ${text}`,
-  ].join("\n");
-  if (level === 3) return [
+  if (level >= 2) return [
     "아래 학생 글을 더 정확하고 세련된 낱말과 학술적인 표현으로 바꿔 써라. 맞춤법·띄어쓰기·흐름도 함께 고친다.",
     "- 막연하거나 입말 같은 낱말(많이, 엄청, 좋다, 나쁘다, 생각한다 등)을 뜻이 같은 더 정확한 낱말로 바꾼다.",
     "- 뜻은 절대 바꾸지 않는다. 학생 주장보다 세게 또는 약하게 쓰지 않는다.",
@@ -220,4 +210,45 @@ export async function aiPolish(text: string, opts: { fetcher?: typeof fetch; lev
     return { state: "ok", text: fixed, model: r.model };
   }
   return { state: "far" };
+}
+
+/** 「세련되게」(3단계): 바꿀 만한 구절마다 고급 표현 후보 3~6개. phrase 는 학생 글에 그대로 있는 말이어야 한다 */
+export type RefineOption = { phrase: string; candidates: string[] };
+export function refinePrompt(text: string) {
+  return [
+    "아래 학생 글에서 더 정확하고 세련된 고급 표현으로 바꿀 만한 구절(낱말이나 짧은 말 묶음)을 2~6개 골라라.",
+    "- 구절마다 뜻이 같은 고급 표현 후보를 3~6개 제시한다. 학술적·문어적 표현, 한자어, 더 구체적인 표현을 섞는다.",
+    "- phrase 는 학생 글에 나온 글자 그대로 쓴다(띄어쓰기·조사 포함). 후보는 그 자리에 바로 넣어도 문장이 자연스럽게 이어지는 꼴로 쓴다(조사·어미 맞춤).",
+    "- 뜻과 주장 세기는 바꾸지 않는다. 숫자·고유명사는 고르지 않는다. 새 내용을 덧붙이지 않는다.",
+    "",
+    "보기) 학생 글: 친구가 도와줘서 마음이 좋았다. → {\"options\": [{\"phrase\": \"도와줘서\", \"candidates\": [\"긍정적인 영향을 줘서\", \"힘을 보태 주어\", \"조력해 주어\"]}, {\"phrase\": \"마음이 좋았다\", \"candidates\": [\"안심이 되었다\", \"마음이 든든했다\", \"깊은 위안을 얻었다\", \"정서적 안정감을 느꼈다\"]}]}",
+    "",
+    `학생 글: ${text}`,
+  ].join("\n");
+}
+export async function aiRefine(text: string, opts: { fetcher?: typeof fetch } = {}): Promise<{ options: RefineOption[]; model: string } | null> {
+  const src = text.replace(/\s+/g, " ").trim();
+  const r = await aiChain([
+    { role: "system", content: "너는 고등학생 글을 세련된 고급 표현으로 다듬도록 돕는 글쓰기 도우미다. 한국어로만 쓴다. JSON {\"options\": [{\"phrase\": \"구절\", \"candidates\": [\"후보\"]}]} 로만 답한다." },
+    { role: "user", content: refinePrompt(src) },
+  ], (data) => {
+    const raw = data && typeof data === "object" ? (data as { options?: unknown }).options : undefined;
+    if (!Array.isArray(raw)) return null;
+    const seen = new Set<string>();
+    const out: RefineOption[] = [];
+    for (const o of raw) {
+      const phrase = typeof o?.phrase === "string" ? o.phrase.trim() : "";
+      if (!phrase || !src.includes(phrase) || seen.has(phrase) || /\d/.test(phrase)) continue; // 글에 없는 말·숫자는 버린다
+      const list: unknown[] = Array.isArray(o?.candidates) ? o.candidates : [];
+      const cands = [...new Set(list.filter((c): c is string => typeof c === "string").map((c) => c.trim()).filter((c) => c && c !== phrase && c.length <= 40))].slice(0, 6);
+      if (cands.length < 2) continue;
+      seen.add(phrase); out.push({ phrase, candidates: cands });
+    }
+    return out.length ? out.slice(0, 6) : null;
+  }, {
+    task: "word-refine", fetcher: opts.fetcher, maxTokens: 900, temperature: 0.5,
+    localModel: process.env.POLISH_AI_MODEL || "qwen2.5:7b",
+    schema: { type: "object", properties: { options: { type: "array", items: { type: "object", properties: { phrase: { type: "string" }, candidates: { type: "array", items: { type: "string" } } }, required: ["phrase", "candidates"] } } }, required: ["options"] },
+  });
+  return r ? { options: r.value, model: r.model } : null;
 }

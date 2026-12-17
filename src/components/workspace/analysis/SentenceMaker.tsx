@@ -12,7 +12,7 @@ import { api } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import type { MySentence } from "@/lib/pairs";
 import { FEATURE_LOCKED } from "@/lib/stages";
-import { Button, Collapse, Spinner, Textarea, clsx } from "../../ui";
+import { Button, Collapse, Modal, Spinner, Textarea, clsx } from "../../ui";
 import { useRoomCtx } from "../context";
 import { useMutation, useStorage } from "../live";
 import type { MatchHit } from "../MatchDisplay";
@@ -95,8 +95,8 @@ const saveRegenMs = (ms: number) => { try { localStorage.setItem(REGEN_KEY, JSON
 const POLISH_LEVEL_KEY = "wordsentence.polishLevel";
 const POLISH_LEVELS = [
   { n: 1, label: "살짝", tip: "맞춤법·띄어쓰기·어색한 조사만 조금 고쳐요" },
-  { n: 2, label: "중간", tip: "문장 흐름·연결을 매끄럽게, 겹치는 말을 정리해요" },
-  { n: 3, label: "세련되게", tip: "뜻은 그대로, 더 정확하고 세련된 낱말·표현으로 바꿔요" },
+  { n: 2, label: "중간", tip: "뜻은 그대로, 더 정확한 낱말·표현으로 한 번에 바꿔 써요" },
+  { n: 3, label: "세련되게", tip: "바꿀 만한 표현마다 고급 표현 후보를 여러 개 보여 줘요 — 골라서 바꿔요" },
 ] as const;
 type PolishLevel = 1 | 2 | 3;
 const readPolishLevel = (): PolishLevel => { try { const n = Number(localStorage.getItem(POLISH_LEVEL_KEY)); return n === 2 || n === 3 ? n : 1; } catch { return 1; } };
@@ -374,6 +374,8 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
   }, [regen.busy]);
   useEffect(() => () => regenAbort.current?.abort(), []);
   const [polish, setPolish] = useState<Polish>({ state: "idle" });
+  /** 「세련되게」 팝업: 구절마다 고를 고급 표현(고른 것 없음 = 원문 그대로) */
+  const [refine, setRefine] = useState<{ from: string; options: { phrase: string; candidates: string[] }[]; pick: Record<string, string> } | null>(null);
   const [level, setLevelState] = useState<PolishLevel>(1);
   useEffect(() => setLevelState(readPolishLevel()), []);
   const setLevel = (n: PolishLevel) => { setLevelState(n); try { localStorage.setItem(POLISH_LEVEL_KEY, String(n)); } catch { /* 기억 못 해도 지금 값으로 */ } if (polish.state !== "loading") setPolish({ state: "idle" }); };
@@ -413,8 +415,11 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
     const from = own.trim();
     if (from.length < 2 || polish.state === "loading") return;
     setPolish({ state: "loading" });
-    api<{ ok: boolean; fixed?: string; same?: boolean; message?: string }>("/api/word-sentences", { method: "POST", json: { polish: from, level } })
-      .then((r) => setPolish(r.ok && r.same ? { state: "same" } : r.ok && r.fixed ? { state: "ok", from, fixed: r.fixed } : { state: "fail", message: r.message || "AI 다듬기를 불러올 수 없어요 — 지금 문장 그대로 써도 돼요" }))
+    api<{ ok: boolean; fixed?: string; same?: boolean; message?: string; options?: { phrase: string; candidates: string[] }[] }>("/api/word-sentences", { method: "POST", json: { polish: from, level } })
+      .then((r) => {
+        if (r.ok && r.options?.length) { setPolish({ state: "idle" }); setRefine({ from, options: r.options, pick: {} }); track("wordsentence.refine_open", { n: r.options.length }, { stage: "analyze" }); return; }
+        setPolish(r.ok && r.same ? { state: "same" } : r.ok && r.fixed ? { state: "ok", from, fixed: r.fixed } : { state: "fail", message: r.message || "AI 다듬기를 불러올 수 없어요 — 지금 문장 그대로 써도 돼요" });
+      })
       .catch(() => setPolish({ state: "fail", message: "AI 다듬기를 불러올 수 없어요 — 지금 문장 그대로 써도 돼요" }));
   };
   const choices: Record<string, Choice> = {
@@ -449,6 +454,33 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
   const idleCls = "border-line border-l-[#D97757] bg-paper-2 hover:bg-[#eeeeea]";
   return (
     <SidePanel open={open} onClose={onClose} title="낱말로 문장 만들기 · 예시 문장">
+      <Modal open={!!refine} onClose={() => setRefine(null)} title="✨ 세련되게 — 바꿀 표현 고르기">
+        {refine ? <div data-testid="refine-popup" className="space-y-3 text-[14px]">
+          <p className="text-ink-2">표현마다 마음에 드는 것을 골라요. 고르지 않으면 원래 말 그대로예요.</p>
+          <div className="max-h-[50dvh] space-y-3 overflow-auto pr-1">
+            {refine.options.map((o) => (
+              <fieldset key={o.phrase} className="rounded-xl border border-line p-2.5">
+                <legend className="px-1 text-[13px] font-semibold text-ink-2">「<b className="text-ink">{o.phrase}</b>」 바꾸기</legend>
+                <div className="max-h-40 space-y-1 overflow-auto">
+                  {["", ...o.candidates].map((c) => (
+                    <label key={c || "_keep"} className={clsx("flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-paper-2", (refine.pick[o.phrase] ?? "") === c && "bg-accent-soft")}>
+                      <input type="radio" name={`rf-${o.phrase}`} checked={(refine.pick[o.phrase] ?? "") === c} onChange={() => setRefine({ ...refine, pick: { ...refine.pick, [o.phrase]: c } })} className="accent-[#D97757]" />
+                      {c ? c : <span className="text-ink-3">원래 말 그대로 ({o.phrase})</span>}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ))}
+          </div>
+          {(() => { const next = refine.options.reduce((t, o) => (refine.pick[o.phrase] ? t.replace(o.phrase, refine.pick[o.phrase]) : t), refine.from); return <>
+            <p className="rounded-xl bg-paper-2 px-3 py-2 leading-7" data-testid="refine-preview">{next}</p>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setRefine(null)}>그만두기</Button>
+              <Button variant="primary" data-testid="refine-apply" disabled={next === refine.from} onClick={() => { setOwn(next); setPicks((ps) => (ps.includes("own") ? ps : [...ps, "own"])); track("wordsentence.refine_apply", { changed: Object.values(refine.pick).filter(Boolean).length }, { stage: "analyze" }); setRefine(null); }}>이렇게 바꾸기</Button>
+            </div>
+          </>; })()}
+        </div> : null}
+      </Modal>
       <div data-testid="sentence-chooser" className="space-y-4 text-[14px]">
         {/* 12/17 사장님 「직접쓰기는 상단부로 · 그 창의 상단 고정」: ③ 과 단추 줄을 한 덩어리로 창 맨 위에 붙인다(스크롤해도 위에 남음, 아래로 그림자) */}
         <div data-testid="own-sticky" className="sticky -top-4 z-10 -mx-4 -mt-4 border-b border-line bg-surface px-4 pb-3 pt-4 shadow-[0_8px_16px_-8px_rgba(0,0,0,0.18)]">

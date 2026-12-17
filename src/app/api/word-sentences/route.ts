@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { logEvent } from "@/lib/log";
 import { isSandbox } from "@/lib/sandbox";
 import { FEATURE_LOCKED, normalizeFeatures } from "@/lib/stages";
-import { aiPolish, aiSentences, POLISH_FAILURE, POLISH_TOO_FAR, SENTENCE_FAILURE, SENTENCE_PER_MINUTE } from "@/lib/word-sentences";
+import { aiPolish, aiRefine, aiSentences, POLISH_FAILURE, POLISH_TOO_FAR, SENTENCE_FAILURE, SENTENCE_PER_MINUTE } from "@/lib/word-sentences";
 
 const Word = z.object({ text: z.string().trim().min(1).max(40), forms: z.array(z.string().max(40)).max(12).optional(), kind: z.enum(["phrase", "predicate"]).optional() });
 const Body = z.object({ words: z.array(Word).min(2).max(4), topic: z.string().max(200), question: z.string().max(300), evidence: z.array(z.string().max(400)).max(3), avoid: z.array(z.string().max(200)).max(40).optional() });
@@ -32,7 +32,14 @@ export async function POST(req: Request) {
       const recent = await db.eventLog.count({ where: { classroomId: st.classroomId, actorId: st.id, type: "wordsentence.polish", createdAt: { gte: new Date(Date.now() - 60_000) } } });
       if (recent >= 10) return Response.json({ ok: false, message: "조금 뒤에 다시 눌러 주세요 (1분에 10번까지)" });
       const t = Date.now();
-      const r = await aiPolish((await identityCleaner(st.classroomId, st.classroom.name))(polish.data.polish), { level: polish.data.level });
+      const clean = (await identityCleaner(st.classroomId, st.classroom.name))(polish.data.polish);
+      if (polish.data.level === 3) { // 「세련되게」: 구절마다 고급 표현 후보(학생이 팝업에서 골라 바꿈)
+        const rf = await aiRefine(clean);
+        await logEvent({ ...base, type: "wordsentence.polish", payload: { state: rf ? "options" : "failed", level: 3, n: rf?.options.length ?? 0, ms: Date.now() - t } });
+        if (!rf) return Response.json({ ok: false, message: !hasExternalAiKey() ? POLISH_NO_KEY : POLISH_FAILURE });
+        return Response.json({ ok: true, options: rf.options, model: rf.model });
+      }
+      const r = await aiPolish(clean, { level: polish.data.level });
       await logEvent({ ...base, type: "wordsentence.polish", payload: { state: r?.state ?? "failed", level: polish.data.level, ms: Date.now() - t } });
       if (!r) return Response.json({ ok: false, message: !hasExternalAiKey() ? POLISH_NO_KEY : POLISH_FAILURE });
       if (r.state === "far") return Response.json({ ok: false, message: POLISH_TOO_FAR });
