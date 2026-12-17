@@ -77,7 +77,7 @@ const subscribeNone = () => () => {};
 /**
  * 단계에 들어오면 슬라이드 그림과 함께 강아지 「엮이」가 슬라이드의 문장 요소를 하나씩 짚어 설명한다(배화 「사회적 영향」 첫 튜토리얼과 같은 큰 말풍선 모양).
  * ← → 로 넘기고, 「다음부터 보지 않기」는 마지막 대사에만 있고, 「건너뛰기」는 끝까지 한 번 본 사람에게만 보인다.
- * 한 장은 교사가 정한 시간(features.slideMinSec, 기본 3초) 동안 보여 준 뒤에야 다른 장으로 넘어간다.
+ * 대사 하나는 교사가 정한 시간(features.slideMinSec = 「대사 하나 최소 유지 시간」, 기본 3초) 동안 보여 준 뒤에야 다음으로 넘어간다.
  * 교사 모드(「예시 보기」 창 = 교사의 「학생 화면으로 보기」, 시험 반 88888)에서는 시간 잠금과 건너뛰기 잠금이 풀린다.
  */
 export function StageTutorial({ stage }: { stage: StageKey }) {
@@ -106,24 +106,22 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
 
   const total = tut.lines.length;
   const line = tut.lines[Math.min(i, total - 1)];
-  const next = tut.lines[i + 1];
   const last = i === total - 1;
   useEffect(() => {
     if (!open) return;
     const t = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(t);
   }, [open]);
-  // 다른 장으로 넘어가려면(또는 마지막 장을 마치려면) 이 장을 정해진 시간만큼 보여 준 뒤여야 한다
-  const leaving = last || next?.slide !== line.slide;
-  const wait = leaving ? Math.max(0, Math.ceil((since + minSec * 1000 - Math.max(now, since)) / 1000)) : 0;
+  // 대사(말풍선) 하나마다 정해진 시간만큼 보여 준 뒤에야 다음으로 넘어간다(12/17 사장님 「매 대사마다 3초」)
+  const wait = Math.max(0, Math.ceil((since + minSec * 1000 - Math.max(now, since)) / 1000));
 
   const close = useCallback(() => { setOpen(false); write(keyOff(uid, stage), off); }, [uid, stage, off]);
   const finish = useCallback(() => { write(keySeen(uid, stage), true); setSeen(true); close(); }, [uid, stage, close]);
   const go = useCallback((n: number) => {
     const t = Math.max(0, Math.min(total - 1, n));
-    if (tut.lines[t].slide !== tut.lines[i].slide) { const d = Date.now(); setSince(d); setNow(d); }
+    const d = Date.now(); setSince(d); setNow(d);
     setI(t); setTyping(true); setFast(false);
-  }, [total, tut.lines, i]);
+  }, [total]);
   const advance = useCallback(() => {
     if (typing) { setFast(true); return; } // 글자가 나오는 중이면 먼저 다 보여 준다
     if (wait > 0) return;

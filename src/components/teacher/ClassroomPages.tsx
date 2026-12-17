@@ -193,10 +193,10 @@ export function BasicSettings() {
               </select>
             </div>
             <div data-testid="slide-min-sec">
-              <label htmlFor="slide-min-sec" className="mb-2 block text-[15px] font-semibold">튜토리얼 슬라이드 한 장 최소 보여 주는 시간</label>
-              <p className="mb-2 text-xs text-ink-3">엮이 튜토리얼에서 한 장을 이 시간 동안 보여 준 뒤에야 다음 장으로 넘어가요. 학생은 바꿀 수 없어요.</p>
+              <label htmlFor="slide-min-sec" className="mb-2 block text-[15px] font-semibold">튜토리얼 대사 하나 최소 유지 시간</label>
+              <p className="mb-2 text-xs text-ink-3">엮이 튜토리얼에서 말풍선 대사 하나를 이 시간 동안 보여 준 뒤에야 「다음」으로 넘어가요(남은 초가 단추에 보여요). 학생은 바꿀 수 없고, 교사의 「학생 화면으로 보기」·시험 반에서는 잠금이 풀려요.</p>
               <select id="slide-min-sec" className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm" value={c.features.slideMinSec} onChange={(e) => patch({ features: { ...c.features, slideMinSec: Number(e.target.value) } })}>
-                {[0, 3, 5, 8, 10, 15, 20, 30].map((sec) => <option key={sec} value={sec}>{sec === 0 ? "제한 없음" : `${sec}초`}</option>)}
+                {[0, 1, 2, 3, 5, 8, 10, 15, 20, 30].map((sec) => <option key={sec} value={sec}>{sec === 0 ? "제한 없음" : `${sec}초`}</option>)}
               </select>
             </div>
             <div>
