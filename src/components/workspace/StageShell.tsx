@@ -181,7 +181,7 @@ export function StageShell({
               {current?.label}. {current?.desc}
             </p>
             {/* 2.0은 자기 미션 줄(쓸 근거 문장 수)을 쓴다 */}
-            {stage === "presurvey" || stage === "postsurvey" || stage === "prep" || (stage === "analyze" && v2on) ? null : <ScaffoldGuide stage={stage} />}
+            {stage === "presurvey" || stage === "postsurvey" || stage === "prep" || stage === "organize" || (stage === "analyze" && v2on) ? null : <ScaffoldGuide stage={stage} /> /* 12/17 사장님: 조직하기 미션 칸은 지움 */}
             {/* 개별 단계는 개인 공간(개인 방)에서 연다 */}
             <div data-guide={stage === "plan" ? undefined : stage}><StageSpace stage={stage}>
               {stage === "plan" && <PlanStage />}

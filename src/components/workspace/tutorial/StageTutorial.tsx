@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { EXAMPLE_ME } from "@/lib/example-data";
+import { track } from "@/lib/client/logger";
 import type { StageKey } from "@/lib/stages";
 import { useRoomCtx } from "../context";
 import { TUTORIALS, type Mood } from "./tutorials";
@@ -116,18 +117,24 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
   // 대사(말풍선) 하나마다 정해진 시간만큼 보여 준 뒤에야 다음으로 넘어간다(12/17 사장님 「매 대사마다 3초」)
   const wait = Math.max(0, Math.ceil((since + minSec * 1000 - Math.max(now, since)) / 1000));
 
-  const close = useCallback(() => { setOpen(false); write(keyOff(uid, stage), off); }, [uid, stage, off]);
-  const finish = useCallback(() => { write(keySeen(uid, stage), true); setSeen(true); close(); }, [uid, stage, close]);
-  const go = useCallback((n: number) => {
+  // 연구 기록(12/17 사장님 「강아지 대사 보는 학생 로그도 기록되지?」): 열기·대사마다 머문 시간·건너뛰기·끝까지 보기·다음부터 안 보기·잠금에 막힌 클릭
+  const log = useCallback((type: string, payload: Record<string, unknown> = {}) => track(`tutorial.${type}`, { tutStage: stage, ...payload }, { stage }), [stage]);
+  const lineLog = useCallback((via: string) => { const l = tut.lines[i]; log("line", { index: i, total, slide: l?.slide, ms: Date.now() - since, via }); }, [log, tut.lines, i, total, since]);
+  const close = useCallback((via = "close") => { lineLog(via); log(via === "complete" ? "complete" : "skip", { index: i, total, via, dontShowAgain: off }); setOpen(false); write(keyOff(uid, stage), off); }, [uid, stage, off, lineLog, log, i, total]);
+  const finish = useCallback(() => { write(keySeen(uid, stage), true); setSeen(true); close("complete"); }, [uid, stage, close]);
+  const go = useCallback((n: number, via = "next") => {
     const t = Math.max(0, Math.min(total - 1, n));
+    if (t !== i) lineLog(via);
     const d = Date.now(); setSince(d); setNow(d);
     setI(t); setTyping(true); setFast(false);
-  }, [total]);
-  const advance = useCallback(() => {
+  }, [total, i, lineLog]);
+  const advance = useCallback((via = "next") => {
     if (typing) { setFast(true); return; } // 글자가 나오는 중이면 먼저 다 보여 준다
-    if (wait > 0) return;
-    if (last) finish(); else go(i + 1);
-  }, [typing, wait, last, finish, go, i]);
+    if (wait > 0) { log("wait_block", { index: i, wait }); return; }
+    if (last) finish(); else go(i + 1, via);
+  }, [typing, wait, last, finish, go, i, log]);
+  const opened = useRef(false);
+  useEffect(() => { if (open) { log("open", { reopen: opened.current, relaxed }); opened.current = true; } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!open) return;
@@ -136,10 +143,10 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !t.closest("[data-tutbox]")) return;
       const own = ["Escape", "ArrowRight", "ArrowLeft", "Enter"].includes(e.key);
       if (own) { e.stopImmediatePropagation(); e.preventDefault(); } // 맨 위 창(튜토리얼)만 키를 받는다 — 아래 안내 창이 같이 닫히지 않게
-      if (e.key === "Escape") { if (seen) close(); }
-      else if (e.key === "ArrowRight") advance();
-      else if (e.key === "ArrowLeft") go(i - 1);
-      else if (e.key === "Enter" && !(t && t.tagName === "BUTTON" && t.closest("[data-tutbox]"))) advance(); // 아래 안내 창 단추에 포커스가 있어도 Enter 는 튜토리얼이 받는다
+      if (e.key === "Escape") { if (seen) close("skip_esc"); }
+      else if (e.key === "ArrowRight") advance("key_right");
+      else if (e.key === "ArrowLeft") go(i - 1, "key_left");
+      else if (e.key === "Enter" && !(t && t.tagName === "BUTTON" && t.closest("[data-tutbox]"))) advance("key_enter"); // 아래 안내 창 단추에 포커스가 있어도 Enter 는 튜토리얼이 받는다
     };
     window.addEventListener("keydown", h, true);
     return () => window.removeEventListener("keydown", h, true);
@@ -229,11 +236,11 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
             <Wave key={`${stage}-${i}-${fast}`} text={line.text} rate={rate} skip={fast} onDone={onDone} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {last ? <label className="flex cursor-pointer items-center gap-2 text-sm text-[#6b5d52]"><input type="checkbox" data-testid="tut-off" checked={off} onChange={(e) => setOff(e.target.checked)} /> 다음부터 보지 않기</label> : null}
+            {last ? <label className="flex cursor-pointer items-center gap-2 text-sm text-[#6b5d52]"><input type="checkbox" data-testid="tut-off" checked={off} onChange={(e) => { setOff(e.target.checked); log("dont_show_again", { on: e.target.checked }); }} /> 다음부터 보지 않기</label> : null}
             <span className="flex-1" />
-            {seen ? <button type="button" onClick={close} data-testid="tut-skip" className="pressable rounded-full border px-4 py-2 text-sm font-semibold" style={{ borderColor: "#D97757", color: "#C8643F", background: "#fff4ee" }}>이미 봤어요 · 건너뛰기 <kbd className="text-[11px] opacity-70">Esc</kbd></button> : null}
-            <button type="button" onClick={() => go(i - 1)} disabled={i === 0} data-testid="tut-prev" className="pressable rounded-full border border-[#d8cfc6] px-5 py-2 text-[15px] disabled:opacity-40">◀ 이전 <kbd className="text-[11px] opacity-60">←</kbd></button>
-            <button type="button" data-tut-next data-testid="tut-next" onClick={advance} disabled={!typing && wait > 0} className="pressable rounded-full px-5 py-2 text-[15px] font-bold text-white disabled:opacity-60" style={{ background: "#D97757" }}>{!typing && wait > 0 ? `조금만 더 봐요 (${wait})` : last ? "시작하기 ▶" : "다음 ▶"} <kbd className="text-[11px] opacity-80">→</kbd></button>
+            {seen ? <button type="button" onClick={() => close("skip_button")} data-testid="tut-skip" className="pressable rounded-full border px-4 py-2 text-sm font-semibold" style={{ borderColor: "#D97757", color: "#C8643F", background: "#fff4ee" }}>이미 봤어요 · 건너뛰기 <kbd className="text-[11px] opacity-70">Esc</kbd></button> : null}
+            <button type="button" onClick={() => go(i - 1, "prev")} disabled={i === 0} data-testid="tut-prev" className="pressable rounded-full border border-[#d8cfc6] px-5 py-2 text-[15px] disabled:opacity-40">◀ 이전 <kbd className="text-[11px] opacity-60">←</kbd></button>
+            <button type="button" data-tut-next data-testid="tut-next" onClick={() => advance("next")} disabled={!typing && wait > 0} className="pressable rounded-full px-5 py-2 text-[15px] font-bold text-white disabled:opacity-60" style={{ background: "#D97757" }}>{!typing && wait > 0 ? `조금만 더 봐요 (${wait})` : last ? "시작하기 ▶" : "다음 ▶"} <kbd className="text-[11px] opacity-80">→</kbd></button>
           </div>
         </div>
       </div>

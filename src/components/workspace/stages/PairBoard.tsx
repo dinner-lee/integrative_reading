@@ -1,16 +1,16 @@
 "use client";
 
 import { LiveList, LiveObject } from "@liveblocks/client";
-import { ArrowDown, ArrowUp, Check, GripVertical, Plus, Send, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, GripVertical, Plus, Trash2, X } from "lucide-react";
 import { Reorder, useDragControls } from "motion/react";
 import { nanoid } from "nanoid";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
 import { track, trackDebounced } from "@/lib/client/logger";
 import { sameRef } from "@/lib/evidence-refs";
-import { isCounter, pairMissing, pairSentState, planSend, type PairEvidence, type PairRow, type PairSection } from "@/lib/pairs";
+import { isCounter, pairMissing, pairSentState, type PairEvidence, type PairRow, type PairSection } from "@/lib/pairs";
 import { claimTip } from "@/lib/tips";
-import { Button, Empty, SectionTitle, Spinner, Textarea, clsx } from "../../ui";
+import { Button, Empty, Spinner, Textarea, clsx } from "../../ui";
 import { useRoomCtx } from "../context";
 import { DraggableItem, dropClass, useDragToDrop } from "../dnd";
 import { useMutation, useStorage } from "../live";
@@ -21,7 +21,6 @@ import { useScopedMaterials } from "../Space";
 import { TipButton } from "../TipButton";
 import type { Material } from "../types";
 import { UNDO_BTN, useGone } from "../useGone";
-import type { SectionData } from "../../../../liveblocks.config";
 import { BASKETS, type BasketKey, type Item } from "./Analyze2Stage";
 import { useBasketItems } from "./BasketEvidence";
 import { BasketPanel, FloatingBasket } from "./BasketPanel";
@@ -40,7 +39,7 @@ const ICON_BTN = "pressable flex h-8 w-8 cursor-pointer items-center justify-cen
  * 왼쪽 재료 칸 = 분석하기 바구니의 문장 카드, 오른쪽 짝 판 = 한 줄이 한 문단(주장 · 근거 · 이음말).
  * 주장·이음말은 학생이 직접 쓴다(대신 써 주지 않는다). 다 채운 줄은 「개요로 보내기」로 개요의 가운데 칸이 된다.
  */
-export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
+export function PairBoard() {
   const ctx = useRoomCtx();
   const gw = ctx.me?.projects ? "프로젝트" : "모둠";
   const { canEdit, viewer } = ctx;
@@ -127,33 +126,6 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
     removeRow(id);
   };
 
-  // 개요로 보내기: 다 채운 줄마다 가운데 칸 하나(이미 보낸 줄은 그 칸을 고친다). 처음·끝 칸은 건드리지 않는다
-  const send = useMutation(({ storage }) => {
-    const list = storage.get("pairs");
-    const out = storage.get("outline");
-    if (!list) return 0;
-    const plan = planSend(list.map((r) => r.toJSON() as unknown as PairRow), out.map((s) => s.toJSON() as unknown as PairSection));
-    for (const op of plan.ops) {
-      let s = op.sectionId ? out.find((x) => x.get("id") === op.sectionId) : undefined;
-      if (!s) {
-        let at = out.length;
-        for (let i = out.length - 1; i >= 0; i--) {
-          if (out.get(i)!.get("role") === "conclusion") at = i;
-          else break;
-        }
-        let n = 1;
-        out.forEach((x) => { if (x.get("role") === "body") n++; });
-        s = new LiveObject<SectionData>({ id: nanoid(8), title: `가운데 ${n}`, role: "body", point: "", materialIds: new LiveList<string>([]) });
-        out.insert(s, at);
-      }
-      s.update({ point: op.point, link: op.link, counter: op.counter, pairId: op.pairId, evidence: op.evidence });
-      const mats = s.get("materialIds");
-      op.addMaterialIds.forEach((id) => mats.push(id));
-      list.find((r) => r.get("id") === op.pairId)?.set("sent", op.sent);
-    }
-    track("pair.send", { sent: plan.ops.length, created: plan.ops.filter((o) => !o.sectionId).length, updated: plan.ops.filter((o) => o.sectionId).length, waiting: plan.waiting.length, rowIds: plan.ops.map((o) => o.pairId) }, { stage: "organize" });
-    return plan.ops.length;
-  }, []);
 
   const onDrop = useCallback((key: string, target: string) => {
     const it = cards.find(([k]) => k === key)?.[1];
@@ -210,12 +182,6 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
   const q = squash(query);
   const shown = cards.filter(([, it]) => !q || squash(`${it.sentence} ${byId.get(it.materialId)?.title ?? ""}`).includes(q));
   const ready = rows.filter((r) => !pairMissing(r).length);
-  const waiting = rows.length - ready.length;
-  const onSend = () => {
-    const n = send();
-    if (!n) return;
-    onSent(`✅ 다 채운 줄 ${n}개를 개요의 가운데 칸으로 보냈어요.${waiting ? ` 덜 채운 줄 ${waiting}개는 짝 맞추기에 그대로 있어요.` : ""}`);
-  };
   const goAnalyze = () => window.dispatchEvent(new CustomEvent(GO_STAGE, { detail: "analyze" }));
 
   // 넓은 화면: 문장 바구니는 아래쪽 넓은 떠 있는 창(끌어 옮기기, 자리는 분석하기와 같이 기억) — 12/17 사장님
@@ -245,9 +211,13 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
   );
   return (
     <div className="@container">
-      <SectionTitle title="주장–근거 짝 맞추기" desc="한 줄이 글의 한 문단이 돼요. 줄마다 ① 내 주장을 쓰고 ② 왼쪽 문장 카드를 근거로 끌어다 놓고 ③ 둘을 잇는 이음말을 써요. 다 채운 줄은 「개요로 보내기」를 누르면 개요 칸이 돼요." />
+      {/* 12/17 사장님 「설명을 소제목과 같은 줄에, 섹션 높이 줄여」: 한 줄 머리(좁으면 말줄임 + 마우스를 올리면 전체) */}
+      <div className="mb-3 flex min-w-0 items-baseline gap-3 rounded-[var(--radius-card)] bg-panel px-5 py-3">
+        <h1 className="stage-title shrink-0 text-[22px] leading-tight">주장–근거 짝 맞추기</h1>
+        <p className="min-w-0 truncate text-[13px] text-ink-3" title="한 줄이 글의 한 문단(아이디어 문단)이 돼요. ① 내 주장을 쓰고 ② 아래 문장 바구니 카드를 근거로 끌어다 놓고 ③ 둘을 잇는 이음말을 써요. 다 채운 줄은 표현하기 「조직하기 (템플릿 적용)」에 그대로 나와요.">한 줄 = 한 아이디어 문단 · ① 주장 쓰기 → ② 근거 카드 끌어 놓기 → ③ 이음말 쓰기 · 다 채운 줄은 표현하기 템플릿으로 이어져요</p>
+      </div>
       {/* 개요의 화제·목적·독자(조직하기 개요 탭과 같은 띠). 예전 「내 질문」 푸른 칸 자리 — 12/17 사장님 */}
-      <PlanSummary className="mb-6" />
+      <PlanSummary className="mb-4" />
       {canDrag ? <FloatingBasket draggingOut={!!dnd.dragging}>{basketEl}</FloatingBasket> : null}
       <div ref={gridRef} className={clsx("grid grid-cols-1 gap-8", !canDrag && "@[700px]:grid-cols-[minmax(240px,300px)_minmax(0,1fr)]")}>
         {canDrag ? null : basketEl}
@@ -310,17 +280,6 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
             <p className="rounded-xl bg-paper-2/50 py-6 text-center text-sm text-ink-3">아직 만든 줄이 없어요.</p>
           ) : null}
 
-          {canEdit && rows.length ? (
-            <div data-pair-sendbar className="panel mt-5 flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-              <p className="min-w-0 flex-1 text-sm text-ink-2">
-                {ready.length ? <>다 채운 줄 <b className="text-ink">{ready.length}</b>개를 개요의 가운데 칸으로 보내요. 이미 보낸 줄은 칸이 또 생기지 않고 고쳐져요.</> : <>줄마다 <b className="text-ink">주장 · 근거 1개 이상 · 이음말</b>을 채우면 개요로 보낼 수 있어요.</>}
-                {waiting && ready.length ? <span className="block text-[13px] text-warn">덜 채운 줄 {waiting}개는 보내지 않아요.</span> : null}
-              </p>
-              <Button variant="primary" disabled={!ready.length} onClick={onSend} data-pair-send title={ready.length ? "다 채운 줄을 개요의 가운데 칸으로 보내요" : "아직 다 채운 줄이 없어요"}>
-                <Send size={15} /> 개요로 보내기
-              </Button>
-            </div>
-          ) : null}
         </section>
       </div>
       <MaterialDetail material={viewing} onClose={() => setViewing(null)} stage="organize" />
@@ -459,7 +418,7 @@ function PairRowCard({
       <Textarea id={`link-${row.id}`} rows={2} value={row.link} onChange={(e) => onField("link", e.target.value)} disabled={!canEdit} maxLength={500} placeholder={counter ? "(예시 문장) 그런 걱정도 있지만, 남은 음식을 더 받을 수 있게 하면 해결할 수 있다." : "(예시 문장) 스스로 고른 양은 남기지 않으려 하기 때문에, 이 결과가 내 주장을 받쳐 준다."} className={FIELD} />
 
       <p data-pair-state={missing.length ? "waiting" : sent} className={clsx("mt-3 text-[13px] font-medium", missing.length ? "text-warn" : sent === "changed" ? "text-accent" : "text-ok")}>
-        {missing.length ? `아직 빈 곳: ${missing.join(" · ")}` : sent === "same" ? "✓ 개요에 보냈어요" : sent === "changed" ? "✎ 보낸 뒤에 고쳤어요. 「개요로 보내기」를 다시 누르면 개요도 바뀌어요" : "✓ 다 채웠어요. 개요로 보낼 수 있어요"}
+        {missing.length ? `아직 빈 곳: ${missing.join(" · ")}` : "✓ 다 채웠어요. 개요로 보낼 수 있어요"}
       </p>
     </Reorder.Item>
   );

@@ -4,7 +4,7 @@ import { LiveList, LiveObject } from "@liveblocks/client";
 import { useRoom } from "@liveblocks/react";
 import { getYjsProviderForRoom } from "@liveblocks/yjs";
 import { useMutation, useStorage, useUpdateMyPresence } from "../live";
-import { ArrowDown, ArrowUp, Check, Ellipsis, GripVertical, Link2, ListTree, MessageCircle, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Ellipsis, GripVertical, MessageCircle, Plus, Trash2, X } from "lucide-react";
 import { AnimatePresence, Reorder, motion } from "motion/react";
 import { nanoid } from "nanoid";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -53,10 +53,6 @@ function useDraftHas() {
 
 /** 짝 맞추기 ↔ 개요 탭 바꾸기: window.dispatchEvent(new CustomEvent(ORGANIZE_TAB, { detail: "pair" })) */
 const ORGANIZE_TAB = "organize:tab";
-const ORGANIZE_TABS = [
-  { key: "pair", label: "짝 맞추기", icon: Link2 },
-  { key: "outline", label: "개요", icon: ListTree },
-] as const;
 
 /**
  * 조직하기. 시험용 반(88888)에서만 맨 앞에 「주장–근거 짝 맞추기」 탭이 붙는다(다른 반은 개요 화면 그대로).
@@ -64,7 +60,6 @@ const ORGANIZE_TABS = [
  */
 export function OrganizeStage() {
   const sandbox = !!useRoomCtx().me?.classroom.sandbox;
-  const [tab, setTab] = useState<(typeof ORGANIZE_TABS)[number]["key"]>("pair");
   // 개요로 보낸 뒤 알림: 탭 바로 아래 작은 줄로 4초(떠 있는 알림이 자료·개요 글을 덮지 않게)
   const [sentMsg, setSentMsg] = useState("");
   useEffect(() => {
@@ -72,34 +67,11 @@ export function OrganizeStage() {
     const t = setTimeout(() => setSentMsg(""), 4000);
     return () => clearTimeout(t);
   }, [sentMsg]);
-  useEffect(() => {
-    const on = (e: Event) => setTab((e as CustomEvent<"pair" | "outline">).detail);
-    window.addEventListener(ORGANIZE_TAB, on);
-    return () => window.removeEventListener(ORGANIZE_TAB, on);
-  }, []);
   // 낱말 지도: 분석 2.0 과 같은 떠 있는 창(시험용 반은 구를 누르면 「문장 만들기」로)
   if (!sandbox) return <OutlineStage />;
   return (
-    <div className="mx-auto max-w-6xl">
-      {/* 분석하기 2.0 과 같은 큰 알약 탭 */}
-      <div role="tablist" aria-label="조직하기 메뉴" className="mx-auto mb-5 flex w-fit max-w-full gap-1 rounded-full bg-paper-2 p-1.5 shadow-[0_0_0_1px_var(--line)]" data-testid="organize-tabs">
-        {ORGANIZE_TABS.map((t, i) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            onClick={() => {
-              setTab(t.key);
-              track("organize.tab", { tab: t.key }, { stage: "organize" });
-            }}
-            className={clsx("pressable flex cursor-pointer items-center gap-2 rounded-full px-5 py-2.5 text-[15.5px] font-semibold transition-colors duration-200 max-sm:px-3.5 max-sm:text-[14px]", tab === t.key ? "bg-primary text-on-primary shadow" : "text-ink-2 hover:bg-paper-3 hover:text-ink")}
-          >
-            <t.icon size={17} aria-hidden />
-            {i + 1}. {t.label}
-          </button>
-        ))}
-      </div>
+    <div className="mx-auto max-w-7xl">
+      {/* 12/17 사장님 「개요 탭 빼서 주장·근거 바구니 더 잘 보이게」: 탭 없이 주장·근거 바구니만(개요 화면은 시험 반에서 안 씀 — 표현하기 템플릿은 주장·근거 바구니를 바로 읽는다) */}
       <AnimatePresence>
         {sentMsg ? (
           <motion.p key="sent" data-pair-sent-msg role="status" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2 }} className="-mt-2 mb-4 overflow-hidden text-center">
@@ -107,12 +79,7 @@ export function OrganizeStage() {
           </motion.p>
         ) : null}
       </AnimatePresence>
-      <div hidden={tab !== "pair"}>
-        <PairBoard onSent={(m) => { setTab("outline"); setSentMsg(m); window.scrollTo({ top: 0 }); }} />
-      </div>
-      <div hidden={tab !== "outline"}>
-        <OutlineStage />
-      </div>
+      <PairBoard />
     </div>
   );
 }
