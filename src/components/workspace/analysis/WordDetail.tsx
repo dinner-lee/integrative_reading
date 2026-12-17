@@ -356,7 +356,7 @@ export function WordDetailWindows({ viewerId }: { viewerId: string }) {
     // 「문장 만들기」 단추도 뺀다 — 먼저 닫아 버리면 그 단추가 고른 낱말(창의 낱말)을 못 읽어 배지가 안 들어갔다(12/17 사장님 「여러개 선택하고 문장만들기 하면 배지가 들어가도록」)
     const onDown = (e: PointerEvent) => {
       const t = e.target as Element | null;
-      if (document.documentElement.dataset.modal === "open" || t?.closest?.("[data-word-detail], [data-testid=wordmap] svg g[role=button], [data-testid=sentence-pickbar], [data-testid=sentence-side], [data-testid=wordmap-compose]")) return;
+      if (document.documentElement.dataset.modal === "open" || t?.closest?.("[data-word-detail], [data-testid=wordmap] svg g[role=button], [data-testid=sentence-pickbar], [data-testid=sentence-side], [data-testid=own-window], [data-testid=wordmap-compose]")) return;
       closeUnpinned();
     };
     window.addEventListener("resize", onResize);

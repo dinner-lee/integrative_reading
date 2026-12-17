@@ -758,4 +758,4 @@ body:has([data-tutbox]) .pulse-hl{animation:none}
 @media (prefers-reduced-motion:reduce){.pulse-hl{animation:none}}
 
 /* 12/17 튜토리얼이 떠 있는 동안 떠 있는 창들(우리 계획·문장 바구니·낱말 지도·문장 만들기)은 그 뒤로 */
-body:has([data-tutbox]) :is([data-testid=collect-panel], [data-testid=collect-panel-tab], [data-testid=basket-float], [data-testid=wordmap-window], [data-testid=sentence-pickbar], [data-testid=sentence-side]) { z-index: 1 !important; }
+body:has([data-tutbox]) :is([data-testid=collect-panel], [data-testid=collect-panel-tab], [data-testid=basket-float], [data-testid=wordmap-window], [data-testid=sentence-pickbar], [data-testid=sentence-side], [data-testid=own-window]) { z-index: 1 !important; }

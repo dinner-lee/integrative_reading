@@ -306,7 +306,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
         if (!controller.signal.aborted) setState({ key: stateKey, req: request, error: err instanceof ClientApiError && err.status < 500 ? err.message : "낱말 지도를 만들지 못했어요. 분석 서버를 확인해 주세요." });
       }), loadedOnce.current ? 500 : 0);
     return () => { window.clearTimeout(t); controller.abort(); };
-  }, [request, stateKey, ctx.canEdit, cacheKey, refresh, bump]);
+  }, [request, stateKey, ctx.canEdit, ctx.groupId, cacheKey, refresh, bump]);
   // 같은 질문·자료면 다시 받는 동안에도 앞 지도를 그대로 보여 준다(설정 적용·숨기기 뒤 깜박이지 않게)
   const data = state.req === request ? state.data : undefined;
   // Graph는 data가 바뀔 때만 다시 배치한다 → 같은 결과면 같은 객체

@@ -209,15 +209,7 @@ export function PickBar({ words, all, colorOf, onRemove, onClear, onRelated, onA
     x = map && leftWidth >= 280 ? map.left - 8 - pw : map && aboveMap ? Math.max(8, Math.min(map.left, W - pw - 8)) : map && map.right + 8 + pw <= W - 8 ? map.right + 8 : Math.max(8, W - pw - 16);
     y = map && aboveMap ? Math.max(8, map.top - 8 - pickHeight) : map && map.height > 0 ? Math.max(8, map.top) : 80;
   }
-  /** 머리를 끌면 붙어 있는 창과 같이 움직인다: 관련 문장 창이 열려 있으면 그 창을, 아니면 낱말 지도 창을 옮긴다(이 창은 거기 붙어 따라감) */
-  const dragGroup = (e: React.PointerEvent) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("button, input")) return;
-    if (side) return dragSide("move")(e);
-    const head = document.querySelector<HTMLElement>("[data-testid=wordmap-window] header");
-    if (!head) return;
-    e.preventDefault();
-    head.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, buttons: 1, clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: true }));
-  };
+
   return createPortal(
     <motion.section role="dialog" aria-label="문장 만드는 중" data-testid="sentence-pickbar" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={{ duration: 0.2 }} className="fixed z-[58] text-[12px] text-ink" style={{ left: x, top: y, width: pw, display: hidden ? "none" : undefined }}>
       {below}
@@ -505,9 +497,16 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
       </Modal>
       <div data-testid="sentence-chooser" className="space-y-4 text-[14px]">
         {/* 12/17 사장님 「직접쓰기는 상단부로 · 그 창의 상단 고정」: ③ 과 단추 줄을 한 덩어리로 창 맨 위에 붙인다(스크롤해도 위에 남음, 아래로 그림자) */}
-        <div data-testid="own-sticky" className="sticky -top-4 z-10 -mx-4 -mt-4 border-b border-line bg-surface px-4 pb-3 pt-4 shadow-[0_8px_16px_-8px_rgba(0,0,0,0.18)]">
+        {/* 12/17 사장님 「직접쓰기 섹션은 분리시켜서 문장 만드는 중 아래에 붙여」: ③ 직접 쓰기는 따로 작은 창(OwnWindow) — 「문장 만드는 중」 창 바로 아래에 붙어 같이 움직인다 */}
+        <div data-testid="chooser-bar" className="sticky -top-4 z-10 -mx-4 -mt-4 flex items-center justify-end gap-1 border-b border-line bg-surface px-4 py-2 shadow-[0_8px_16px_-8px_rgba(0,0,0,0.35)]">
+          <div data-testid="sentence-footer" className="flex shrink-0 items-center gap-1">
+              <Button variant="ghost" className="whitespace-nowrap !px-1.5 text-[12px]" onClick={onClose} aria-label="닫기" title="닫기"><X size={14} className="@[340px]:hidden" /><span className="hidden @[340px]:inline">닫기</span></Button>
+              <div className="relative"><AnimatePresence>{notice !== null ? <motion.p role="status" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="absolute bottom-full right-0 mb-1 whitespace-nowrap rounded-full bg-[#59a14f] px-3 py-1 text-xs text-white">🧺 {notice}개를 문장 바구니에 담았어요</motion.p> : null}</AnimatePresence><BasketAddButton dark options={baskets} value={undefined} onPick={put} disabled={!picked.length} title={!picked.length ? "문장을 하나 이상 골라요" : undefined} label={`🧺 문장 바구니에 넣기${picked.length > 1 ? ` (${picked.length})` : ""}`} testId="sentence-start" /></div>
+            </div>
+        </div>
+        <OwnWindow>
         <fieldset>
-          <legend className="mb-1.5 text-[13px] font-semibold text-ink-2">③ 직접 쓰기</legend>
+          <legend className="sr-only">③ 직접 쓰기</legend>
           {/* 12/14 사장님 「문장 직접만들기 할때 어떤 키워드 누른상태인지 보여줘야지」: 고른 낱말 배지, 내 글에 넣은 낱말은 ✓ */}
           <div data-testid="own-words" className="mb-1.5 flex flex-wrap items-center gap-1.5 pl-[2.375rem] text-[12.5px]">
             <span className="font-semibold text-ink-2">고른 낱말</span>
@@ -534,10 +533,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
               {polish.state === "loading" ? <><Spinner /> 다듬는 중…</> : <>✨<span className="hidden @[340px]:inline"> 다듬기</span></>}
             </Button>
             <span className="flex-1" />
-            <div data-testid="sentence-footer" className="flex shrink-0 items-center gap-1">
-              <Button variant="ghost" className="whitespace-nowrap !px-1.5 text-[12px]" onClick={onClose} aria-label="닫기" title="닫기"><X size={14} className="@[340px]:hidden" /><span className="hidden @[340px]:inline">닫기</span></Button>
-              <div className="relative"><AnimatePresence>{notice !== null ? <motion.p role="status" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="absolute bottom-full right-0 mb-1 whitespace-nowrap rounded-full bg-[#59a14f] px-3 py-1 text-xs text-white">🧺 {notice}개를 문장 바구니에 담았어요</motion.p> : null}</AnimatePresence><BasketAddButton dark options={baskets} value={undefined} onPick={put} disabled={!picked.length} title={!picked.length ? "문장을 하나 이상 골라요" : undefined} label={`🧺 문장 바구니에 넣기${picked.length > 1 ? ` (${picked.length})` : ""}`} testId="sentence-start" /></div>
-            </div>
+            {onPutText ? <BasketAddButton options={baskets} value={undefined} onPick={(b) => { onPutText(own.trim(), b, "own"); draft.clear(); setPicks((ps) => ps.filter((x) => x !== "own")); setNotice(1); if (noticeTimer.current) clearTimeout(noticeTimer.current); noticeTimer.current = setTimeout(() => setNotice(null), 2000); }} disabled={own.trim().length < 2} title={own.trim().length < 2 ? "먼저 문장을 써요" : "내가 쓴 문장을 문장 바구니에 넣어요"} label="🧺 넣기" testId="own-put" /> : null}
           </div>
           {polish.state === "same" ? <p role="status" data-testid="polish-same" className="mt-1.5 w-fit rounded-full bg-[#e7f4ec] px-2.5 py-0.5 text-[12.5px] text-[#2f6b45]">고칠 곳이 없어요 👍</p> : null}
           {polish.state === "fail" ? <p role="status" data-testid="polish-fail" className="mt-1.5 w-fit rounded-full bg-warn-soft px-2.5 py-0.5 text-[12.5px] text-ink">{polish.message}</p> : null}
@@ -561,7 +557,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
             ) : null}
           </AnimatePresence>
         </fieldset>
-        </div>
+        </OwnWindow>
         <p className="flex flex-wrap items-center gap-1 text-ink-2">
           고른 낱말 {words.map((w) => <span key={w.id} className="rounded-full bg-accent-soft px-2 py-0.5 text-[12.5px] font-semibold text-ink">{w.text}<Made n={made.get(w.text)} /></span>)}<span className="-ml-1">{iGa(words[words.length - 1]?.text ?? "")}</span> 모두 든 문장 중 하나를 골라요. 고른 문장은 문장 바구니에 담겨요. 조직하기에서 꺼내 써요
         </p>
@@ -710,6 +706,48 @@ const dragSide: PaneDrag = (kind) => (e) => {
   if (!sideGeom) return;
   paneDrag(sideGeom, (g) => { sideGeom = g; emitSide(); }, (g) => { sideGeom = g; emitSide(); try { localStorage.setItem(SIDE_KEY, JSON.stringify(g)); } catch {} })(kind)(e);
 };
+
+/** 그룹 머리 끌기: 관련 문장 창이 열려 있으면 그 창을(문장 만드는 중·직접 쓰기 창은 거기 붙어 따라감), 아니면 낱말 지도 창을 옮긴다 */
+const dragGroup = (e: React.PointerEvent) => {
+  if (e.button !== 0 || (e.target as HTMLElement).closest("button, input, textarea")) return;
+  if (sideOpen && sideGeom) return dragSide("move")(e);
+  const head = document.querySelector<HTMLElement>("[data-testid=wordmap-window] header");
+  if (!head) return;
+  e.preventDefault();
+  head.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, buttons: 1, clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: true }));
+};
+
+/** ③ 직접 쓰기 작은 창: 「문장 만드는 중」 창 바로 아래, 같은 폭. 그 창이 움직이면 따라간다 */
+function OwnWindow({ children }: { children: ReactNode }) {
+  const [, relayout] = useState(0);
+  useEffect(() => {
+    let raf = 0, last = "";
+    const tick = () => {
+      const r = document.querySelector("[data-testid=sentence-pickbar]")?.getBoundingClientRect();
+      const sig = (r ? `${r.left}|${r.bottom}|${r.width}` : "") + `|${window.innerWidth}|${window.innerHeight}`;
+      if (sig !== last) { last = sig; relayout((n) => n + 1); }
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  const side = useSide();
+  if (typeof document === "undefined") return null;
+  const pb = document.querySelector("[data-testid=sentence-pickbar]")?.getBoundingClientRect();
+  const W = window.innerWidth, H = window.innerHeight, on = !!pb && pb.width > 0;
+  const w = on ? pb.width : Math.min(380, W - 16);
+  const x = on ? pb.left : side ? Math.min(side.x + side.w + 8, W - w - 8) : 8;
+  const y = on ? pb.bottom + 8 : side ? side.y : 8;
+  return createPortal(
+    <section role="dialog" aria-label="③ 직접 쓰기" data-testid="own-window" className="fixed z-[58] flex flex-col overflow-hidden rounded-2xl border border-line bg-surface text-[14px] text-ink shadow-2xl" style={{ left: x, top: y, width: w, maxHeight: Math.max(160, H - y - 8) }}>
+      <header onPointerDown={dragGroup} title="끌면 붙어 있는 창과 같이 옮겨져요" className="flex shrink-0 cursor-move select-none items-center border-b border-line bg-paper-2 py-1.5 pl-3.5 pr-1.5">
+        <p className="min-w-0 flex-1 truncate text-[13px] font-semibold">✍ ③ 직접 쓰기</p>
+      </header>
+      <div className="@container min-h-0 overflow-auto p-3">{children}</div>
+    </section>,
+    document.body,
+  );
+}
 
 function SidePanel({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const g = useSide();
