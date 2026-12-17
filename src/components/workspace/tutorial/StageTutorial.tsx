@@ -79,7 +79,7 @@ const subscribeNone = () => () => {};
 
 /**
  * 단계에 들어오면 슬라이드 그림과 함께 강아지 「엮이」가 슬라이드의 문장 요소를 하나씩 짚어 설명한다(배화 「사회적 영향」 첫 튜토리얼과 같은 큰 말풍선 모양).
- * ← → 로 넘기고, 「다음부터 보지 않기」는 마지막 대사에만 있고, 「건너뛰기」는 끝까지 한 번 본 사람에게만 보인다.
+ * ← → 로 넘기고, 「건너뛰기」는 끝까지 한 번 본 사람에게만 보인다. 「다음부터 보지 않기」는 처음 보는 사람은 마지막 대사에만, 본 적 있는 사람은 첫 대사부터 건너뛰기 위에.
  * 대사 하나는 교사가 정한 시간(features.slideMinSec = 「대사 하나 최소 유지 시간」, 기본 3초) 동안 보여 준 뒤에야 다음으로 넘어간다.
  * 교사 모드(「예시 보기」 창 = 교사의 「학생 화면으로 보기」, 시험 반 88888)에서는 시간 잠금과 건너뛰기 잠금이 풀린다.
  */
@@ -189,6 +189,7 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
   if (!open) return createPortal(reopen, document.body);
 
   const [bx, by, bw, bh] = line.box;
+  const offBox = <label className="flex cursor-pointer items-center gap-2 text-sm text-[#6b5d52]"><input type="checkbox" data-testid="tut-off" className="cursor-pointer" checked={off} onChange={(e) => { setOff(e.target.checked); log("dont_show_again", { on: e.target.checked }); }} /> 다음부터 보지 않기</label>;
   return createPortal(
     <div data-tutbox role="dialog" aria-modal="true" aria-label={`${tut.title} 튜토리얼`} ref={boxRef} className="tut-fade fixed inset-0 z-[2000] flex flex-col items-center p-3 print:hidden" style={{ background: "rgba(30,20,12,.5)", backdropFilter: "blur(2.5px)" }}>
       <style>{`
@@ -272,9 +273,15 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {last ? <label className="flex cursor-pointer items-center gap-2 text-sm text-[#6b5d52]"><input type="checkbox" data-testid="tut-off" checked={off} onChange={(e) => { setOff(e.target.checked); log("dont_show_again", { on: e.target.checked }); }} /> 다음부터 보지 않기</label> : null}
+            {last && !seen ? offBox : null}
             <span className="flex-1" />
-            {seen ? <button type="button" onClick={() => close("skip_button")} data-testid="tut-skip" className="pressable rounded-full border px-4 py-2 text-sm font-semibold" style={{ borderColor: "#D97757", color: "#C8643F", background: "#fff4ee" }}>이미 봤어요 · 건너뛰기 <kbd className="text-[11px] opacity-70">Esc</kbd></button> : null}
+            {/* 한 번이라도 끝까지 본 단계(12/17 사장님): 첫 대사부터 건너뛰기 단추 바로 위에 「다음부터 보지 않기」 */}
+            {seen ? (
+              <span className="flex flex-col items-end gap-1.5">
+                {offBox}
+                <button type="button" onClick={() => close("skip_button")} data-testid="tut-skip" className="pressable cursor-pointer rounded-full border px-4 py-2 text-sm font-semibold" style={{ borderColor: "#D97757", color: "#C8643F", background: "#fff4ee" }}>이미 봤어요 · 건너뛰기 <kbd className="text-[11px] opacity-70">Esc</kbd></button>
+              </span>
+            ) : null}
             <button type="button" onClick={() => go(i - 1, "prev")} disabled={i === 0} data-testid="tut-prev" className="pressable rounded-full border border-[#d8cfc6] px-5 py-2 text-[15px] disabled:opacity-40">◀ 이전 <kbd className="text-[11px] opacity-60">←</kbd></button>
             <button type="button" data-tut-next data-testid="tut-next" onClick={() => advance("next")} disabled={!typing && wait > 0} className="pressable rounded-full px-5 py-2 text-[15px] font-bold text-white disabled:opacity-60" style={{ background: "#D97757" }}>{!typing && wait > 0 ? `조금만 더 봐요 (${wait})` : last ? "시작하기 ▶" : "다음 ▶"} <kbd className="text-[11px] opacity-80">→</kbd></button>
           </div>

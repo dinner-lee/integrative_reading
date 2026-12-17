@@ -466,11 +466,10 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
             focus={focus}
             ranked={[0, 1, 2].map((i) => questions[i] ?? "")}
             existing={list}
-            onDone={(created, skipped, results) => {
+            onDone={() => {
               setImporting(false);
               notify();
-              const full = results.filter((r) => r.full).length;
-              toast({ message: `기사 ${created}건을 넣었어요(본문 ${full}건, 요약만 ${created - full}건).${skipped ? ` 이미 있던 ${skipped}건은 건너뛰었어요.` : ""}` });
+              // 완료·실패 알림은 화면 아래 NewsRunDocks(StageShell)가 띄운다
             }}
           />
         ) : importing ? (
