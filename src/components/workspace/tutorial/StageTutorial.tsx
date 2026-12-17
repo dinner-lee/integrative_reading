@@ -154,7 +154,7 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
 
   const [bx, by, bw, bh] = line.box;
   return createPortal(
-    <div data-tutbox role="dialog" aria-modal="true" aria-label={`${tut.title} 튜토리얼`} ref={boxRef} className="tut-fade fixed inset-0 z-[80] flex flex-col items-center p-3 print:hidden" style={{ background: "rgba(30,20,12,.5)", backdropFilter: "blur(2.5px)" }}>
+    <div data-tutbox role="dialog" aria-modal="true" aria-label={`${tut.title} 튜토리얼`} ref={boxRef} className="tut-fade fixed inset-0 z-[2000] flex flex-col items-center p-3 print:hidden" style={{ background: "rgba(30,20,12,.5)", backdropFilter: "blur(2.5px)" }}>
       <style>{`
         .tut-ch{opacity:0;display:inline-block;animation:tutwave .6s ease-out forwards}
         @keyframes tutwave{0%{opacity:0;transform:translateY(.45em)}55%{opacity:1;transform:translateY(-.22em)}100%{opacity:1;transform:translateY(0)}}
