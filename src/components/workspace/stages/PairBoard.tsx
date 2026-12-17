@@ -23,7 +23,7 @@ import type { Material } from "../types";
 import { UNDO_BTN, useGone } from "../useGone";
 import { BASKETS, type BasketKey, type Item } from "./Analyze2Stage";
 import { useBasketItems } from "./BasketEvidence";
-import { BasketPanel, FloatingBasket } from "./BasketPanel";
+import { BasketPanel, FloatingBasket, useWideScreen } from "./BasketPanel";
 
 /** 새 줄을 만드는 놓을 자리 */
 const NEW = "_pair_new";
@@ -148,6 +148,7 @@ export function PairBoard() {
   const gridRef = useRef<HTMLDivElement>(null);
   const loaded = !!materials;
   const [fits, setFits] = useState(true);
+  const floatBasket = useWideScreen(); // 문장 바구니는 화면 아래 떠 있는 창(휴대폰 폭만 본문 안)
   const [canDrag, setCanDrag] = useState(true);
   useEffect(() => {
     const el = asideRef.current;
@@ -185,7 +186,7 @@ export function PairBoard() {
   const goAnalyze = () => window.dispatchEvent(new CustomEvent(GO_STAGE, { detail: "analyze" }));
 
   // 넓은 화면: 문장 바구니는 아래쪽 넓은 떠 있는 창(끌어 옮기기, 자리는 분석하기와 같이 기억) — 12/17 사장님
-  const basketEl = (<BasketPanel asideRef={asideRef} items={shown} wide={canDrag} className={clsx("min-w-0 @[700px]:self-start", canDrag && "rounded-t-none", !canDrag && fits && "@[700px]:sticky @[700px]:top-24", dnd.dragging && "relative z-30")} renderItem={(key, it) => {
+  const basketEl = (<BasketPanel asideRef={asideRef} items={shown} wide={floatBasket} className={clsx("min-w-0 @[700px]:self-start", floatBasket && "rounded-t-none", !floatBasket && fits && "@[700px]:sticky @[700px]:top-24", dnd.dragging && "relative z-30")} renderItem={(key, it) => {
           const m = byId.get(it.materialId);
           const b = basketOf(it.basket);
           const used = usedIn(it);
@@ -218,9 +219,9 @@ export function PairBoard() {
       </div>
       {/* 개요의 화제·목적·독자(조직하기 개요 탭과 같은 띠). 예전 「내 질문」 푸른 칸 자리 — 12/17 사장님 */}
       <PlanSummary className="mb-4" />
-      {canDrag ? <FloatingBasket draggingOut={!!dnd.dragging}>{basketEl}</FloatingBasket> : null}
-      <div ref={gridRef} className={clsx("grid grid-cols-1 gap-8", !canDrag && "@[700px]:grid-cols-[minmax(240px,300px)_minmax(0,1fr)]")}>
-        {canDrag ? null : basketEl}
+      {floatBasket ? <FloatingBasket draggingOut={!!dnd.dragging}>{basketEl}</FloatingBasket> : null}
+      <div ref={gridRef} className={clsx("grid grid-cols-1 gap-8", !floatBasket && "@[700px]:grid-cols-[minmax(240px,300px)_minmax(0,1fr)]")}>
+        {floatBasket ? null : basketEl}
 
         <section data-pair-board className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

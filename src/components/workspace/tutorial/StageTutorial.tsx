@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { createPortal } from "react-dom";
 import { EXAMPLE_ME } from "@/lib/example-data";
 import { track } from "@/lib/client/logger";
+import { api } from "@/lib/client/api";
 import type { StageKey } from "@/lib/stages";
 import { useRoomCtx } from "../context";
 import { TUTORIALS, type Mood } from "./tutorials";
@@ -133,6 +134,28 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
     if (wait > 0) { log("wait_block", { index: i, wait }); return; }
     if (last) finish(); else go(i + 1, via);
   }, [typing, wait, last, finish, go, i, log]);
+  // 발문 답(12/17 사장님 「경험 발문이면 활동하기처럼 입력창」): 학생 기록 tut:ask:단계:번호 에 칠 때마다 0.7초 모아 저장, 비워도 넘어갈 수 있다
+  const [answers, setAnswers] = useState<Record<number, string>>({});
+  const [ansState, setAnsState] = useState<"" | "saving" | "saved" | "error">("");
+  const ansTimer = useRef(0);
+  useEffect(() => {
+    let alive = true;
+    api<{ answers: Record<string, string> }>("/api/reflection").then((r) => {
+      if (!alive) return;
+      const pre = `tut:ask:${stage}:`;
+      setAnswers(Object.fromEntries(Object.entries(r.answers ?? {}).filter(([k]) => k.startsWith(pre)).map(([k, v]) => [Number(k.slice(pre.length)), v])));
+    }).catch(() => { /* 예시 화면 등: 저장 없이 칸만 */ });
+    return () => { alive = false; window.clearTimeout(ansTimer.current); };
+  }, [stage]);
+  const answer = (idx: number, v: string) => {
+    setAnswers((a) => ({ ...a, [idx]: v })); setAnsState("saving");
+    window.clearTimeout(ansTimer.current);
+    ansTimer.current = window.setTimeout(() => {
+      api("/api/reflection", { method: "PUT", json: { answers: { [`tut:ask:${stage}:${idx}`]: v.slice(0, 2000) } } })
+        .then(() => { setAnsState("saved"); log("answer", { index: idx, len: v.trim().length }); })
+        .catch(() => setAnsState("error"));
+    }, 700);
+  };
   const opened = useRef(false);
   useEffect(() => { if (open) { log("open", { reopen: opened.current, relaxed }); opened.current = true; } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -141,6 +164,12 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
     const h = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !t.closest("[data-tutbox]")) return;
+      // 발문 답 칸에서 쓰는 중: 글자·화살표·Enter 는 칸이 받고, ⌘Enter = 다음, Esc = 칸에서 나오기
+      if (t && t.tagName === "TEXTAREA" && t.closest("[data-tutbox]")) {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopImmediatePropagation(); advance("key_cmd_enter"); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); t.blur(); }
+        return;
+      }
       const own = ["Escape", "ArrowRight", "ArrowLeft", "Enter"].includes(e.key);
       if (own) { e.stopImmediatePropagation(); e.preventDefault(); } // 맨 위 창(튜토리얼)만 키를 받는다 — 아래 안내 창이 같이 닫히지 않게
       if (e.key === "Escape") { if (seen) close("skip_esc"); }
@@ -234,6 +263,13 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
           <p className="flex items-center gap-2 text-[15px] font-bold" style={{ color: "#C8643F" }}>🐶 엮이 · {tut.title} <span className="font-normal text-[#6b5d52]">{i + 1} / {total}</span>{relaxed ? <span className="rounded-full bg-[#fff4ee] px-2 text-[12px] font-semibold">교사 모드 · 잠금 해제</span> : null}</p>
           <div className="tut-txt my-2">
             <Wave key={`${stage}-${i}-${fast}`} text={line.text} rate={rate} skip={fast} onDone={onDone} />
+            {line.ask ? (
+              <div className="mt-2" data-testid="tut-ask">
+                <textarea value={answers[i] ?? ""} onChange={(e) => answer(i, e.target.value)} rows={2} maxLength={2000} placeholder="✍️ 내 생각이나 경험을 짧게 써 봐요 (비워도 넘어갈 수 있어요 · ⌘Enter 다음)" aria-label="엮이의 질문에 답 쓰기"
+                  className="w-full resize-y rounded-xl border-2 border-[#D97757]/50 bg-[#fffaf6] px-3 py-2 text-[16px] leading-relaxed text-[#2a2118] outline-none [field-sizing:content] focus:border-[#D97757]" />
+                <p className="mt-0.5 text-right text-[12px] text-[#6b5d52]" role="status">{ansState === "saving" ? "저장 중…" : ansState === "saved" ? "✓ 저장됐어요" : ansState === "error" ? "저장하지 못했어요 — 다시 써 보세요" : ""}</p>
+              </div>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {last ? <label className="flex cursor-pointer items-center gap-2 text-sm text-[#6b5d52]"><input type="checkbox" data-testid="tut-off" checked={off} onChange={(e) => { setOff(e.target.checked); log("dont_show_again", { on: e.target.checked }); }} /> 다음부터 보지 않기</label> : null}

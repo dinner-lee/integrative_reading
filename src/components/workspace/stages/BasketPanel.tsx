@@ -118,6 +118,22 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
   const [size, setSize] = useState<{ w: number; h: number }>(() => { try { const v = JSON.parse(localStorage.getItem(SIZE_KEY) ?? "null"); if (v && v.w > 0 && v.h > 0) return v; } catch {} return { w: Math.min(1100, window.innerWidth - 24), h: Math.min(DEFAULT_H, Math.round(window.innerHeight * 0.6)) }; });
   // 기본 펼친 높이 = 칸마다 카드 3장이 다 보이는 높이(실제 카드 높이를 재서, 카드가 바뀌면 다시). 학생이 크기를 바꿨으면 그 크기
   const [sized, setSized] = useState(userSized);
+  // 좁은 화면의 걸침 높이 = 머리줄 + 카드 1장(첫 카드 아래 끝까지)
+  const [firstH, setFirstH] = useState(0);
+  useEffect(() => {
+    const el = fl.el;
+    if (!el) return;
+    const f = () => {
+      const top = el.getBoundingClientRect().top - el.scrollTop;
+      const first = el.querySelector<HTMLElement>("[data-testid=basket-aside] ul > li");
+      const v = Math.ceil((first ? first.getBoundingClientRect().bottom : (el.querySelector("[data-testid=basket-aside] ul")?.getBoundingClientRect().top ?? top + 120)) - top + 12);
+      setFirstH((x) => (Math.abs(x - v) > 2 ? v : x));
+    };
+    f();
+    const ro = new ResizeObserver(f);
+    el.querySelectorAll("[data-testid=basket-aside]").forEach((a) => ro.observe(a));
+    return () => ro.disconnect();
+  }, [fl.el]);
   useEffect(() => {
     const el = fl.el;
     if (!el || sized) return;
@@ -147,13 +163,15 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
     return () => { window.removeEventListener("basket:raise", up); window.removeEventListener("basket:lower", down); };
   }, []);
   const open = fl.moved || hover || raised || !!dragging || !!draggingOut;
-  const peek = Math.round(size.h / 2);
+  // 걸쳐 있을 때 아래로 내려 두는 만큼: 넓으면 절반, 좁으면(1024px 미만) 머리줄+카드 1장만 보이게(12/17 사장님 「카드 하나라도 보이게」)
+  const narrowWin = typeof window !== "undefined" && window.innerWidth < 1024;
+  const peek = narrowWin && firstH > 0 ? Math.max(0, Math.min(size.h, window.innerHeight - 40) - firstH) : Math.round(size.h / 2);
   // 낱말 지도 창이 바구니 위에 자리를 다시 잡게 알린다(지도는 화면 크기 바뀜을 듣는다)
   useEffect(() => { if (fl.el) window.dispatchEvent(new Event("resize")); }, [fl.el, fl.moved, size.h]);
   // 처음 자리(아래)에 있는 동안 본문 끝이 보이는 부분(절반)에 가리지 않게 쪽 아래를 비운다
   useEffect(() => {
     if (fl.moved) return;
-    document.body.style.paddingBottom = `${size.h - peek + 24}px`;
+    document.body.style.paddingBottom = `${Math.min(size.h, window.innerHeight - 40) - peek + 24}px`;
     return () => { document.body.style.paddingBottom = ""; };
   }, [fl.moved, size.h, peek]);
   const w = Math.min(size.w, window.innerWidth - 16), h = Math.min(size.h, window.innerHeight - 40);
@@ -210,7 +228,9 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
 
 /** 문장 바구니를 아래쪽 떠 있는 창으로 쓸 만큼 넓고 마우스인 화면인지(좁은·터치 화면은 예전처럼 본문 안에) */
 export function useWideScreen() {
-  return useSyncExternalStore((f) => { const m = window.matchMedia("(min-width: 1024px) and (pointer: fine)"); m.addEventListener("change", f); return () => m.removeEventListener("change", f); }, () => window.matchMedia("(min-width: 1024px) and (pointer: fine)").matches, () => false);
+  // 12/17 사장님 「좁게 보는 학생도 바구니는 아래 고정」: 휴대폰 폭(640px 미만)만 본문 안에
+  const q = "(min-width: 640px)";
+  return useSyncExternalStore((f) => { const m = window.matchMedia(q); m.addEventListener("change", f); return () => m.removeEventListener("change", f); }, () => window.matchMedia(q).matches, () => false);
 }
 
 /**
