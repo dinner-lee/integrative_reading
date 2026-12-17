@@ -485,6 +485,9 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
         return "".join(w for i, w in enumerate(ws) if i == 0 or w != ws[i - 1])
 
     excluded = {key(w) for w in cfg["exclude"]}
+    # 학생이 표에서 고른 강제 보이기(순위 밖이어도 지도에) · 숨기기(분석엔 남기고 지도에만 안 보임). 숨기기가 이긴다.
+    hide = {key(w) for w in cfg.get("hide", [])}
+    show = {key(w) for w in cfg.get("show", [])} - hide
     per_doc = [doc_units(d.text, stop) for d in docs]
     # 긴 구 보이기(L): 0이면 3묶음까지·조사까지 같아야 같은 구. 0보다 크면 4묶음까지 세고, 조사가 달라도 같은 구로 합치고(「생성 모델을 개선」=「생성 모델의 개선」),
     # 「건설기준을 활용(하다)」 같은 문장 조각은 뺀다.
@@ -634,11 +637,14 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
     # 지도 자리 나누기: 「구 우선」 몫만큼은 구가 먼저 차지하고(자격 있는 구가 모자라면 있는 만큼), 나머지는 영향력 순
     top = int(cfg["top"])
     slots = round(top * cfg["phraseShare"])
-    long_first = [k for k in terms if n_words(k) >= 3][: round(slots * L)]  # 구 몫 가운데 L 만큼은 3묶음 넘는 구가 먼저(자격 있는 만큼)
-    first = long_first + [k for k in terms if is_phrase(k) and k not in set(long_first)][: slots - len(long_first)]
-    picked = set(first) | set([k for k in terms if k not in set(first)][: top - len(first)])
+    vis = [k for k in terms if k not in hide]  # 숨긴 말은 자리를 차지하지 않는다(다음 순위가 올라온다)
+    long_first = [k for k in vis if n_words(k) >= 3][: round(slots * L)]  # 구 몫 가운데 L 만큼은 3묶음 넘는 구가 먼저(자격 있는 만큼)
+    first = long_first + [k for k in vis if is_phrase(k) and k not in set(long_first)][: slots - len(long_first)]
+    picked = set(first) | set([k for k in vis if k not in set(first)][: top - len(first)])
     terms = [k for k in terms if k in picked] + [k for k in terms if k not in picked]
-    chosen = terms[:top]
+    # 강제 보이기: 순위 밖(지도 후보 terms 안)이면 top 과 상관없이 더 올린다. ponytail: 기준 미달·접힌 말은 후보가 아니라 안 올린다
+    chosen = [k for k in terms if k in picked] + [k for k in terms if k in show and k not in picked]
+    on_map = set(chosen)
     stages.update(afterFold=sum(1 for k in terms if is_phrase(k)), onMap=sum(1 for k in chosen if is_phrase(k)),
                   longAfterFold=sum(1 for k in terms if n_words(k) >= 3), longOnMap=sum(1 for k in chosen if n_words(k) >= 3))
     # 설정 화면의 표: 후보마다 왜 지도에 있는지/없는지. map=지도에 보임, rank=순위 밖, below=기준 미달, excluded=뺀 낱말, folded=접힌 말, noise=잡음
@@ -649,11 +655,13 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
             return "noise"
         if k in into:
             return "folded"
-        return "below" if k not in rank_of else "map" if rank_of[k] <= top else "rank"  # below: 한 낱말이 기준 횟수 미달
+        if k in hide and k in rank_of:
+            return "hidden"
+        return "map" if k in on_map else "below" if k not in rank_of else "rank"  # below: 한 낱말이 기준 횟수 미달
     rank_of = {k: i for i, k in enumerate(terms, 1)}
     rest = sorted((k for k in cands if k not in rank_of), key=lambda k: (k not in excluded, -score[k][1], -df[k], k))  # 뺀 낱말은 되살릴 수 있게 늘 넣는다
     table = [{"text": shape[k], "kind": kind.get(k, "phrase"), "count": df[k], "total": total.get(k, df[k]), "distinctiveness": score[k][0], "influence": score[k][1],
-              "status": why(k), "rank": rank_of.get(k), "into": shape[into[k]] if k in into else None, "topic": topic_of.get(k), "words": n_words(k)} for k in terms[:150] + rest[:150]]
+              "status": why(k), "rank": rank_of.get(k), "into": shape[into[k]] if k in into else None, "topic": topic_of.get(k), "words": n_words(k)} for k in list(dict.fromkeys(terms[:150] + [k for k in terms if k in show or k in hide])) + rest[:150]]
     keep = set(chosen)
     pair: Counter = Counter()
     hits: dict[str, list[dict]] = {t: [] for t in chosen}
@@ -670,7 +678,7 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
     floor = 2 if sum(1 for c in pair.values() if c >= 2) >= 10 else 1
     links = [{"source": shape[a], "target": shape[b], "count": c, "pmi": round(math.log2(c * n / (df[a] * df[b])), 3)} for (a, b), c in pair.items() if c >= floor]
     links.sort(key=lambda r: (-r["count"], -r["pmi"], r["source"], r["target"]))
-    links = links[: top * 2]
+    links = links[: max(top, len(chosen)) * 2]
     if vec_of:  # 딥러닝: 같은 문장에 안 나와도 뜻이 가까운 말끼리 잇는다(말마다 가장 가까운 2개, 코사인 0.6 이상)
         have = {(r["source"], r["target"]) for r in links} | {(r["target"], r["source"]) for r in links}
         on = [t for t in chosen if t in vec_of]

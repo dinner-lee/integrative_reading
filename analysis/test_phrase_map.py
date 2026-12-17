@@ -119,3 +119,22 @@ def test_long_phrases_knob():
     both = " ".join(["생성 모델의 평가 기준이 나왔다."] * 3 + ["생성 모델은 빠르다."] * 4)
     nb = {n["id"] for n in phrase_map([], [Doc(id="a", title="", text=both)], settings={"longPhrase": 1})["nodes"]}
     assert {"생성 모델", "생성 모델의 평가 기준"} <= nb  # 짧은 구가 밖에서 따로 충분히 쓰이면 둘 다
+
+
+def test_show_hide_override_top():
+    """표에서 고른 강제 보이기는 순위 밖이어도 지도에, 숨기기는 분석엔 남고 지도에서만 빠진다(다음 순위가 올라온다)."""
+    fruits = "사과 포도 딸기 수박 참외 자두 앵두 복숭아 바나나 귤 레몬 키위 망고 배 감 밤 호두 땅콩 고구마 감자 양파 마늘 당근 오이 호박".split()
+    text = " ".join(f"{w}가 맛있다." for i, w in enumerate(fruits) for _ in range(3 + i % 4))
+    docs = [Doc(id=str(i), title="", text=text if i == 0 else "빈 글이다.") for i in range(30)]
+    base = phrase_map([], docs, settings={"top": 10})
+    out_rank = [r["text"] for r in base["table"] if r["status"] == "rank"]
+    on = [n["id"] for n in base["nodes"]]
+    assert out_rank and len(on) == 10
+    pin, hid = out_rank[-1], on[0]
+    out = phrase_map([], docs, settings={"top": 10, "show": [pin], "hide": [hid]})
+    ids = [n["id"] for n in out["nodes"]]
+    st = {r["text"]: r["status"] for r in out["table"]}
+    assert pin in ids and st[pin] == "map" and hid not in ids and st[hid] == "hidden" and len(ids) == 11
+    assert [r["text"] for r in out["table"] if r["status"] == "map"] == ids
+    both = phrase_map([], docs, settings={"top": 10, "show": [hid], "hide": [hid]})  # 둘 다면 숨기기가 이긴다
+    assert hid not in [n["id"] for n in both["nodes"]]
