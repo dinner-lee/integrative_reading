@@ -37,6 +37,11 @@ const states = new Map<string, State>();
 const subs = new Map<string, Set<() => void>>();
 const doneCbs = new Map<string, OnDone>();
 const running = new Set<string>();
+/** 끝난 가져오기 결과(키마다 마지막 한 번) — 화면 아래 알림(NewsRunDock)이 「완료」·「실패 이유」를 잠깐 보여 준다 */
+type Finished = { at: number; ok: number; full: number; skipped: number; failed: { title: string; error: string }[]; stopped: boolean };
+const finished = new Map<string, Finished>();
+/** 지금 화면에 열린 검색 창(키마다 개수) — 열려 있으면 창 안 진행 줄이 보이므로 아래 알림은 숨긴다 */
+const openViews = new Map<string, number>();
 const LS = (key: string) => `newsSearch:${key}`;
 
 function read(key: string): State {
@@ -131,11 +136,79 @@ async function runAdd(key: string) {
     }
     const done = Object.values(read(key).run?.done ?? {});
     const ok = done.filter((d) => !d.skipped && !d.error);
+    const failed = done.flatMap((d) => (d.error ? [{ title: d.title, error: d.error }] : []));
+    finished.set(key, { at: Date.now(), ok: ok.length, full: ok.filter((d) => d.full).length, skipped: done.length - ok.length - failed.length, failed, stopped: !!read(key).run?.stop });
     write(key, RESET);
     doneCbs.get(key)?.(ok.length, done.length - ok.length, ok);
   } finally {
     running.delete(key);
   }
+}
+
+/**
+ * 본문 가져오기 알림(12/17 사장님 「본문 가져오는중은 하단에 계속 띄워져 있어야지 완료되다고도 뜨고」): 검색 창을 닫아도 화면 오른쪽 아래에
+ * 「본문 가져오는 중 k/n」이 끝날 때까지 떠 있고, 끝나면 「본문 가져오기 완료(n건)」로 바뀌었다 5초 뒤 사라진다. 실패가 있으면 이유를 보여 주고 ✕ 로 닫을 때까지(최대 15초) 남는다.
+ * 검색 창이 열려 있으면 창 안 진행 줄이 같은 것을 보여 주므로 숨긴다. 새로고침으로 끊긴 가져오기도 여기서 이어 간다(창을 안 열어도).
+ * 단계와 상관없이 늘 떠 있게 StageShell 이 모둠의 두 검색(자료 모으기·자료 분석하기)을 한 자리에 쌓아 단다(NewsRunDocks).
+ */
+export function NewsRunDocks({ groupId }: { groupId: string }) {
+  return (
+    <div className="pointer-events-none fixed bottom-4 right-4 z-[65] flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2 print:hidden">
+      <NewsRunDock storeKey={`${groupId}:collect`} />
+      <NewsRunDock storeKey={`${groupId}:analyze2`} />
+    </div>
+  );
+}
+function NewsRunDock({ storeKey }: { storeKey: string }) {
+  const s = useNewsState(storeKey);
+  const hidden = useSyncExternalStore((f) => { if (!subs.has(storeKey)) subs.set(storeKey, new Set()); subs.get(storeKey)!.add(f); return () => subs.get(storeKey)!.delete(f); }, () => (openViews.get(storeKey) ?? 0) > 0, () => true);
+  const [now, setNow] = useState(() => Date.now());
+  const [closedAt, setClosedAt] = useState(0);
+  useEffect(() => { if (read(storeKey).run) runAdd(storeKey); }, [storeKey]);
+  const fin = finished.get(storeKey);
+  const finFor = fin ? (fin.failed.length ? 15000 : 5000) : 0;
+  const finOn = !!fin && !s.run && fin.at > closedAt && now - fin.at < finFor;
+  useEffect(() => {
+    if (!s.run && !finOn) return;
+    const t = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(t);
+  }, [s.run, finOn]);
+  const run = s.run;
+  if (hidden || (!run && !finOn)) return null;
+  const doneN = run ? run.ids.filter((i) => run.done[i]).length : 0;
+  const cur = run ? run.ids.find((i) => !run.done[i]) : undefined;
+  const per = doneN && now > run!.started ? (now - run!.started) / 1000 / doneN : 1.2;
+  return (
+    <div role="status" aria-live="polite" data-testid="news-dock" className="material-heavy pointer-events-auto rounded-xl px-4 py-3 text-[13px] shadow-card" style={{ animation: "enter-fade .25s ease-out" }}>
+      {run ? (
+        <>
+          <div className="flex items-center gap-2">
+            <Spinner />
+            <b className="shrink-0">본문 가져오는 중 {Math.min(doneN + 1, run.ids.length)}/{run.ids.length}</b>
+            <span className="ml-auto shrink-0 text-ink-3">{run.stop ? "멈추는 중…" : `약 ${Math.max(0, Math.round((run.ids.length - doneN) * per))}초 남음`}</span>
+          </div>
+          {cur !== undefined && s.items?.[cur] ? <p className="mt-1 truncate text-ink-2" title={s.items[cur].title}>‘{s.items[cur].title}’</p> : null}
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line" aria-hidden><div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${Math.round((doneN / run.ids.length) * 100)}%` }} /></div>
+        </>
+      ) : fin ? (
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <p className={clsx("font-bold", fin.failed.length && !fin.ok ? "text-bad" : "text-ok")}>
+              {fin.stopped ? "⏹ 멈춤 — " : "✓ "}본문 가져오기 {fin.stopped ? `${fin.ok}건만 넣었어요` : `완료(${fin.ok}건)`}
+            </p>
+            <p className="text-ink-2">본문 {fin.full}건 · 요약만 {fin.ok - fin.full}건{fin.skipped ? ` · 이미 있던 ${fin.skipped}건 건너뜀` : ""}</p>
+            {fin.failed.length ? (
+              <ul className="mt-1 space-y-0.5 text-bad" data-testid="news-dock-failed">
+                <li className="font-semibold">⚠ {fin.failed.length}건 실패</li>
+                {fin.failed.slice(0, 3).map((f, i) => <li key={i} className="truncate" title={`${f.title} — ${f.error}`}>‘{f.title}’ — {f.error}</li>)}
+              </ul>
+            ) : null}
+          </div>
+          <button type="button" onClick={() => setClosedAt(Date.now())} aria-label="알림 닫기" className="shrink-0 cursor-pointer rounded-full p-1 text-ink-3 hover:bg-paper-2 hover:text-ink"><X size={14} /></button>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 const thumbCache = new Map<string, Promise<string | null>>();
@@ -344,6 +417,12 @@ export function NewsSearch({ existing, onDone, storeKey, topic = "", focus = "",
   // 새로고침으로 끊긴 가져오기는 남은 것부터 이어서
   useEffect(() => {
     if (read(storeKey).run) runAdd(storeKey);
+  }, [storeKey]);
+  // 창이 열린 동안 아래 알림(NewsRunDock)은 숨긴다
+  useEffect(() => {
+    openViews.set(storeKey, (openViews.get(storeKey) ?? 0) + 1);
+    subs.get(storeKey)?.forEach((f) => f());
+    return () => { openViews.set(storeKey, (openViews.get(storeKey) ?? 1) - 1); subs.get(storeKey)?.forEach((f) => f()); };
   }, [storeKey]);
   // 다시 열면 목록 스크롤도 그 자리로
   useLayoutEffect(() => {

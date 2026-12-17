@@ -26,6 +26,7 @@ import { EXAMPLE_ME } from "@/lib/example-data";
 import { CollectStage } from "./stages/CollectStage";
 import { PrepMining } from "./stages/PrepMining";
 import { StageTutorial } from "./tutorial/StageTutorial";
+import { NewsRunDocks } from "./NewsSearch";
 import { OrganizeStage } from "./stages/OrganizeStage";
 import { PlanStage } from "./stages/PlanStage";
 import { SurveyStage } from "./stages/SurveyStage";
@@ -169,6 +170,7 @@ export function StageShell({
         <div className="print-heading">{viewer.name} · {current?.label} · {printDate}</div>
         {top}
         <StageTutorial stage={stage} />
+        {groupId ? <NewsRunDocks groupId={groupId} /> : null}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={stage}

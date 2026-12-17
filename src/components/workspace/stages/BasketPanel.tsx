@@ -106,7 +106,7 @@ export function BasketPanel({ items, status, onUndo, dragging, over, renderItem,
 
 /**
  * 문장 바구니 떠 있는 창(12/17 사장님): 처음 자리 = 화면 아래 가운데·넓게. 기본은 높이의 절반만 보이게 걸쳐 있다가
- * 마우스를 올리거나·안을 누르거나·카드를 끌면 0.2초 동안 끝까지 올라온다. 머리 띠로 옮기기(자리는 모든 단계가 같이 기억, 오른쪽 클릭 = 처음 자리),
+ * 마우스를 올리거나·안을 누르거나·카드를 끌면 0.25초 동안 위로 미끄러져 끝까지 올라온다(옮긴 뒤에도 아랫변이 화면 아래에 붙어 있으면 같게). 머리 띠로 옮기기(자리는 모든 단계가 같이 기억, 오른쪽 클릭 = 처음 자리),
  * 왼쪽·오른쪽·위 가장자리와 위 두 모서리로 크기 조절(낱말 지도처럼, 크기도 기억). 기본 높이 = 카드 3장이 보이는 만큼.
  * draggingOut: 바구니 카드를 밖(주장·근거 바구니·개요)으로 끄는 중 — 놓을 자리를 가리지 않게 창은 손 아래에서 빠진다(pointer-events 끔)·안 스크롤 위치는 그대로.
  */
@@ -174,7 +174,10 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
     document.addEventListener("pointerdown", pd, true); document.addEventListener("click", on, true);
     return () => { document.removeEventListener("pointerdown", pd, true); document.removeEventListener("click", on, true); };
   }, [fl.el]);
-  const open = fl.moved || hover || pinned || raised || !!dragging || !!draggingOut;
+  const [resizing, setResizing] = useState(false);
+  // 옮긴 뒤에도 창 아랫변이 화면 아래(48px 안)에 붙어 있으면 처음 자리처럼 걸쳐 있다가 올라온다. 위로 띄워 둔 창은 늘 펼친 채(내려가면 손에서 도망가므로)
+  const tucked = !fl.moved || (!!fl.pos && fl.pos.y + Math.min(size.h, window.innerHeight - 40) >= window.innerHeight - 48);
+  const open = pinned || !tucked || hover || raised || resizing || fl.dragging || !!dragging || !!draggingOut;
   // 걸쳐 있을 때 아래로 내려 두는 만큼: 넓으면 절반, 좁으면(1024px 미만) 머리줄+카드 1장만 보이게(12/17 사장님 「카드 하나라도 보이게」)
   const narrowWin = typeof window !== "undefined" && window.innerWidth < 1024;
   const peek = narrowWin && firstH > 0 ? Math.max(0, Math.min(size.h, window.innerHeight - 40) - firstH) : Math.round(size.h / 2);
@@ -202,14 +205,17 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
       setSize(last);
       if (fl.moved && r) setFloatPos("basket-float", { x: dx < 0 ? r.left + (start.w - last.w) : r.left, y: dy ? r.top + (start.h - last.h) : r.top });
     };
-    const end = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", end); setSized(true); try { localStorage.setItem(SIZE_KEY, JSON.stringify(last)); } catch {} };
+    const end = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", end); setResizing(false); setSized(true); try { localStorage.setItem(SIZE_KEY, JSON.stringify(last)); } catch {} };
+    setResizing(true);
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", end);
   };
   const edge = "absolute z-20";
   return (
     <div ref={ref} data-testid="basket-float" data-open={open || undefined} data-pinned={pinned || undefined} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} onFocusCapture={() => setHover(true)}
-      className={clsx("fixed bottom-3 left-1/2 z-40 -translate-x-1/2 rounded-3xl shadow-2xl transition-transform duration-200 ease-out", draggingOut && "pointer-events-none")}
-      style={{ width: w, height: h, transform: open ? undefined : `translateY(${peek}px)`, ...fl.style }}>
+      className={clsx("fixed bottom-3 left-1/2 z-40 -translate-x-1/2 rounded-3xl shadow-2xl", draggingOut && "pointer-events-none")}
+      // 걸침↔펼침은 transform 만 0.25초 미끄러진다. 예전 transition-transform 은 Tailwind v4 에서 translate 까지 묶어서, 끌기 시작할 때 -50%→none 이 0.2초 옆으로 미끄러지고
+      // 옮긴 창은 늘 펼친 채라 미끄러질 일이 없었다(12/17 사장님 「슬라이딩 애니메이션」). 끌기·크기 조절 중에는 손을 바로 따라가게 transition 을 끈다
+      style={{ width: w, height: h, transform: open ? undefined : `translateY(${peek}px)`, transition: fl.dragging || resizing ? "none" : "transform 250ms ease", ...fl.style }}>
       <div aria-hidden onPointerDown={resize(0, -1)} className={clsx(edge, "inset-x-6 -top-1.5 h-3 cursor-ns-resize")} />
       <div aria-hidden onPointerDown={resize(-1, 0)} className={clsx(edge, "inset-y-6 -left-1.5 w-3 cursor-ew-resize")} />
       <div aria-hidden onPointerDown={resize(1, 0)} className={clsx(edge, "inset-y-6 -right-1.5 w-3 cursor-ew-resize")} />
@@ -233,7 +239,8 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
       setSize(last);
       if (fl.moved && r) setFloatPos("basket-float", { x: dx < 0 ? r.left + (start.w - last.w) : r.left, y: r.top + (start.h - last.h) });
     };
-    const end = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", end); setSized(true); try { localStorage.setItem(SIZE_KEY, JSON.stringify(last)); } catch {} };
+    const end = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", end); setResizing(false); setSized(true); try { localStorage.setItem(SIZE_KEY, JSON.stringify(last)); } catch {} };
+    setResizing(true);
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", end);
   }
 }
