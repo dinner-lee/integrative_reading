@@ -159,8 +159,9 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
         .tut-ch{opacity:0;display:inline-block;animation:tutwave .6s ease-out forwards}
         @keyframes tutwave{0%{opacity:0;transform:translateY(.45em)}55%{opacity:1;transform:translateY(-.22em)}100%{opacity:1;transform:translateY(0)}}
         .tut-b{color:#C8643F;font-weight:800}
-        .tut-hl{position:absolute;border:3px solid #D97757;border-radius:12px;background:transparent;transition:left .35s ease,top .35s ease,width .35s ease,height .35s ease;pointer-events:none;box-shadow:0 0 0 9999px rgba(25,15,8,.09),0 0 0 0 rgba(217,119,87,0);animation:tutpulse 1.4s ease-in-out infinite}
-        @keyframes tutpulse{0%,100%{border-color:#D97757;box-shadow:0 0 0 9999px rgba(25,15,8,.09),0 0 0 0 rgba(217,119,87,0)}50%{border-color:#f08a5d;box-shadow:0 0 0 9999px rgba(25,15,8,.09),0 0 0 7px rgba(217,119,87,.45)}}
+        .tut-hl{position:absolute;border-radius:4px;background:transparent;transition:left .35s ease,top .35s ease,width .35s ease,height .35s ease;pointer-events:none;box-shadow:0 0 0 9999px rgba(25,15,8,.09)}
+        .tut-ul2{stroke-dasharray:1;stroke-dashoffset:1;animation:tutdraw .5s ease-out forwards,tutglow 1.4s ease-in-out .5s infinite}
+        @keyframes tutglow{0%,100%{opacity:.95}50%{opacity:.45}}
         .tut-ul{stroke-dasharray:1;stroke-dashoffset:1}
         .tut-on .tut-ul{animation:tutdraw .45s ease-out forwards;animation-delay:var(--d)}
         @keyframes tutdraw{to{stroke-dashoffset:0}}
@@ -195,6 +196,12 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
                 <feComposite in="d" in2="ga" operator="in" />
               </filter>
             </defs>
+            {/* 강조 문장: 줄마다 주황 색연필 밑줄이 그어지고 천천히 깜빡인다(예전 둥근 상자 대신 — 12/17) */}
+            <g filter="url(#tut-pencil)">
+              {line.under.flatMap(([ux, uy, uw, uh], k) => pencil([ux, uy, uw, uh + 0.8, "u", 0, 0, 0], i * 97 + k + 500).map((d, n) => (
+                <path key={`u${k}-${n}`} className="tut-ul2" pathLength={1} d={d} fill="none" stroke="#D97757" strokeWidth={n % 3 === 0 ? 7 : 4} strokeLinecap="round" opacity={n % 3 === 0 ? 0.95 : 0.6} style={{ animationDelay: `${k * 0.12}s, ${0.5 + k * 0.12}s` }} />
+              )))}
+            </g>
             <g filter="url(#tut-pencil)">
               {line.marks.flatMap((m, k) => pencil(m, i * 31 + k + 1).map((d, n, all) => (
                 <path key={`${k}-${n}`} className="tut-ul" pathLength={1} d={d} fill="none" stroke={n % 3 === 1 ? "#c92a2a" : "#e8383d"} strokeWidth={n % 3 === 0 ? 8.5 : n % 3 === 1 ? 6 : 4} strokeLinecap="round" strokeLinejoin="round" opacity={n % 3 === 0 ? 0.92 : 0.75}
