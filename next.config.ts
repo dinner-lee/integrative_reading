@@ -1,7 +1,11 @@
 import type { NextConfig } from "next";
 
+/** 이 빌드의 이름(배포마다 다름). 화면이 서버의 지금 이름과 다르면 「새 버전이 있어요」를 띄운다 */
+const BUILD_ID = process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_GIT_COMMIT_SHA || `local-${Date.now()}`;
+
 const nextConfig: NextConfig = {
   devIndicators: false,
+  env: { NEXT_PUBLIC_BUILD_ID: BUILD_ID },
   turbopack: {
     rules: {
       "*.css": {
