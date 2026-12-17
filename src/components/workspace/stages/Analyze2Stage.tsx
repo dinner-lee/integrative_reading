@@ -41,8 +41,8 @@ import { OwnMaker } from "./OwnMaker";
 export type BasketKey = "use" | "other" | "more";
 export const BASKETS: { key: BasketKey; label: string; desc: string; tone: string }[] = [
   { key: "use", label: "✅ 쓸 근거", desc: "내 생각을 받쳐 주는 문장", tone: "border-ok/50" },
-  { key: "other", label: "↔ 다른 관점", desc: "반대되거나 다르게 보는 문장", tone: "border-accent/50" },
-  { key: "more", label: "❓ 더 알아볼 것", desc: "궁금하거나 확인이 필요한 문장", tone: "border-warn/50" },
+  { key: "other", label: "🔄 다른 관점", desc: "반대되거나 다르게 보는 문장", tone: "border-accent/50" },
+  { key: "more", label: "🔍 더 알아볼 것", desc: "궁금하거나 확인이 필요한 문장", tone: "border-warn/50" },
 ];
 /** words: 그 문장을 찾을 때 쓴 낱말(카드에서 굵게). 예전 카드는 없을 수 있다 */
 export type Item = { own?: "own" | "ai"; basket: BasketKey; materialId: string; sentenceNumber: number; sentence: string; question: string; why: string; at: number; words?: string[] };

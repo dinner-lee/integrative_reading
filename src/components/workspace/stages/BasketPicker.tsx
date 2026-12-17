@@ -37,7 +37,7 @@ export function BasketPicker<B extends string>({ options, value, onPick, dark, s
               )}
             >
               {on ? <Check size={small ? 11 : 12} strokeWidth={3} aria-hidden /> : null}
-              {name}
+              {o.label}
             </button>
           );
         })}
@@ -89,7 +89,7 @@ export function BasketAddButton<B extends string>({ options, value, onPick, dark
           cur ? clsx(FILL[cur.key] ?? "bg-accent", "border-transparent text-white") : dark ? "border-[#6b6b78] text-gray-100 hover:bg-[#454552]" : "border-line-strong text-ink-2 hover:bg-paper-2",
         )}
       >
-        {cur ? <><Check size={12} strokeWidth={3} aria-hidden />{cur.label.replace(/^\S+\s+/, "")}에 담음</> : <>{label ?? "🧺 문장 바구니에 넣기"}</>}
+        {cur ? <><Check size={12} strokeWidth={3} aria-hidden />{cur.label}에 담음</> : <>{label ?? "🧺 문장 바구니에 넣기"}</>}
         <ChevronDown size={11} aria-hidden className={clsx("transition-transform duration-200", open && "rotate-180")} />
       </button>
       </Hint>
