@@ -30,7 +30,7 @@ type PLink = { source: string; target: string; count: number; pmi: number; w: nu
 type PhraseMap = { nodes: PNode[]; links: PLink[]; sentences: number; methodUsed?: string; /** 고른 방식을 못 써서 다른 방식으로 뽑았을 때의 한 줄 */ notice?: string | null; topics?: { id: number; name: string }[] };
 type BasketOpt = { key: string; label: string };
 /** groups: 0 = 끄기, "auto" = 모듈성이 가장 큰 묶음 수, 2~8 = 손으로 고른 수. settingsOn = 지도 아래 「보기 설정」 펼침(기본 펼침 — 옛 키 settingsOpen 은 읽지 않아 접어 둔 브라우저도 한 번은 펼쳐 시작). v = 저장 판(2 부터 자동 묶기·작은 점이 기본) */
-type ViewPrefs = { v: 2; dimension: 2 | 3; groups: number | "auto"; settingsOn: boolean; /** 끌어 고정한 낱말 자리(세계 좌표) — 분석·조직하기 지도가 같이 쓴다 */ pins: Record<string, { x: number; y: number }>; colorBy: "topic" | "group"; ball: number; /** 「선택 노드 확대」 학생이 마지막으로 고른 값(기본 끔) — 문장 만들기 중엔 잠시 꺼지고 끝나면 이 값으로 돌아온다. 켜면 구 끌어 고정도 된다 */ nodeDrag: boolean; legendOpen: boolean; bridge: boolean; dots: boolean; via: Record<string, { t: string; w: number }[]> };
+type ViewPrefs = { v: 3; dimension: 2 | 3; groups: number | "auto"; settingsOn: boolean; /** 끌어 고정한 낱말 자리(세계 좌표) — 분석·조직하기 지도가 같이 쓴다 */ pins: Record<string, { x: number; y: number }>; colorBy: "topic" | "group"; ball: number; /** 「선택 노드 확대」 학생이 마지막으로 고른 값(기본 끔) — 문장 만들기 중엔 잠시 꺼지고 끝나면 이 값으로 돌아온다. 켜면 구 끌어 고정도 된다 */ nodeDrag: boolean; legendOpen: boolean; bridge: boolean; dots: boolean; via: Record<string, { t: string; w: number }[]> };
 type MiningSaved = { settings: { exclude: string[] } & Record<string, unknown> };
 
 // 색약도 구분되는 색(Okabe–Ito + Paul Tol). 낱말 순서대로 하나씩, 12개가 넘으면 처음부터 다시
@@ -38,7 +38,9 @@ type MiningSaved = { settings: { exclude: string[] } & Record<string, unknown> }
 export const TOPIC_COLORS = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#BBBBBB"];
 const openSettings = () => window.dispatchEvent(new Event("analyze2:open-settings")); // 받는 쪽: Analyze2Tabs
 export const SPHERE_COLORS = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#44AA99", "#DDCC77", "#AA4499", "#88CCEE", "#EE8866"];
-const clampBall = (v: number) => (Number.isFinite(v) ? Math.round(Math.max(30, Math.min(200, v))) : 100); // 구 크기 30~200%
+/** 구 크기 처음 값(12/17 사장님 「기본 구크기 70」) */
+export const BALL_DEFAULT = 70;
+const clampBall = (v: number) => (Number.isFinite(v) ? Math.round(Math.max(30, Math.min(200, v))) : BALL_DEFAULT); // 구 크기 30~200%
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 /** ? 단추 안내: [키·동작, 하는 일, 언제만(3d·2d·edit)]. ThoughtMap Graph 의 실제 손놀림과 맞춘다 */
 const HELP: [string, string, ("3d" | "2d" | "edit")?][] = [
@@ -230,7 +232,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   const viewKey = `wordmapView:${ctx.viewer.id}:${ctx.groupId}`;
   // bridge = 숨긴 낱말을 거친 연결 보이기, dots = 이어 주는 선 대신 숨긴 낱말 자리에 작은 점, via = 숨길 때 기억해 둔 그 낱말의 이웃(선 굵은 순 4개)
   const [prefs, setPrefsState] = useState<ViewPrefs>(() => {
-    try { const v = JSON.parse((typeof window !== "undefined" && (localStorage.getItem(viewKey) ?? localStorage.getItem(`wordmapView:${ctx.viewer.id}`))) || "{}") as Partial<Omit<ViewPrefs, "v">> & { v?: number }; const v2 = v.v === 2; return { v: 2, dimension: v.dimension === 2 ? 2 : 3, groups: v2 && (v.groups === 0 || (Number.isInteger(v.groups) && (v.groups as number) >= 2 && (v.groups as number) <= 8)) ? v.groups! : "auto", settingsOn: v.settingsOn !== false, pins: v.pins && typeof v.pins === "object" ? v.pins : {}, colorBy: v.colorBy === "topic" ? "topic" : "group", ball: clampBall(v.ball ?? 100), nodeDrag: v.nodeDrag === true, legendOpen: v.legendOpen === true, bridge: v.bridge !== false, dots: v2 ? v.dots !== false : true, via: v.via && typeof v.via === "object" ? v.via : {} }; } catch { return { v: 2, dimension: 3, groups: "auto", settingsOn: true, pins: {}, colorBy: "group", ball: 100, nodeDrag: false, legendOpen: false, bridge: true, dots: true, via: {} }; }
+    try { const v = JSON.parse((typeof window !== "undefined" && (localStorage.getItem(viewKey) ?? localStorage.getItem(`wordmapView:${ctx.viewer.id}`))) || "{}") as Partial<Omit<ViewPrefs, "v">> & { v?: number }; const v2 = (v.v ?? 0) >= 2; return { v: 3, dimension: v.dimension === 2 ? 2 : 3, groups: v2 && (v.groups === 0 || (Number.isInteger(v.groups) && (v.groups as number) >= 2 && (v.groups as number) <= 8)) ? v.groups! : "auto", settingsOn: v.settingsOn !== false, pins: v.pins && typeof v.pins === "object" ? v.pins : {}, colorBy: v.colorBy === "topic" ? "topic" : "group", ball: clampBall(v.v === 3 ? (v.ball ?? BALL_DEFAULT) : v.ball && v.ball !== 100 ? v.ball : BALL_DEFAULT) /* 예전 기본값 100 은 새 기본값 70 으로 */, nodeDrag: v.nodeDrag === true, legendOpen: v.legendOpen === true, bridge: v.bridge !== false, dots: v2 ? v.dots !== false : true, via: v.via && typeof v.via === "object" ? v.via : {} }; } catch { return { v: 3, dimension: 3, groups: "auto", settingsOn: true, pins: {}, colorBy: "group", ball: BALL_DEFAULT, nodeDrag: false, legendOpen: false, bridge: true, dots: true, via: {} }; }
   });
   const focusOn = prefs.nodeDrag && !compose;
   const setPrefs = (next: Partial<ViewPrefs>) => setPrefsState((cur) => { const v = { ...cur, ...next, ball: clampBall(next.ball ?? cur.ball) }; try { localStorage.setItem(viewKey, JSON.stringify(v)); } catch {} return v; });
@@ -560,7 +562,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
               onBlur={() => { if (ballText !== null) { setPrefs({ ball: Number(ballText) }); setBallText(null); } }}
               className="w-12 rounded-md border border-[#5a5a68] bg-[#1e1e24] px-1 py-0.5 text-right tabular-nums"
             />%
-            <button type="button" disabled={prefs.ball === 100} onClick={() => setPrefs({ ball: 100 })} title="구 크기를 처음으로" className="cursor-pointer rounded-full px-1.5 py-0.5 hover:bg-[#454552] disabled:cursor-default disabled:opacity-40">100%</button></span>
+            <button type="button" disabled={prefs.ball === BALL_DEFAULT} onClick={() => setPrefs({ ball: BALL_DEFAULT })} title="구 크기를 처음으로" className="cursor-pointer rounded-full px-1.5 py-0.5 hover:bg-[#454552] disabled:cursor-default disabled:opacity-40">{BALL_DEFAULT}%</button></span>
             <button type="button" role="switch" aria-checked={prefs.nodeDrag} data-testid="wordmap-node-drag" onClick={() => { const on = !prefs.nodeDrag; setPrefs({ nodeDrag: on }); track("analyze2.wordmap_focus_mode", { on }, { stage: "analyze" }); }} title={focusOn ? "선택 노드 확대 켜짐: 구를 누르면 그 낱말을 가운데로 확대(가운데를 다시 누르면 앞 보기로) · 구를 끌면 그 자리에 고정(📌, ⌘Z)" : compose ? (prefs.nodeDrag ? "문장 만들기 중이라 잠시 꺼졌어요 — 문장 만들기를 끝내면 다시 켜져요" : "꺼짐 — 눌러 켜 두면 문장 만들기를 끝낸 뒤 켜져요") : "선택 노드 확대 꺼짐: 구를 누르면 그 낱말 문장 보기"} className={clsx("relative flex cursor-pointer items-center gap-1.5 rounded-full px-1", compose && "opacity-50")}>
               {focusOn ? pulseRing : null}선택 노드 확대
               <span className={clsx("relative h-4 w-7 rounded-full transition-colors duration-200", prefs.nodeDrag ? "bg-[#D97757]" : "bg-[#5a5a68]")}><span className={clsx("absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all duration-200", prefs.nodeDrag ? "left-3.5" : "left-0.5")} /></span>

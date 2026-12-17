@@ -275,7 +275,7 @@ function PieceItem({ piece, prev, i, total, plan, last, dragging, onDragStart, o
         </button>
         <div className="min-w-0 flex-1 py-1">
           <p className="mb-0.5 text-[11.5px] font-semibold text-ink-3">
-            {KIND[piece.kind]}{piece.row ? ` · ${piece.row}번 줄` : ""}{piece.counter ? " · 반론" : ""}{off ? " · 뺌" : ""}
+            {KIND[piece.kind]}{piece.row ? ` · ${piece.row}번 아이디어 문단` : ""}{piece.counter ? " · 반론" : ""}{off ? " · 뺌" : ""}
           </p>
           <p className={clsx("text-[14.5px] leading-relaxed text-ink", off && "line-through")}>
             {conn && !off ? <b className="mr-1 text-accent">{conn}</b> : null}

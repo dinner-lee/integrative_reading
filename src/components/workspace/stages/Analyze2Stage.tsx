@@ -399,10 +399,10 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
         onEdit={() => setEditing(menu.key)}
         onCopy={(it) => { const k = baskets.putText(it.sentence, it.basket, "own", it.question); toast({ message: "내 문장으로 복제했어요. 고쳐 써 보세요." }); setEditing(k); }}
         onMove={(other) => { const a = baskets.items![menu.key], b = baskets.items![other]; void baskets.write(menu.key, { ...a, at: b.at }); void baskets.write(other, { ...b, at: a.at }); }}
-        onDelete={() => { void baskets.write(menu.key, null); toast({ message: "바구니에서 뺐어요.", action: { label: "되살리기", onClick: () => { void baskets.back(); } } }); }} /> : null}
+        onDelete={() => { void baskets.write(menu.key, null); toast({ message: "문장 재료 바구니에서 뺐어요.", action: { label: "되살리기", onClick: () => { void baskets.back(); } } }); }} /> : null}
       <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
         <BasketPanel items={items} status={baskets.status} onUndo={baskets.back} dragging={!!drag.dragging} over={drag.over} className="max-lg:order-last lg:sticky lg:top-24 lg:self-start" renderItem={(key, it) => <div className="relative rounded-xl bg-surface p-2.5 pr-8 text-[13px] shadow-sm">
-          <button type="button" aria-label="바구니에서 빼기" title="바구니에서 빼기" onClick={() => baskets.write(key, null)} className="pressable absolute right-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-paper-2 hover:text-ink"><X size={13} /></button>
+          <button type="button" aria-label="문장 재료 바구니에서 빼기" title="문장 재료 바구니에서 빼기" onClick={() => baskets.write(key, null)} className="pressable absolute right-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-paper-2 hover:text-ink"><X size={13} /></button>
           {editing === key ? (
             <textarea autoFocus defaultValue={it.sentence} data-testid="basket-edit" rows={3} className="w-full resize-y rounded-lg border border-accent bg-surface-2 p-1.5 text-[13px] leading-snug"
               onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== it.sentence) baskets.write(key, { ...it, sentence: v }); setEditing(null); }}
@@ -419,9 +419,9 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
         {/* 3. 질문별 문장 카드 */}
         <section aria-labelledby="a2-c" className="max-lg:order-first">
           <h2 id="a2-c" className="text-[17px] font-bold"><StepNum n={3} stage="analyze" className="mr-1.5" />내 질문과 뜻이 가까운 문장</h2>
-          <p className="mt-0.5 text-[13px] text-ink-3">정말 답이 되는지는 내가 읽고 판단해요. 카드를 왼쪽 바구니로 끌거나 아래 단추를 눌러 담아요.</p>
+          <p className="mt-0.5 text-[13px] text-ink-3">정말 답이 되는지는 내가 읽고 판단해요. 카드를 왼쪽 문장 재료 바구니로 끌거나 아래 단추를 눌러 담아요.</p>
           {!editable ? (
-            <Notice className="mt-3">내 활동 공간에서 문장을 찾고 바구니에 담을 수 있어요.</Notice>
+            <Notice className="mt-3">내 활동 공간에서 문장을 찾고 문장 재료 바구니에 담을 수 있어요.</Notice>
           ) : !question ? null : !list.length ? (
             <Notice className="mt-3">자료가 아직 없어요. 「자료 불러오기」로 뉴스를 찾아 넣어 주세요.<MissingLink action="analyze.find" /></Notice>
           ) : found.loading ? (

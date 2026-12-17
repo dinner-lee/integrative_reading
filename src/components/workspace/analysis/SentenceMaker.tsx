@@ -451,7 +451,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
     <SidePanel open={open} onClose={onClose} title="낱말로 문장 만들기 · 예시 문장">
       <div data-testid="sentence-chooser" className="space-y-4 text-[14px]">
         <p className="flex flex-wrap items-center gap-1 text-ink-2">
-          고른 낱말 {words.map((w) => <span key={w.id} className="rounded-full bg-accent-soft px-2 py-0.5 text-[12.5px] font-semibold text-ink">{w.text}<Made n={made.get(w.text)} /></span>)}<span className="-ml-1">{iGa(words[words.length - 1]?.text ?? "")}</span> 모두 든 문장 중 하나를 골라요. 고른 문장은 바구니에 담겨요. 조직하기에서 꺼내 써요
+          고른 낱말 {words.map((w) => <span key={w.id} className="rounded-full bg-accent-soft px-2 py-0.5 text-[12.5px] font-semibold text-ink">{w.text}<Made n={made.get(w.text)} /></span>)}<span className="-ml-1">{iGa(words[words.length - 1]?.text ?? "")}</span> 모두 든 문장 중 하나를 골라요. 고른 문장은 문장 재료 바구니에 담겨요. 조직하기에서 꺼내 써요
         </p>
         {!data.length && !partial.length ? (
           <div data-testid="sentence-data-folded">
@@ -602,7 +602,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
             <span className="flex-1" />
             <div data-testid="sentence-footer" className="flex shrink-0 items-center gap-1">
               <Button variant="ghost" className="whitespace-nowrap !px-1.5 text-[12px]" onClick={onClose} aria-label="닫기" title="닫기"><X size={14} className="@[340px]:hidden" /><span className="hidden @[340px]:inline">닫기</span></Button>
-              <div className="relative"><AnimatePresence>{notice !== null ? <motion.p role="status" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="absolute bottom-full right-0 mb-1 whitespace-nowrap rounded-full bg-ink px-3 py-1 text-xs text-white">🧺 {notice}개를 바구니에 담았어요</motion.p> : null}</AnimatePresence><BasketAddButton options={baskets} value={undefined} onPick={put} disabled={!picked.length} title={!picked.length ? "문장을 하나 이상 골라요" : undefined} label={`🧺 바구니에 넣기${picked.length > 1 ? ` (${picked.length})` : ""}`} testId="sentence-start" /></div>
+              <div className="relative"><AnimatePresence>{notice !== null ? <motion.p role="status" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="absolute bottom-full right-0 mb-1 whitespace-nowrap rounded-full bg-ink px-3 py-1 text-xs text-white">🧺 {notice}개를 문장 재료 바구니에 담았어요</motion.p> : null}</AnimatePresence><BasketAddButton options={baskets} value={undefined} onPick={put} disabled={!picked.length} title={!picked.length ? "문장을 하나 이상 골라요" : undefined} label={`🧺 문장 재료 바구니에 넣기${picked.length > 1 ? ` (${picked.length})` : ""}`} testId="sentence-start" /></div>
             </div>
           </div>
           {polish.state === "same" ? <p role="status" data-testid="polish-same" className="mt-1.5 w-fit rounded-full bg-[#e7f4ec] px-2.5 py-0.5 text-[12.5px] text-[#2f6b45]">고칠 곳이 없어요 👍</p> : null}

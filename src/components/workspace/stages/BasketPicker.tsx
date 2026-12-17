@@ -88,7 +88,7 @@ export function BasketAddButton<B extends string>({ options, value, onPick, dark
           cur ? clsx(FILL[cur.key] ?? "bg-accent", "border-transparent text-white") : dark ? "border-[#6b6b78] text-gray-100 hover:bg-[#454552]" : "border-line-strong text-ink-2 hover:bg-paper-2",
         )}
       >
-        {cur ? <><Check size={12} strokeWidth={3} aria-hidden />{cur.label.replace(/^\S+\s+/, "")}에 담음</> : <>{label ?? "🧺 바구니에 넣기"}</>}
+        {cur ? <><Check size={12} strokeWidth={3} aria-hidden />{cur.label.replace(/^\S+\s+/, "")}에 담음</> : <>{label ?? "🧺 문장 재료 바구니에 넣기"}</>}
         <ChevronDown size={11} aria-hidden className={clsx("transition-transform duration-200", open && "rotate-180")} />
       </button>
       </Hint>
@@ -98,7 +98,7 @@ export function BasketAddButton<B extends string>({ options, value, onPick, dark
             <motion.div
               ref={pop}
               role="menu"
-              aria-label="어느 바구니에 넣을까요"
+              aria-label="어느 문장 재료 바구니에 넣을까요"
               data-testid="basket-add-pop"
               data-word-detail=""
               initial={{ opacity: 0, scale: 0.94, y: pos.up ? 4 : -4 }}
@@ -131,10 +131,10 @@ function BasketHint() {
   const [failedImage, setFailedImage] = useState(false);
   const [loadedImage, setLoadedImage] = useState(false);
   return <>
-    고른 문장을 근거 바구니에 모아 두고, 조직하기·표현하기에서 꺼내 써요.
+    고른 문장을 문장 재료 바구니에 모아 두고, 조직하기·표현하기에서 꺼내 써요.
     {!failedImage && (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src="/guide/basket_hint.png" alt="바구니 위치 안내" onLoad={() => setLoadedImage(true)} onError={() => setFailedImage(true)} className={clsx("mt-2 w-full rounded-md border border-line", loadedImage ? "block" : "hidden")} />
+      <img src="/guide/basket_hint.png" alt="문장 재료 바구니 위치 안내" onLoad={() => setLoadedImage(true)} onError={() => setFailedImage(true)} className={clsx("mt-2 w-full rounded-md border border-line", loadedImage ? "block" : "hidden")} />
     )}
   </>;
 }
