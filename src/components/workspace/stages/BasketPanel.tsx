@@ -3,7 +3,7 @@
 import { Undo2 } from "lucide-react";
 import { AnimatePresence, motion, useAnimationControls } from "motion/react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type Ref } from "react";
-import { useFloatDrag } from "../useFloatDrag";
+import { setFloatPos, useFloatDrag } from "../useFloatDrag";
 import { clsx, StepNum } from "../../ui";
 import { BASKETS, type BasketKey, type Item } from "./Analyze2Stage";
 
@@ -110,6 +110,7 @@ export function BasketPanel({ items, status, onUndo, dragging, over, renderItem,
  * draggingOut: 바구니 카드를 밖(주장·근거 바구니·개요)으로 끄는 중 — 놓을 자리를 가리지 않게 창은 손 아래에서 빠진다(pointer-events 끔)·안 스크롤 위치는 그대로.
  */
 const SIZE_KEY = "basketFloatSize:v1";
+const MIN_W = 320, MIN_H = 200;
 const DEFAULT_H = 430;
 export function FloatingBasket({ dragging, draggingOut, children }: { dragging?: boolean; draggingOut?: boolean; children: ReactNode }) {
   const [ref, fl] = useFloatDrag("basket-float", { keys: false });
@@ -132,13 +133,21 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
     return () => { document.body.style.paddingBottom = ""; };
   }, [fl.moved, size.h, peek]);
   const w = Math.min(size.w, window.innerWidth - 16), h = Math.min(size.h, window.innerHeight - 40);
-  /** 가장자리 끌어 크기 조절: 아래쪽이 고정이라 위로 늘린다. 가운데 정렬(처음 자리)이면 좌우 같이 */
+  /**
+   * 가장자리 끌어 크기 조절 — 끄는 변만 움직이고 반대편 변은 그 자리에 고정(12/17 사장님 「윗변 끌었는데 아랫변이 줄어듦」 고침).
+   * 처음 자리(아래 가운데)는 아랫변이 붙어 있어 윗변을 끌면 높이만 바뀐다. 옮긴 뒤(위·왼쪽 기준)에는 윗변·왼쪽 변을 끌면 위치도 같이 옮긴다.
+   */
   const resize = (dx: -1 | 0 | 1, dy: -1 | 0) => (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
     const sx = e.clientX, sy = e.clientY, start = { w, h }, both = !fl.moved && dx !== 0 ? 2 : 1;
+    const r = fl.el?.getBoundingClientRect();
     let last = start;
-    const mv = (ev: PointerEvent) => { last = { w: dx ? Math.max(320, Math.min(window.innerWidth - 16, start.w + dx * (ev.clientX - sx) * both)) : start.w, h: dy ? Math.max(200, Math.min(window.innerHeight - 40, start.h - (ev.clientY - sy))) : start.h }; setSize(last); };
+    const mv = (ev: PointerEvent) => {
+      last = { w: dx ? Math.max(MIN_W, Math.min(window.innerWidth - 16, start.w + dx * (ev.clientX - sx) * both)) : start.w, h: dy ? Math.max(MIN_H, Math.min(window.innerHeight - 40, start.h - (ev.clientY - sy))) : start.h };
+      setSize(last);
+      if (fl.moved && r) setFloatPos("basket-float", { x: dx < 0 ? r.left + (start.w - last.w) : r.left, y: dy ? r.top + (start.h - last.h) : r.top });
+    };
     const end = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", end); try { localStorage.setItem(SIZE_KEY, JSON.stringify(last)); } catch {} };
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", end);
   };
@@ -158,13 +167,18 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
       </div>
     </div>
   );
-  /** 위 모서리: 너비와 높이를 같이 */
+  /** 위 모서리: 너비와 높이를 같이 — 반대편(아랫변·반대쪽 옆변)은 고정 */
   function resizeBoth(e: React.PointerEvent, dx: -1 | 1) {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
     const sx = e.clientX, sy = e.clientY, start = { w, h }, k = !fl.moved ? 2 : 1;
+    const r = fl.el?.getBoundingClientRect();
     let last = start;
-    const mv = (ev: PointerEvent) => { last = { w: Math.max(320, Math.min(window.innerWidth - 16, start.w + dx * (ev.clientX - sx) * k)), h: Math.max(200, Math.min(window.innerHeight - 40, start.h - (ev.clientY - sy))) }; setSize(last); };
+    const mv = (ev: PointerEvent) => {
+      last = { w: Math.max(MIN_W, Math.min(window.innerWidth - 16, start.w + dx * (ev.clientX - sx) * k)), h: Math.max(MIN_H, Math.min(window.innerHeight - 40, start.h - (ev.clientY - sy))) };
+      setSize(last);
+      if (fl.moved && r) setFloatPos("basket-float", { x: dx < 0 ? r.left + (start.w - last.w) : r.left, y: r.top + (start.h - last.h) });
+    };
     const end = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", end); try { localStorage.setItem(SIZE_KEY, JSON.stringify(last)); } catch {} };
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", end);
   }

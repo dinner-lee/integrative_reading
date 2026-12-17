@@ -25,6 +25,8 @@ const subscribe = (f: () => void) => {
 const storeKey = () => (location.pathname.startsWith("/workspace/example") ? `${KEY}:example` : KEY);
 const readRaw = () => { try { return localStorage.getItem(storeKey()) ?? ""; } catch { return ""; } };
 const snapshot = () => `${window.innerWidth}x${window.innerHeight}\n${readRaw()}`;
+/** 크기 조절처럼 밖에서 자리를 바꿀 때(위 가장자리를 끌면 위치도 같이 옮긴다) */
+export function setFloatPos(id: string, pos: Pos | null) { write(id, pos); }
 function write(id: string, pos: Pos | null) {
   let all: Record<string, Pos> = {};
   try { all = JSON.parse(readRaw() || "{}") ?? {}; } catch { /* 깨진 값은 버린다 */ }
