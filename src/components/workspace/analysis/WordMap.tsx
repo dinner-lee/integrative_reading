@@ -263,7 +263,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
   // 12/14 사장님 「ctrl 누른 상태로 여러 개 선택」: 구를 누를 때 Ctrl·⌘ 를 눌렀는지(Graph 는 누른 구만 알려 준다)
   const modRef = useRef(false);
   useEffect(() => {
-    const f = (e: PointerEvent) => { modRef.current = e.ctrlKey || e.metaKey; };
+    const f = (e: PointerEvent) => { modRef.current = e.ctrlKey || e.metaKey || e.shiftKey; }; // ⇧ 도 여러 낱말 고르기(12/17)
     window.addEventListener("pointerdown", f, true);
     return () => window.removeEventListener("pointerdown", f, true);
   }, []);
@@ -631,7 +631,7 @@ export function WordMap<B extends string>({ question, materials, baskets, placed
           <AnimatePresence>
             {!compose && selected && !multiIds.length ? (
               <motion.p key="multi-hint" data-testid="wordmap-multi-hint" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="pointer-events-none absolute inset-x-0 top-[50px] z-10 mx-auto w-fit max-w-[92%] rounded-full bg-[#D97757] px-3.5 py-1.5 text-center text-[14px] font-bold text-white shadow-lg">
-                💡 Ctrl(⌘)을 누른 채 누르면 여러 개 고를 수 있어요
+                💡 ⇧ 또는 ⌘(Ctrl)를 누른 채 다른 낱말도 누르면, 고른 낱말이 모두 든 기사·문장만 볼 수 있어요
               </motion.p>
             ) : null}
             {compose ? <PickBar key="pickbar" words={pickedWords} colorOf={colorOf} all={data.nodes} onAdd={addPick} onAddText={(t) => addPick(`c:${t}`)} onRemove={(id) => setPicked((cur) => cur.filter((x) => x !== id))} onClear={() => setPicked([])} hidden={offstage} onClose={() => { setCompose(false); setTapHint(false); }} onRelated={() => { closeUnpinned(); setRelated(false); setChooser(true); track("wordsentence.related", { words: pickedWords.map((w) => w.text) }, { stage: "analyze" }); }} below={tapHint ? <span data-testid="wordmap-compose-hint" className="pointer-events-none absolute left-1 top-full mt-2 flex items-center gap-1 rounded-full bg-[#292933] px-2.5 py-1 text-[11.5px] font-semibold text-[#ffb59a] shadow-lg ring-1 ring-[#D97757] animate-[wm-pulse_1.4s_ease-out_infinite] motion-reduce:animate-none"><ArrowDown size={13} aria-hidden className="animate-bounce motion-reduce:animate-none" />낱말 구 아무거나 눌러 보세요</span> : null} /> : null}
