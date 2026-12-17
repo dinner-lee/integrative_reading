@@ -701,7 +701,7 @@ def phrase_map(questions: list[str], docs, top: int = 30, kwic: int = 20, stopwo
               "variants": sorted(variants[t], key=lambda v: -v["count"])[:12]} for t in chosen]
     return {"nodes": nodes, "links": links, "sentences": len(sents), "docs": len(docs), "threshold": need,
             "dropped": [{"text": shape[k], "count": df[k]} for k in dropped], "backgroundDocs": outside,
-            "noise": [{"text": shape[k], "count": df[k]} for k in noise[:20]], "table": table, "top": top, "phraseStages": stages,
+            "noise": [{"text": shape[k], "count": df[k]} for k in noise[:20]], "table": table, "top": top, "pins": True, "phraseStages": stages,
             "method": METHOD_TEXT[used], "methodUsed": used, "notice": notice, "ldaMinSentences": LDA_MIN_SENTENCES, "ldaBlocked": lda_gate(len(sents)), "topics": topics, "settings": cfg}
 
 

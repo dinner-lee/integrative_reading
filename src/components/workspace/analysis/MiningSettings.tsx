@@ -28,7 +28,7 @@ type Settings = { method: "tfidf" | "lda" | "deep"; ratio: number; min: number; 
 type Saved = { settings: Settings; prev: Settings | null; defaults: Settings; deepAllowed?: boolean };
 type Status = "map" | "rank" | "hidden" | "below" | "excluded" | "folded" | "noise";
 type Row = { text: string; kind: string; count: number; total: number; distinctiveness: number; influence: number; status: Status; rank: number | null; into: string | null; topic?: number | null; words?: number; /** 낱말 개성을 이 자료 안에서 순위 백분위(0~1)로 늘린 표시값 */ dn?: number };
-type Side = { nodes: { id?: string; text: string }[]; links?: { source: string; target: string; w: number; semantic?: boolean }[]; table: Row[]; top: number; phraseStages?: { all: number; twoPlus: number; kept: number; afterNoise: number; afterFold: number; onMap: number; longAll: number; longTwoPlus: number; longAfterFold: number; longOnMap: number }; threshold: number; docs: number; method: string; methodUsed?: string; notice?: string | null; sentences?: number; ldaBlocked?: string | null; topics?: { id: number; name: string; size: number; words: { text: string }[]; sentences: { sentence: string }[] }[]; backgroundDocs: number };
+type Side = { /** 분석 서버가 「보이기·숨기기」(show·hide)를 아는 판이면 true — 옛 서버면 단추를 숨긴다 */ pins?: boolean; nodes: { id?: string; text: string }[]; links?: { source: string; target: string; w: number; semantic?: boolean }[]; table: Row[]; top: number; phraseStages?: { all: number; twoPlus: number; kept: number; afterNoise: number; afterFold: number; onMap: number; longAll: number; longTwoPlus: number; longAfterFold: number; longOnMap: number }; threshold: number; docs: number; method: string; methodUsed?: string; notice?: string | null; sentences?: number; ldaBlocked?: string | null; topics?: { id: number; name: string; size: number; words: { text: string }[]; sentences: { sentence: string }[] }[]; backgroundDocs: number };
 type Preview = { before: Side; after: Side };
 type Tool = "table";
 type Col = "rank" | "text" | "count" | "distinctiveness" | "influence" | "status";
@@ -461,6 +461,7 @@ function Bench({ onClose, onSaved, initial }: { onClose: () => void; onSaved?: (
               <button type="button" onClick={(e) => { e.stopPropagation(); if (isOut(r.text)) restore(r.text); else exclude(r.text); }} className="cursor-pointer whitespace-nowrap rounded-full border border-line px-2 py-0.5 text-[11.5px] text-ink-2 hover:bg-paper-3">{isOut(r.text) ? "되살리기" : "빼기"}</button>
               {(() => { // 지도 보이기 토글: 순위 밖 → 보이기, 지도에 있음 → 숨기기, 고정한 것 → 풀기
                 const shown = inList("show", r.text), hidden = inList("hide", r.text);
+                if (!preview?.after.pins) return null; // 분석 서버가 아직 옛 판이면 눌러도 반응이 없으니 숨긴다(서버 재시작 뒤 저절로 보임)
                 if (!shown && !hidden && r.status !== "map" && r.status !== "rank") return null;
                 const [next, label, tip] = hidden ? [null, "숨김 풀기", "다시 순위대로 지도에 올라가요"] : shown ? [null, "보이기 풀기", "다시 순위대로 — 순위 밖이면 지도에서 빠져요"] : r.status === "rank" ? ["show" as const, "보이기", `${draft.top}위 밖이어도 이 낱말을 지도에 올려요`] : ["hide" as const, "숨기기", "분석엔 남기고 지도에서만 내려요(다음 순위 낱말이 올라와요)"];
                 return (
