@@ -16,3 +16,8 @@ export function nextPinned(pinned: boolean, inside: boolean, blank: boolean): bo
   if (!blank) return pinned;
   return inside ? true : false;
 }
+
+/** 끌기(크기 조절·옮기기·카드 끌어 넣기) 끝에 생기는 click 은 누른 것이 아니다 — 누른 곳·뗀 곳이 같고 6px 안에서만 진짜 누름 */
+export function isRealClick(down: { t: unknown; x: number; y: number } | null, up: { t: unknown; x: number; y: number }): boolean {
+  return !!down && down.t === up.t && Math.hypot(up.x - down.x, up.y - down.y) <= 6;
+}

@@ -4,7 +4,7 @@ import { Undo2 } from "lucide-react";
 import { AnimatePresence, motion, useAnimationControls } from "motion/react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type Ref } from "react";
 import { setFloatPos, useFloatDrag } from "../useFloatDrag";
-import { isBlankTarget, nextPinned } from "@/lib/basket-pin";
+import { isBlankTarget, isRealClick, nextPinned } from "@/lib/basket-pin";
 import { clsx, StepNum } from "../../ui";
 import { BASKETS, type BasketKey, type Item } from "./Analyze2Stage";
 
@@ -168,9 +168,11 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
   useEffect(() => {
     const el = fl.el;
     if (!el) return;
-    const on = (e: MouseEvent) => { const t = e.target as Element | null; setPinned((p) => nextPinned(p, !!t && el.contains(t), isBlankTarget(t))); };
-    document.addEventListener("click", on, true);
-    return () => document.removeEventListener("click", on, true);
+    let down: { t: unknown; x: number; y: number } | null = null;
+    const pd = (e: PointerEvent) => { down = { t: e.target, x: e.clientX, y: e.clientY }; };
+    const on = (e: MouseEvent) => { const t = e.target as Element | null; if (!isRealClick(down, { t, x: e.clientX, y: e.clientY })) return; setPinned((p) => nextPinned(p, !!t && el.contains(t), isBlankTarget(t) && getComputedStyle(t as Element).cursor !== "pointer")); };
+    document.addEventListener("pointerdown", pd, true); document.addEventListener("click", on, true);
+    return () => { document.removeEventListener("pointerdown", pd, true); document.removeEventListener("click", on, true); };
   }, [fl.el]);
   const open = fl.moved || hover || pinned || raised || !!dragging || !!draggingOut;
   // 걸쳐 있을 때 아래로 내려 두는 만큼: 넓으면 절반, 좁으면(1024px 미만) 머리줄+카드 1장만 보이게(12/17 사장님 「카드 하나라도 보이게」)
