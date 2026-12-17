@@ -5,7 +5,6 @@ import { PanelLeftOpen } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, type PanInfo } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
-import { WriteCheck } from "../write/WriteCheck";
 import { EvidenceCoach } from "../write/EvidenceCoach";
 import { ScaffoldProgress } from "../write/ScaffoldProgress";
 import { GROUP_DRAFT_FIELD, studentDraftField } from "@/lib/rooms";
@@ -17,7 +16,8 @@ import { useMaterials } from "../hooks";
 import { DocTitle } from "../write/DocTitle";
 import { DraftEditor } from "../write/DraftEditor";
 import { KoToolbar } from "../write/KoToolbar";
-import { RefSidebar } from "../write/RefSidebar";
+import { TemplateView, TrashModal, VersionSidebar, useTemplate, useVersions, versionField } from "../write/Versions";
+import { Button } from "../../ui";
 import { BasketPanel, FloatingBasket, useWideScreen } from "./BasketPanel";
 import { useBasketItems } from "./BasketEvidence";
 import { CopyButton } from "../analysis/WordDetail";
@@ -77,6 +77,29 @@ export function WriteStage() {
     setWriteBridge(canBox ? { editor, mine } : null);
     return () => setWriteBridge(null);
   }, [canBox, editor, mine]);
+  // 12/17 사장님 표현하기 재구성: 글마다 종이 여러 장(왼쪽 사이드바) · 위쪽 「조직하기(템플릿)」/「빈 종이」 탭
+  const base = tab?.field ?? GROUP_DRAFT_FIELD;
+  const versions = useVersions(base);
+  const [verOf, setVerOf] = useState<Record<string, string>>({});
+  const verId = versions.live.some((x) => x.id === verOf[base]) ? verOf[base] : "0";
+  const field = versionField(base, verId);
+  const [modeOf, setModeOf] = useState<Record<string, "tpl" | "blank">>({});
+  const mode = modeOf[field] ?? ((() => { try { return localStorage.getItem(`writeMode:${field}`) as "tpl" | "blank" | null; } catch { return null; } })() || "tpl");
+  const setMode = (m: "tpl" | "blank") => { setModeOf((o) => ({ ...o, [field]: m })); try { localStorage.setItem(`writeMode:${field}`, m); } catch {} track("write.mode", { mode: m }, { stage: "write" }); };
+  const tpl = useTemplate(field);
+  const [gear, setGear] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [importAsk, setImportAsk] = useState(false);
+  const openVersion = (id: string) => setVerOf((o) => ({ ...o, [base]: id }));
+  const newVersion = () => { const id = versions.add(versions.titleOf(verId)); openVersion(id); setSidebar(true); };
+  const importTemplate = (how: "append" | "replace") => {
+    const text = tpl.plain();
+    if (!editor || !text) return setImportAsk(false);
+    const html = text.split("\n\n").map((p) => `<p>${p.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</p>`).join("");
+    if (how === "replace") editor.commands.setContent(html, { emitUpdate: true }); else editor.chain().focus("end").insertContent(html).run();
+    track("write.template_import", { how }, { stage: "write" });
+    setImportAsk(false);
+  };
 
   if (!materials) {
     return (
@@ -90,7 +113,9 @@ export function WriteStage() {
   const tabOwner = !tab || tab.key === "group" ? null : tab.key === "mine" ? { id: viewer.id, name: viewer.name } : (members.find((m) => m.id === tab.key) ?? null);
   // 개별 생성이면 개인 글 옆에는 그 학생이 모은 자료(+선생님이 준 자료)만
   const sideMaterials = tabOwner && stageModes.generate === "individual" ? materials.filter((m) => !m.author || m.author.id === tabOwner.id) : materials;
-  const panel = <RefSidebar key={tabOwner?.id ?? "group"} editor={editor} materials={sideMaterials} canInsert={!!tab?.editable} owner={tabOwner} onCollapse={() => setSidebar(false)} />;
+  void sideMaterials;
+  // 왼쪽 사이드바 = 내 종이 목록(예전 「개요와 자료」 칸은 12/17 사장님 지시로 뺌)
+  const panel = <VersionSidebar v={versions} active={verId} onOpen={openVersion} editable={!!tab?.editable} onNew={newVersion} />;
 
   // 모바일 시트: 왼쪽에서 들어오고 왼쪽으로 나간다(같은 길). 놓는 속도의 방향으로 닫힐지 정한다.
   function onSheetDragEnd(_: unknown, info: PanInfo) {
@@ -158,7 +183,7 @@ export function WriteStage() {
           {/* 제목: 도구 줄 위, 문서마다 따로 */}
           {tab ? (
             <div className="px-6 pb-1 pt-7 sm:px-10">
-              <DocTitle key={tab.field} field={tab.field} editable={tab.editable} />
+              <DocTitle key={field} field={field} editable={tab.editable} />
             </div>
           ) : null}
           {/* 카드 머리: 왼쪽 글 도구(회색 원), 오른쪽 문서 전환·사이드바 */}
@@ -174,9 +199,20 @@ export function WriteStage() {
                 <PanelLeftOpen size={18} className="shrink-0" />
               </button>
             ) : null}
-            {tab?.editable ? <KoToolbar editor={editor} /> : <span className="text-[13px] text-ink-3">읽기 전용. 글자를 골라 댓글을 남길 수 있어요.</span>}
-            {tab && me?.classroom.sandbox ? <WrapTool key={tab.field} editor={editor} field={tab.field} canInsert={tab.editable && viewer.role === "student"} /> : null}
+            <div role="tablist" aria-label="쓰는 방식" data-testid="write-mode" className="flex shrink-0 gap-0.5 rounded-full bg-paper-2 p-0.5 text-[13.5px]">
+              {([["tpl", "조직하기 (템플릿 적용)"], ["blank", "빈 종이 (템플릿 없음)"]] as const).map(([k, label]) => (
+                <button key={k} type="button" role="tab" aria-selected={mode === k} data-write-mode={k} onClick={() => setMode(k)} className={clsx("cursor-pointer rounded-full px-3 py-1 transition-colors duration-200", mode === k ? "bg-surface font-semibold text-ink shadow-sm" : "text-ink-2 hover:text-ink")}>{label}</button>
+              ))}
+            </div>
+            {mode === "blank" ? (tab?.editable ? <KoToolbar editor={editor} /> : <span className="text-[13px] text-ink-3">읽기 전용. 글자를 골라 댓글을 남길 수 있어요.</span>) : null}
+            {mode === "blank" && tab && me?.classroom.sandbox ? <WrapTool key={field} editor={editor} field={field} canInsert={tab.editable && viewer.role === "student"} /> : null}
             <div className="ml-auto flex items-center gap-2">
+              <div className="relative">
+                <button type="button" data-testid="write-gear" onClick={() => setGear((g) => !g)} aria-expanded={gear} aria-label="설정" title="설정 · 휴지통" className="pressable flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-paper-2 text-ink-2 hover:bg-paper-3 hover:text-ink">⚙</button>
+                {gear ? <div role="menu" className="absolute right-0 top-10 z-30 min-w-[160px] rounded-xl border border-line bg-surface p-1 shadow-xl" onMouseLeave={() => setGear(false)}>
+                  <button type="button" role="menuitem" data-testid="write-trash-open" onClick={() => { setGear(false); setTrashOpen(true); }} className="flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-1.5 text-left text-[13px] hover:bg-paper-2">🗑️ 휴지통 <span className="ml-auto text-ink-3">{versions.trash.length}</span></button>
+                </div> : null}
+              </div>
               {tabs.length > 1 ? (
                 <LayoutGroup id={`docs-${groupId}`}>
                   <div className="flex flex-wrap gap-0.5 rounded-full bg-paper-2 p-0.5" role="tablist">
@@ -203,14 +239,21 @@ export function WriteStage() {
               ) : null}
             </div>
           </div>
-          {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.writeCheck && tab?.editable && viewer.role === "student" ? <WriteCheck editor={editor} materials={sideMaterials} owner={tabOwner} /> : null}
           {SCAFFOLD_CONFIG.enabled && SCAFFOLD_CONFIG.coachApi && tab?.editable && viewer.role === "student" ? <EvidenceCoach editor={editor} materials={sideMaterials} owner={tabOwner} /> : null}
-          {SCAFFOLD_CONFIG.enabled && tab ? <ScaffoldProgress key={tab.field} editor={editor} /> : null}
+          {SCAFFOLD_CONFIG.enabled && tab && mode === "blank" ? <ScaffoldProgress key={field} editor={editor} /> : null}
           <div className="px-6 pb-16 pt-6 sm:px-10">
-            {tab ? (
+            {tab && mode === "tpl" ? <TemplateView key={field} field={field} editable={tab.editable} /> : null}
+            {tab && mode === "blank" && tab.editable ? (
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <Button variant="ghost" data-testid="tpl-import" disabled={!tpl.lines.length} title={tpl.lines.length ? "템플릿 탭의 글을 그냥 글로 붙여 넣어요" : "조직하기에서 넣은 문장이 아직 없어요"} onClick={() => setImportAsk(true)}>📥 조직하기 (템플릿)에서 여기로 가져오기</Button>
+                {importAsk ? <span className="flex items-center gap-1.5 rounded-full bg-paper-2 px-2 py-1 text-[13px]">어떻게 넣을까요? <Button variant="primary" className="!px-2.5 !py-1 text-[12.5px]" onClick={() => importTemplate("append")}>뒤에 붙이기</Button><Button variant="ghost" className="!px-2.5 !py-1 text-[12.5px]" onClick={() => { if (window.confirm("지금 쓴 글을 지우고 템플릿 글로 바꿀까요? (⌘Z 로 되돌릴 수 있어요)")) importTemplate("replace"); }}>덮어쓰기</Button><button type="button" onClick={() => setImportAsk(false)} className="cursor-pointer px-1 text-ink-3">✕</button></span> : null}
+                <span className="ml-auto text-[12px] text-ink-3">✓ 칠 때마다 자동 저장돼요</span>
+              </div>
+            ) : null}
+            {tab && mode === "blank" ? (
               <DraftEditor
-                key={tab.field}
-                field={tab.field}
+                key={field}
+                field={field}
                 editable={tab.editable}
                 onEditor={onEditor}
                 placeholder={
@@ -219,13 +262,17 @@ export function WriteStage() {
                     : "개요와 자료를 참고해서 글을 써요."
                 }
               />
-            ) : (
+            ) : !tab ? (
               <p className="text-sm text-ink-3">쓸 글이 없어요.</p>
-            )}
+            ) : null}
           </div>
         </section>
       </div>
+      {tab?.editable ? <div className="sticky bottom-3 z-20 flex px-3 pb-3">
+        <button type="button" data-testid="version-new" onClick={newVersion} className="pressable cursor-pointer rounded-full border border-[#D97757] bg-surface px-4 py-2 text-[13.5px] font-semibold text-[#C8643F] shadow-md hover:bg-[#fff4ee]">＋ 다른 버전으로 또 쓰기</button>
+      </div> : null}
     </div>
+    <TrashModal open={trashOpen} onClose={() => setTrashOpen(false)} v={versions} />
     </>
   );
 }

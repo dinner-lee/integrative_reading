@@ -75,6 +75,10 @@ declare global {
       sentenceDrafts?: LiveMap<string, string>;
       /** 표현하기 「글로 묶기」 배치(조각 순서·접속사·문단), 글(field)마다. src/lib/wrap.ts */
       wrapPlans?: LiveMap<string, import("./src/lib/wrap").WrapPlan>;
+      /** 표현하기 종이 목록(글 field 마다 JSON [{id,at,trashed?}]). 첫 종이 = 원래 글 칸. src/components/workspace/write/Versions.tsx */
+      writeVersions?: LiveMap<string, string>;
+      /** 표현하기 「조직하기(템플릿)」 탭에서 고친 줄(종이 field 마다 JSON {줄 key: 글}) */
+      writeTpl?: LiveMap<string, string>;
       /** 편집기 field별 글 제목 (예전 방에는 없을 수 있음) */
       titles?: LiveMap<string, string>;
       /** 분석 조건 (예전 방에는 없을 수 있음) */
