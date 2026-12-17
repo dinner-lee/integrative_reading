@@ -49,7 +49,7 @@ const Patch = z.object({
     .optional(),
   archived: z.boolean().optional(),
   /** 반마다 켜는 기능. 바꾼 것만 보내도 된다 */
-  features: z.object({ aiSentences: z.boolean(), deepMining: z.boolean() }).partial().optional(),
+  features: z.object({ aiSentences: z.boolean(), deepMining: z.boolean(), prepTwRate: z.union([z.literal(0.25), z.literal(0.5), z.literal(0.75), z.literal(1)]) }).partial().optional(),
 });
 
 export const PATCH = handle(async (req: Request, { params }: Ctx) => {

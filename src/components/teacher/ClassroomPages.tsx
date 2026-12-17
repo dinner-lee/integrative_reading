@@ -185,6 +185,13 @@ export function BasicSettings() {
                 })}
               </ul>
             </div>
+            <div data-testid="prep-tw-rate">
+              <label htmlFor="prep-tw-rate" className="mb-2 block text-[15px] font-semibold">3.5단계 글자 속도</label>
+              <p className="mb-2 text-xs text-ink-3">3.5 분석 준비 슬라이드에서 글자가 나오는 속도. 학생은 바꿀 수 없어요.</p>
+              <select id="prep-tw-rate" className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm" value={c.features.prepTwRate} onChange={(e) => patch({ features: { ...c.features, prepTwRate: Number(e.target.value) as typeof c.features.prepTwRate } })}>
+                {[0.25, 0.5, 0.75, 1].map((rate) => <option key={rate} value={rate}>{rate}배</option>)}
+              </select>
+            </div>
             <div>
               <h3 className="mb-2 text-[15px] font-semibold">다른 모둠 보기</h3>
               <label className="flex items-center gap-2 text-sm">

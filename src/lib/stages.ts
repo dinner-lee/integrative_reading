@@ -87,14 +87,16 @@ export function normalizeStageModes(v: unknown): StageModes {
 }
 
 /** 반마다 선생님이 켜는 기능. 기본은 모두 꺼짐(빠졌거나 true 가 아니면 꺼짐) */
-export type Features = { aiSentences: boolean; deepMining: boolean };
+export type PrepTwRate = 0.25 | 0.5 | 0.75 | 1;
+export type Features = { aiSentences: boolean; deepMining: boolean; prepTwRate: PrepTwRate };
 export const FEATURE_LIST = [
   { key: "aiSentences", label: "AI 예시 문장", desc: "문장 만들기에서 AI가 고른 낱말로 예시 문장을 여러 개 만들어 줘요. 꺼 두면 학생은 자료 문장·직접 쓰기·다듬기만 써요." },
   { key: "deepMining", label: "텍스트 마이닝 딥러닝", desc: "텍스트 마이닝 설정에서 뜻 임베딩(딥러닝) 방식을 고를 수 있어요. 꺼 두면 TF-IDF·LDA 만 보여요." },
-] as const satisfies readonly { key: keyof Features; label: string; desc: string }[];
+] as const satisfies readonly { key: { [K in keyof Features]: Features[K] extends boolean ? K : never }[keyof Features]; label: string; desc: string }[];
 export function normalizeFeatures(v: unknown): Features {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
-  return { aiSentences: o.aiSentences === true, deepMining: o.deepMining === true };
+  const prepTwRate = o.prepTwRate === 0.5 || o.prepTwRate === 0.75 || o.prepTwRate === 1 ? o.prepTwRate : 0.25;
+  return { aiSentences: o.aiSentences === true, deepMining: o.deepMining === true, prepTwRate };
 }
 /** 꺼진 기능 자리에 학생에게 보이는 말 */
 export const FEATURE_LOCKED = "선생님이 이 기능을 제한했어요";
