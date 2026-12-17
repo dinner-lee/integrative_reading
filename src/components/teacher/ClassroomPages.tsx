@@ -192,6 +192,13 @@ export function BasicSettings() {
                 {[0.25, 0.5, 0.75, 1].map((rate) => <option key={rate} value={rate}>{rate}배</option>)}
               </select>
             </div>
+            <div data-testid="slide-min-sec">
+              <label htmlFor="slide-min-sec" className="mb-2 block text-[15px] font-semibold">튜토리얼 슬라이드 한 장 최소 보여 주는 시간</label>
+              <p className="mb-2 text-xs text-ink-3">엮이 튜토리얼에서 한 장을 이 시간 동안 보여 준 뒤에야 다음 장으로 넘어가요. 학생은 바꿀 수 없어요.</p>
+              <select id="slide-min-sec" className="rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm" value={c.features.slideMinSec} onChange={(e) => patch({ features: { ...c.features, slideMinSec: Number(e.target.value) } })}>
+                {[0, 3, 5, 8, 10, 15, 20, 30].map((sec) => <option key={sec} value={sec}>{sec === 0 ? "제한 없음" : `${sec}초`}</option>)}
+              </select>
+            </div>
             <div>
               <h3 className="mb-2 text-[15px] font-semibold">다른 모둠 보기</h3>
               <label className="flex items-center gap-2 text-sm">

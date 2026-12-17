@@ -730,3 +730,9 @@ h3 {
 
 .example-spotlight { animation: drop-pulse 2s ease-in-out infinite; outline: 2px solid var(--accent); }
 @media (prefers-reduced-motion: reduce) { .example-spotlight { animation: none; outline-width: 3px; } }
+
+/* 안내 속 핵심 낱말 pulse — 테마 오렌지 테두리·배경이 두 번 깜빡. 튜토리얼 창이 위에 떠 있는 동안은 멈췄다가, 닫히면 시작한다 */
+.pulse-hl{border-radius:6px;padding:0 4px;border:2px solid transparent;animation:pulse-hl 1s ease-in-out 2}
+@keyframes pulse-hl{0%,100%{border-color:transparent;background:transparent}50%{border-color:#D97757;background:rgba(217,119,87,.25)}}
+body:has([data-tutbox]) .pulse-hl{animation:none}
+@media (prefers-reduced-motion:reduce){.pulse-hl{animation:none}}

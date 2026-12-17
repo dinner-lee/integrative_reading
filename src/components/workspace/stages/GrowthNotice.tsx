@@ -54,8 +54,8 @@ export function GrowthNotice() {
         <motion.div role="dialog" aria-modal="true" aria-labelledby="growth-notice-title" className="relative max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-surface p-6 text-ink shadow-xl" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }} transition={{ duration: 0.2 }}>
           <button type="button" aria-label="닫기" onClick={() => setOpen(false)} className="absolute right-4 top-4 cursor-pointer rounded-lg p-2 text-ink-2">✕</button>
           <p className="pr-10 text-sm font-semibold text-primary">성장형 평가 안내</p>
-          <h2 id="growth-notice-title" className="mt-2 pr-10 text-xl font-bold">이 설문은 시험이 아니에요</h2>
-          <p className="mt-4 leading-relaxed text-ink-2">이 설문은 지금 실력을 재려는 것이 아니라, 이 수업을 하기 전과 후에 얼마나 성장했는지 보려는 &apos;성장형 평가&apos;예요. <b>솔직하게</b> 답해 주세요.</p>
+          <h2 id="growth-notice-title" className="mt-2 pr-10 text-xl font-bold">이 설문은 <span className="pulse-hl" data-testid="hl-notexam">시험이 아니에요</span></h2>
+          <p className="mt-4 leading-relaxed text-ink-2">이 설문은 지금 실력을 재려는 것이 아니라, 이 수업을 하기 전과 후에 얼마나 성장했는지 보려는 &apos;<span className="pulse-hl" data-testid="hl-growth">성장형 평가</span>&apos;예요. <b className="pulse-hl" data-testid="hl-honest">솔직하게</b> 답해 주세요.</p>
           <div className="mt-4 rounded-xl border border-line bg-surface-2 p-4">
             <button type="button" aria-expanded={expanded} aria-controls="growth-notice-details" onClick={() => setExpanded(!expanded)} className="flex w-full cursor-pointer items-center justify-between gap-3 text-left font-semibold">잠깐! 성장형 평가란? <span aria-hidden>{expanded ? "−" : "+"}</span></button>
             <motion.div id="growth-notice-details" initial={false} animate={{ height: expanded ? "auto" : 0, opacity: expanded ? 1 : 0 }} transition={{ duration: 0.2 }} className="overflow-hidden" inert={!expanded}>
