@@ -1,6 +1,7 @@
 "use client";
 
 import { LiveMap } from "@liveblocks/client";
+import { nanoid } from "nanoid";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { track } from "@/lib/client/logger";
@@ -41,7 +42,7 @@ export function useVersions(base: string) {
     for (let n = 1; ; n++) if (!taken.has(`${stem} (${n})`)) return `${stem} (${n})`;
   };
   const add = (title: string) => {
-    const id = Math.random().toString(36).slice(2, 10);
+    const id = nanoid(8);
     save([...list, { id, at: Date.now() }]);
     setTitle(versionField(base, id), uniqueTitle(title));
     track("write.version_add", {}, { stage: "write" });
@@ -60,51 +61,127 @@ export function templateLines(rows: readonly PairRow[]): Line[] {
     { key: `${r.id}:link`, label: "이음말", text: r.link },
   ]).filter((l) => l.text.trim() || l.key.endsWith(":claim"));
 }
+/** 아이디어 문단 하나의 문장들(고친 뒤). k = 원래 줄 key 또는 새로 넣은 문장 id, o = 원래 글(새 문장은 없음) */
+export type TplSentence = { k: string; t: string; o?: string };
+type TplStore = Record<string, { list: { k: string; t: string }[]; del?: string[] }>;
+/** 저장된 고침 + 조직하기의 지금 문장(뒤에 새로 생긴 근거는 끝에 붙인다, 뺀 것은 빼 둔다) */
+export function mergeParagraph(row: PairRow, saved: TplStore[string] | undefined): TplSentence[] {
+  const base = templateLines([row]).map((l) => ({ k: l.key, t: l.text, o: l.text }));
+  if (!saved) return base.filter((x) => x.t.trim());
+  const orig = new Map(base.map((b) => [b.k, b.t]));
+  const del = new Set(saved.del ?? []);
+  const seen = new Set(saved.list.map((x) => x.k));
+  return [...saved.list.filter((x) => !del.has(x.k)).map((x) => ({ k: x.k, t: x.t, o: orig.get(x.k) })), ...base.filter((b) => !seen.has(b.k) && !del.has(b.k) && b.t.trim())];
+}
 export function useTemplate(field: string) {
   const rows = useStorage((root) => (root.pairs ?? []) as readonly PairRow[]);
   const raw = useStorage((root) => root.writeTpl?.[field]);
-  const edits = useMemo(() => parse<Record<string, string>>(raw, {}), [raw]);
-  const save = useMutation(({ storage }, next: Record<string, string>) => {
+  const store = useMemo(() => { const v = parse<TplStore>(raw, {}); return v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => x && Array.isArray((x as { list?: unknown }).list)) ? v : {}; }, [raw]);
+  const save = useMutation(({ storage }, next: TplStore) => {
     let m = storage.get("writeTpl");
     if (!m) { m = new LiveMap<string, string>(); storage.set("writeTpl", m); }
     m.set(field, JSON.stringify(next));
   }, [field]);
-  const lines = templateLines(rows);
-  const textOf = (l: Line) => edits[l.key] ?? l.text;
-  /** 빈 종이로 가져가는 글: 아이디어 문단마다 한 문단(주장·근거·이음말을 이어 씀) */
-  const plain = () => rows.map((r) => templateLines([r]).map(textOf).filter((x) => x.trim()).join(" ")).filter(Boolean).join("\n\n");
-  return { rows, lines, edits, textOf, save, plain };
+  const paragraphs = rows.map((r) => ({ row: r, sentences: mergeParagraph(r, store[r.id]) })).filter((p) => p.sentences.length);
+  const lines = paragraphs.flatMap((p) => p.sentences);
+  /** 문단 하나를 통째로 바꿔 저장(지운 원래 문장은 del 에 남겨 다시 안 생기게) */
+  const setParagraph = (row: PairRow, list: TplSentence[]) => {
+    const before = mergeParagraph(row, store[row.id]);
+    const gone = before.filter((b) => b.o !== undefined && !list.some((x) => x.k === b.k)).map((b) => b.k);
+    const keep = new Set(list.map((x) => x.k)); // 되살린 문장(⌘Z)은 뺀 목록에서도 빼 준다
+    save({ ...store, [row.id]: { list: list.map(({ k, t }) => ({ k, t })), del: [...new Set([...(store[row.id]?.del ?? []), ...gone])].filter((k) => !keep.has(k)) } });
+  };
+  /** 빈 종이로 가져가는 글: 아이디어 문단마다 한 문단 */
+  const plain = () => paragraphs.map((p) => p.sentences.map((x) => x.t.trim()).filter(Boolean).join(" ")).filter(Boolean).join("\n\n");
+  return { rows, paragraphs, lines, store, setParagraph, plain };
 }
 
-/** 「조직하기 (템플릿 적용)」: 생기부 검수 사이트처럼 한 줄씩 고쳐 쓰기. 칠 때마다 0.4초 모아 자동 저장, 바뀐 줄은 표시와 「↺ 원래대로」 */
+const utf8 = (s: string) => new TextEncoder().encode(s).length;
+/** 한 문장이 길다고 표시하는 기준(세특 검토 사이트와 같은 350B) */
+const SENT_MAX_B = 350;
+
+/**
+ * 「조직하기 (템플릿 적용)」(12/17 사장님 「생기부 검수 사이트랑 똑같이」): 아이디어(주장) 하나 = 한 문단, 문장이 이어 붙은 글.
+ * 문장을 누르면 그 아래 고치기 칸(⌘Enter 저장 · Esc 취소 · 다 지우고 저장 = 빼기, 바이트 표시), 문장 사이 붉은 블록(+) = 그 자리에 새 문장,
+ * 문장에 오른쪽 클릭 = 그 문장이 골라진 것처럼 바탕이 바뀌고 메뉴(고치기 · 이 문장 빼기 · 원래대로). 빼기·고치기는 ⌘Z 로 되돌린다.
+ */
 export function TemplateView({ field, editable }: { field: string; editable: boolean }) {
   const t = useTemplate(field);
-  const [local, setLocal] = useState<Record<string, string>>(t.edits);
-  const [status, setStatus] = useState<"" | "saving" | "saved">("");
-  const timer = useRef(0);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  const change = (key: string, v: string, orig: string) => {
-    const next = { ...local };
-    if (v === orig) delete next[key]; else next[key] = v;
-    setLocal(next); setStatus("saving");
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => { t.save(next); setStatus("saved"); track("write.template_edit", {}, { stage: "write" }); }, 400);
+  const toast = useToast();
+  const [edit, setEdit] = useState<{ row: string; k: string; text: string; isNew?: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ row: string; k: string; x: number; y: number } | null>(null);
+  const undo = useRef<{ row: PairRow; list: TplSentence[] }[]>([]);
+  useEffect(() => {
+    if (!menu) return;
+    const c = () => setMenu(null), k = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(null); };
+    window.addEventListener("pointerdown", c); window.addEventListener("keydown", k);
+    return () => { window.removeEventListener("pointerdown", c); window.removeEventListener("keydown", k); };
+  }, [menu]);
+  const apply = (row: PairRow, list: TplSentence[]) => { undo.current.push({ row, list: mergeParagraph(row, t.store[row.id]) }); t.setParagraph(row, list); track("write.template_edit", {}, { stage: "write" }); };
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.key.toLowerCase() !== "z" || (el && /^(INPUT|TEXTAREA)$/.test(el.tagName)) || el?.isContentEditable) return;
+      const last = undo.current.pop(); if (!last) return;
+      e.preventDefault(); t.setParagraph(last.row, last.list);
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [t]);
+  if (!t.paragraphs.length) return <p className="rounded-xl bg-paper-2 px-4 py-6 text-center text-sm text-ink-3" data-testid="tpl-empty">조직하기 「주장·근거 바구니」에 넣은 문장이 아직 없어요. 조직하기에서 아이디어 문단을 채우면 여기에 문단으로 나와요.</p>;
+  const save = (row: PairRow, list: TplSentence[], k: string, text: string, isNew?: boolean) => {
+    const v = text.replace(/\s+/g, " ").trim();
+    const i = list.findIndex((x) => x.k === k);
+    if (!v) { if (!isNew) { apply(row, list.filter((x) => x.k !== k)); toast({ message: "문장을 뺐어요. ⌘Z 로 되돌릴 수 있어요." }); } }
+    else if (isNew) apply(row, [...list.slice(0, Number(k.split("@")[1])), { k: `n${nanoid(7)}`, t: v }, ...list.slice(Number(k.split("@")[1]))]);
+    else if (i >= 0 && list[i].t !== v) apply(row, list.map((x) => (x.k === k ? { ...x, t: v } : x)));
+    setEdit(null);
   };
-  if (!t.lines.length) return <p className="rounded-xl bg-paper-2 px-4 py-6 text-center text-sm text-ink-3" data-testid="tpl-empty">조직하기 「주장·근거 바구니」에 넣은 문장이 아직 없어요. 조직하기에서 아이디어 문단을 채우면 여기에 한 줄씩 나와요.</p>;
   return (
-    <div data-testid="tpl-view" className="space-y-1.5">
-      <p className="mb-2 flex items-center gap-2 text-[12.5px] text-ink-3">조직하기에서 넣은 문장이에요. 줄마다 고쳐 쓰면 바로 저장돼요.<span className="ml-auto" role="status" data-testid="tpl-status">{status === "saving" ? "저장 중…" : status === "saved" ? "✓ 저장됨" : ""}</span></p>
-      {t.lines.map((l) => {
-        const v = local[l.key] ?? l.text, changed = v !== l.text;
-        const head = l.key.endsWith(":claim");
-        return (
-          <div key={l.key} data-tpl-line={l.key} className={clsx("grid grid-cols-[9.5rem_minmax(0,1fr)_auto] items-start gap-2 rounded-xl border px-3 py-2", head ? "mt-3 border-[#D97757]/40 bg-[#fff7f2]" : "border-line", changed && "border-l-4 border-l-[#D97757]")}>
-            <span className={clsx("pt-1.5 text-[12px]", head ? "font-bold text-[#C8643F]" : "text-ink-3")}>{l.label}</span>
-            {editable ? (
-              <textarea value={v} rows={1} onChange={(e) => change(l.key, e.target.value, l.text)} aria-label={`${l.label} 고쳐 쓰기`} className="w-full resize-none rounded-md bg-transparent px-1 py-1 text-[15px] leading-relaxed outline-none [field-sizing:content] focus:bg-surface-2" />
-            ) : <p className="py-1 text-[15px] leading-relaxed">{v}</p>}
-            {changed ? <span className="flex flex-col items-end gap-0.5 pt-1"><span className="rounded-full bg-[#D97757] px-1.5 text-[10.5px] font-bold text-white">고침</span>{editable ? <button type="button" onClick={() => change(l.key, l.text, l.text)} title={`원래 글: ${l.text}`} className="cursor-pointer text-[11px] text-ink-3 hover:text-ink">↺ 원래대로</button> : null}</span> : <span />}
+    <div data-testid="tpl-view" className="rounded-xl bg-[oklch(99.5%_0.005_250)] px-6 py-6 sm:px-10" style={{ fontFamily: '"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif' }}>
+      <p className="mb-3 text-[13px] text-ink-3">문장을 누르면 고쳐 써요 · 문장 사이 <span className="inline-block h-3.5 w-3 rounded-[3px] bg-[#e03131] align-middle" /> 를 누르면 그 자리에 새 문장 · 문장에 오른쪽 클릭 = 빼기 · ⌘Z 되돌리기</p>
+      {t.paragraphs.map(({ row, sentences }, pi) => {
+        const total = utf8(sentences.map((x) => x.t).join(" "));
+        const gap = (at: number) => editable ? <button key={`g${at}`} type="button" data-tpl-gap={`${row.id}@${at}`} onClick={() => setEdit({ row: row.id, k: `new@${at}`, text: "", isNew: true })} aria-label="여기에 문장 넣기" title="여기에 새 문장 넣기" className="mx-[3px] inline-block h-[18px] w-[12px] cursor-pointer rounded-[3px] bg-[#e03131]/80 align-[-3px] text-[0px] transition-[width,background] duration-150 hover:w-[22px] hover:bg-[#e03131]" /> : null;
+        const editor = edit && edit.row === row.id ? (
+          <div className="sent-edit my-2.5 rounded-lg border border-[#d7dce4] border-l-4 border-l-[#1e9e55] bg-[#f7fcf9] p-3.5" data-testid="tpl-edit">
+            <p className="mb-2 text-[13px] font-bold text-[#0b5c32]">{edit.isNew ? "✏️ 새 문장 넣기" : "✏️ 문장 고치기"}</p>
+            <textarea autoFocus rows={3} defaultValue={edit.text} onChange={(e) => setEdit({ ...edit, text: e.target.value })}
+              onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(row, sentences, edit.k, (e.target as HTMLTextAreaElement).value, edit.isNew); } else if (e.key === "Escape") { e.preventDefault(); setEdit(null); } }}
+              placeholder="문장을 쓴 뒤 ⌘Enter 로 저장 · 다 지우고 저장하면 「이 문장 빼기」 · Esc 로 취소" aria-label="문장 고치기"
+              className="w-full rounded-md border border-[#c9ced6] bg-white p-2 text-[16px] leading-relaxed outline-none focus:border-[#1e9e55]" />
+            <p className="mt-2 text-[13px] text-[#44506a]">이 문장 <mark className={clsx("rounded-[3px] px-1.5 font-bold", utf8(edit.text) >= SENT_MAX_B ? "bg-[#ffb3b3] text-[#7a0000]" : "bg-[#fff07a] text-[#3b3200]")}>{utf8(edit.text.trim())}B</mark> · 문단 합계 {total.toLocaleString("en-US")}B</p>
+            <div className="mt-2 flex justify-end gap-2"><Button variant="ghost" onClick={() => setEdit(null)}>취소 (Esc)</Button><Button variant="primary" data-testid="tpl-save" onClick={() => save(row, sentences, edit.k, edit.text, edit.isNew)}>저장 (⌘Enter)</Button></div>
           </div>
+        ) : null;
+        return (
+          <section key={row.id} className={clsx(pi > 0 && "mt-10 border-t border-[oklch(79%_0.011_250)] pt-6")} data-tpl-para={row.id}>
+            <h3 className="mb-3 text-[16px] font-bold leading-relaxed text-[oklch(46%_0.18_264)]">{pi + 1}번 아이디어 문단 <span className="ml-2 text-[12px] font-normal text-ink-3">{total.toLocaleString("en-US")}B</span></h3>
+            <p className="max-w-[65ch] text-[18px] leading-[2.45] [word-break:keep-all] [overflow-wrap:anywhere]">
+              {gap(0)}
+              {sentences.flatMap((x, i) => {
+                const sel = menu?.row === row.id && menu.k === x.k, changed = x.o !== undefined && x.o !== x.t, added = x.o === undefined;
+                return [
+                  <span key={x.k} data-tpl-sentence={x.k} role={editable ? "button" : undefined} tabIndex={editable ? 0 : undefined} title={changed ? `원래 문장: ${x.o}` : undefined}
+                    onClick={() => editable && setEdit({ row: row.id, k: x.k, text: x.t })}
+                    onKeyDown={(e) => { if (editable && e.key === "Enter") setEdit({ row: row.id, k: x.k, text: x.t }); }}
+                    onContextMenu={(e) => { if (!editable) return; e.preventDefault(); setMenu({ row: row.id, k: x.k, x: e.clientX, y: e.clientY }); }}
+                    className={clsx("cursor-pointer rounded-[4px] py-1 [box-decoration-break:clone] transition-colors duration-150", sel ? "bg-[oklch(93%_0.16_97)]" : "hover:bg-[oklch(93%_0.04_264)]", (changed || added) && "underline decoration-[#1e9e55] decoration-2 underline-offset-[6px]", utf8(x.t) >= SENT_MAX_B && "decoration-wavy decoration-[#e03131]")}>{x.t}</span>,
+                  " ",
+                  gap(i + 1),
+                ];
+              })}
+            </p>
+            {editor}
+            {menu && menu.row === row.id && typeof document !== "undefined" ? createPortal(
+              <div role="menu" data-testid="tpl-menu" onPointerDown={(e) => e.stopPropagation()} className="fixed z-[90] min-w-[180px] rounded-xl border border-line bg-surface p-1 shadow-xl" style={{ left: Math.min(menu.x, window.innerWidth - 200), top: Math.min(menu.y, window.innerHeight - 140) }}>
+                {(() => { const x = sentences.find((s2) => s2.k === menu.k); const row2 = "flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-1.5 text-left text-[13px] hover:bg-paper-2"; return <>
+                  <button type="button" role="menuitem" className={row2} onClick={() => { if (x) setEdit({ row: row.id, k: x.k, text: x.t }); setMenu(null); }}>✏️ 문장 고치기</button>
+                  <button type="button" role="menuitem" className={clsx(row2, "text-bad")} onClick={() => { apply(row, sentences.filter((s2) => s2.k !== menu.k)); setMenu(null); toast({ message: "문장을 뺐어요. ⌘Z 로 되돌릴 수 있어요." }); }}>🗑 이 문장 빼기</button>
+                  {x && x.o !== undefined && x.o !== x.t ? <button type="button" role="menuitem" className={row2} onClick={() => { apply(row, sentences.map((s2) => (s2.k === x.k ? { ...s2, t: x.o! } : s2))); setMenu(null); }}>↩ 원래 문장으로</button> : null}
+                </>; })()}
+              </div>, document.body) : null}
+          </section>
         );
       })}
     </div>

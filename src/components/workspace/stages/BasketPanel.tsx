@@ -109,12 +109,36 @@ export function BasketPanel({ items, status, onUndo, dragging, over, renderItem,
  * 왼쪽·오른쪽·위 가장자리와 위 두 모서리로 크기 조절(낱말 지도처럼, 크기도 기억). 기본 높이 = 카드 3장이 보이는 만큼.
  * draggingOut: 바구니 카드를 밖(주장·근거 바구니·개요)으로 끄는 중 — 놓을 자리를 가리지 않게 창은 손 아래에서 빠진다(pointer-events 끔)·안 스크롤 위치는 그대로.
  */
-const SIZE_KEY = "basketFloatSize:v1";
+const SIZE_KEY = "basketFloatSize:v2"; // v2: 기본 높이를 카드 3장 기준으로 다시 잰다(12/17)
 const MIN_W = 320, MIN_H = 200;
 const DEFAULT_H = 430;
 export function FloatingBasket({ dragging, draggingOut, children }: { dragging?: boolean; draggingOut?: boolean; children: ReactNode }) {
   const [ref, fl] = useFloatDrag("basket-float", { keys: false });
+  const [userSized] = useState(() => { try { return !!localStorage.getItem(SIZE_KEY); } catch { return false; } });
   const [size, setSize] = useState<{ w: number; h: number }>(() => { try { const v = JSON.parse(localStorage.getItem(SIZE_KEY) ?? "null"); if (v && v.w > 0 && v.h > 0) return v; } catch {} return { w: Math.min(1100, window.innerWidth - 24), h: Math.min(DEFAULT_H, Math.round(window.innerHeight * 0.6)) }; });
+  // 기본 펼친 높이 = 칸마다 카드 3장이 다 보이는 높이(실제 카드 높이를 재서, 카드가 바뀌면 다시). 학생이 크기를 바꿨으면 그 크기
+  const [sized, setSized] = useState(userSized);
+  useEffect(() => {
+    const el = fl.el;
+    if (!el || sized) return;
+    const fit = () => {
+      const top = el.getBoundingClientRect().top - el.scrollTop;
+      const uls = [...el.querySelectorAll("[data-testid=basket-aside] ul")];
+      let need = 0;
+      for (const ul of uls) {
+        const lis = [...ul.children] as HTMLElement[];
+        const third = lis[Math.min(2, lis.length - 1)];
+        need = Math.max(need, (third ? third.getBoundingClientRect().bottom : ul.getBoundingClientRect().top + 40) - top);
+      }
+      if (!uls.length) need = el.scrollHeight;
+      const h = Math.max(MIN_H, Math.min(window.innerHeight - 40, Math.ceil(need + 20)));
+      setSize((s0) => (Math.abs(s0.h - h) > 2 ? { ...s0, h } : s0));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    el.querySelectorAll("[data-testid=basket-aside]").forEach((a) => ro.observe(a));
+    return () => ro.disconnect();
+  }, [fl.el, sized]);
   const [hover, setHover] = useState(false);
   const [raised, setRaised] = useState(false); // 밖에서 끌어 오는 중(dragToBasket)
   useEffect(() => {
@@ -148,7 +172,7 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
       setSize(last);
       if (fl.moved && r) setFloatPos("basket-float", { x: dx < 0 ? r.left + (start.w - last.w) : r.left, y: dy ? r.top + (start.h - last.h) : r.top });
     };
-    const end = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", end); try { localStorage.setItem(SIZE_KEY, JSON.stringify(last)); } catch {} };
+    const end = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", end); setSized(true); try { localStorage.setItem(SIZE_KEY, JSON.stringify(last)); } catch {} };
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", end);
   };
   const edge = "absolute z-20";
@@ -179,7 +203,7 @@ export function FloatingBasket({ dragging, draggingOut, children }: { dragging?:
       setSize(last);
       if (fl.moved && r) setFloatPos("basket-float", { x: dx < 0 ? r.left + (start.w - last.w) : r.left, y: r.top + (start.h - last.h) });
     };
-    const end = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", end); try { localStorage.setItem(SIZE_KEY, JSON.stringify(last)); } catch {} };
+    const end = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", end); setSized(true); try { localStorage.setItem(SIZE_KEY, JSON.stringify(last)); } catch {} };
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", end);
   }
 }
