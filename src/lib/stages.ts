@@ -10,13 +10,13 @@ export const STAGES = [
 ] as const;
 
 /**
- * 3.5단계 「분석 준비」: 기존 단계 번호·id 는 그대로 두려고 STAGES 에 넣지 않고, 탭·표시용 TAB_STAGES 에만 3번과 4번 사이로 끼운다.
+ * (12/17 부터 TAB_STAGES 에서 빠짐 — 사전설문 튜토리얼로 이동) 3.5단계 「분석 준비」: 기존 단계 번호·id 는 그대로 두려고 STAGES 에 넣지 않고, 탭·표시용 TAB_STAGES 에만 3번과 4번 사이로 끼운다.
  * 선생님이 여닫는 단계가 아니라 늘 열려 있다(openStages 에 없어도 학생이 들어갈 수 있다).
  */
 export const PREP_STAGE = { key: "prep", label: "분석 준비", short: "준비", process: "생성하기", desc: "자료를 분석하기 전에 주제 통합적 읽기 슬라이드로 개념을 훑어봐요." } as const;
 export type StageKey = (typeof STAGES)[number]["key"] | "prep";
 export type StageDef = { key: StageKey; label: string; short: string; process: string; desc: string };
-export const TAB_STAGES: readonly StageDef[] = [...STAGES.slice(0, 3), PREP_STAGE, ...STAGES.slice(3)];
+export const TAB_STAGES: readonly StageDef[] = STAGES; // 3.5 는 12/17 에 1단계 사전설문 튜토리얼로 옮겼다(예전 링크·기록을 위해 PREP_STAGE·isStageKey 는 그대로)
 /** 단계 번호 표시: 3.5 는 소수, 나머지는 예전 그대로 */
 export const stageNum = (key: string): number | string => (key === PREP_STAGE.key ? "3.5" : STAGES.findIndex((s) => s.key === key) + 1);
 

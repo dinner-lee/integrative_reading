@@ -4,7 +4,7 @@ import { useUpdateMyPresence } from "./live";
 import { ArrowLeft, Check, ChevronDown, Lock } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { setLogStage, track } from "@/lib/client/logger";
 import { TAB_STAGES, stageNum, type StageDef, type StageKey } from "@/lib/stages";
@@ -24,7 +24,7 @@ import { WordDetailWindows } from "./analysis/WordDetail";
 import { SCAFFOLD_CONFIG } from "@/lib/scaffold-config";
 import { EXAMPLE_ME } from "@/lib/example-data";
 import { CollectStage } from "./stages/CollectStage";
-import { PrepStage } from "./stages/PrepStage";
+import { PrepMining } from "./stages/PrepMining";
 import { StageTutorial } from "./tutorial/StageTutorial";
 import { OrganizeStage } from "./stages/OrganizeStage";
 import { PlanStage } from "./stages/PlanStage";
@@ -80,8 +80,7 @@ export function StageShell({
   useEffect(() => {
     if (groupId) prefetchGroup(groupId, canEdit);
   }, [groupId, canEdit]);
-  // 3.5 「분석 준비」는 선생님이 여닫지 않고 늘 열려 있다
-  const openStages = useMemo(() => [...openStagesProp, "prep"], [openStagesProp]);
+  const openStages = openStagesProp;
   const stages = TAB_STAGES.filter((s) => !hideStages.includes(s.key));
   const firstOpen = stages.find((s) => openStages.includes(s.key))?.key ?? "plan";
   const [chosen, setStage] = useState<StageKey>(() => {
@@ -186,10 +185,11 @@ export function StageShell({
               {stage === "plan" && <PlanStage />}
               {stage === "collect" && <CollectStage />}
               {stage === "analyze" && (v2on ? <Analyze2Tabs /> : <AnalyzeStage />)}
-              {stage === "prep" && <PrepStage />}
               {stage === "organize" && <OrganizeStage />}
               {stage === "write" && <WriteStage />}
               {(stage === "presurvey" || stage === "postsurvey") && <SurveyStage stage={stage} />}
+              {/* 예전 3.5단계 「손으로 해 보는 텍스트 마이닝」: 튜토리얼 뒤 사전설문 아래에서 이어서 한다 */}
+              {stage === "presurvey" && <div className="mt-6"><PrepMining /></div>}
             </StageSpace></div>
           </motion.div>
         </AnimatePresence>

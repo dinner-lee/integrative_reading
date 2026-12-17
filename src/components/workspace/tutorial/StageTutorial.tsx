@@ -26,14 +26,16 @@ const write = (k: string, on: boolean) => { try { if (on) localStorage.setItem(k
 function Dog({ mood, typing }: { mood: Mood; typing: boolean }) {
   const frames = FRAMES[mood];
   const [f, setF] = useState(0);
+  const run = mood === "walk" || typing; // 걸을 땐 늘, 말할 땐 글자가 나오는 동안 두 장을 번갈아
   useEffect(() => {
-    if (frames.length < 2 || !typing) return;
+    if (frames.length < 2 || !run) return;
     const t = setInterval(() => setF((x) => (x + 1) % frames.length), 220);
     return () => clearInterval(t);
-  }, [mood, typing, frames.length]);
+  }, [run, frames.length]);
+  // 그림 8장은 모두 왼쪽(슬라이드 쪽)을 보게 뒤집어 두었다. 걷다 돌아올 때만 CSS 로 잠깐 오른쪽을 본다.
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={`/tutorial/dog/${frames[f % frames.length]}.png`} alt="" data-testid="tut-dog" data-mood={mood} draggable={false} className={`tut-dog ${mood === "walk" ? "tut-walk" : typing ? "tut-bob" : ""} h-40 w-40 select-none object-contain sm:h-52 sm:w-52`} />
+    <img src={`/tutorial/dog/${frames[f % frames.length]}.png`} alt="" data-testid="tut-dog" data-mood={mood} draggable={false} className={`tut-dog ${mood === "walk" ? "tut-flip" : ""} h-[110px] w-[110px] shrink-0 select-none object-contain md:h-[150px] md:w-[150px]`} style={{ marginBottom: "-3.5%" }} />
   );
 }
 
@@ -117,34 +119,36 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
   if (!open) return createPortal(reopen, document.body);
 
   return createPortal(
-    <div data-tutbox role="dialog" aria-modal="true" aria-label={`${tut.title} 튜토리얼`} ref={boxRef} className="tut-fade fixed inset-0 z-[80] grid place-items-center bg-black/55 p-3 print:hidden">
+    <div data-tutbox role="dialog" aria-modal="true" aria-label={`${tut.title} 튜토리얼`} ref={boxRef} className="tut-fade fixed inset-0 z-[80] overflow-y-auto bg-black/55 p-3 print:hidden">
       <style>{`
         .tut-ch{opacity:0;display:inline-block;animation:tutwave .55s ease-out forwards}
         @keyframes tutwave{0%{opacity:0;transform:translateY(7px)}55%{opacity:1;transform:translateY(-4px)}100%{opacity:1;transform:translateY(0)}}
-        .tut-bob{animation:tutbob .42s ease-in-out infinite alternate}
-        @keyframes tutbob{from{transform:translateY(0)}to{transform:translateY(-6px)}}
-        .tut-walk{animation:tutwalk 1.6s ease-in-out infinite alternate}
-        @keyframes tutwalk{from{transform:translateX(-14px) translateY(0)}50%{transform:translateX(0) translateY(-5px)}to{transform:translateX(14px) translateY(0)}}
+        .tut-grp{--walk:0px}
+        @media (min-width:768px){.tut-grp{--walk:min(28vw,340px)}}
+        .tut-go{animation:tutgo 6s ease-in-out infinite}
+        @keyframes tutgo{0%{transform:translateX(0)}45%{transform:translateX(calc(-1 * var(--walk)))}55%{transform:translateX(calc(-1 * var(--walk)))}100%{transform:translateX(0)}}
+        .tut-flip{animation:tutflip 6s step-end infinite}
+        @keyframes tutflip{0%{transform:scaleX(1)}50%{transform:scaleX(-1)}100%{transform:scaleX(1)}}
         .tut-fade{animation:tutfade .2s ease-out}
         @keyframes tutfade{from{opacity:0}to{opacity:1}}
-        @media (prefers-reduced-motion:reduce){.tut-ch,.tut-bob,.tut-walk,.tut-fade{animation:none;opacity:1}}
+        @media (prefers-reduced-motion:reduce){.tut-ch,.tut-go,.tut-flip,.tut-fade{animation:none;opacity:1}}
       `}</style>
-      <div className="flex max-h-full w-full max-w-5xl flex-col gap-3 overflow-y-auto rounded-2xl border border-line bg-surface p-3 shadow-2xl sm:p-4">
-        <div className="flex items-center justify-between gap-2">
+      {/* 위쪽 여백은 강아지가 창 윗변에 서 있을 자리. 화면이 낮으면 이 덮개가 스크롤된다 */}
+      <div className="relative mx-auto mt-[300px] w-[min(96vw,1240px)] rounded-2xl border border-line bg-surface p-3 shadow-2xl md:mt-[190px]">
+        <div className={`tut-grp absolute right-4 bottom-full flex flex-col items-end gap-1 md:flex-row md:items-end md:gap-2 ${line.mood === "walk" ? "tut-go" : ""}`} data-testid="tut-group">
+          <div className="relative mb-2 w-[min(88vw,560px)] rounded-2xl border border-line bg-surface p-3 text-[15px] leading-relaxed shadow-lg md:mb-8 md:w-[min(52vw,560px)]" data-testid="tut-bubble">
+            <Wave key={`${stage}-${i}-${fast}`} text={line.text} rate={rate} skip={fast} onDone={onDone} />
+            <span aria-hidden className="absolute -right-[7px] bottom-6 hidden h-3.5 w-3.5 rotate-45 border-r border-t border-line bg-surface md:block" />
+          </div>
+          <Dog key={line.mood} mood={line.mood} typing={typing} />
+        </div>
+        <div className="mb-2 flex items-center justify-between gap-2">
           <p className="text-sm font-semibold">🐶 엮이와 함께 · {tut.title} <span className="font-normal text-ink-3">{i + 1} / {total}</span></p>
           <button type="button" onClick={close} data-testid="tut-skip" className={`pressable rounded-full border px-3 py-1 text-sm ${seen ? "border-accent bg-accent/10 font-semibold text-accent" : "border-line text-ink-2"}`}>{seen ? "이미 봤어요 · 건너뛰기" : "건너뛰기"} <kbd className="text-[11px] text-ink-3">Esc</kbd></button>
         </div>
-        <div className="grid gap-3 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] md:items-center">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img key={line.slide} src={`/tutorial/slides/${line.slide}.jpg`} alt="수업 슬라이드" data-testid="tut-slide" className="tut-fade aspect-video w-full rounded-xl border border-line object-contain bg-surface-2" />
-          <div className="flex flex-col items-center gap-2 md:flex-row md:items-end md:gap-1">
-            <Dog key={line.mood} mood={line.mood} typing={typing} />
-            <div className="relative min-h-[7.5rem] w-full flex-1 rounded-2xl border border-line bg-surface-2 p-3 text-[15px] leading-relaxed" data-testid="tut-bubble">
-              <Wave key={`${stage}-${i}-${fast}`} text={line.text} rate={rate} skip={fast} onDone={onDone} />
-            </div>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img key={line.slide} src={`/tutorial/slides/${line.slide}.jpg`} alt="수업 슬라이드" data-testid="tut-slide" className="tut-fade mx-auto aspect-video w-full rounded-xl border border-line bg-surface-2 object-contain" />
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
           {last ? (
             <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" data-testid="tut-off" checked={off} onChange={(e) => setOff(e.target.checked)} /> 다음부터 보지 않기</label>
           ) : <span />}
