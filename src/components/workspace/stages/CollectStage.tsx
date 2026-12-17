@@ -46,7 +46,7 @@ export function CollectStage() {
   const scenario = QFT_CONTENT.find((item) => item.text === focus);
   const [flash, setFlash] = useState<string | null>(null);
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
-  const [push, setPush] = useState(0); // 오른쪽 떠 있는 창이 본문을 덮는 만큼 오른쪽을 비운다
+  const [push, setPush] = useState(0); // 떠 있는 창이 본문을 덮는 만큼 비운다(양수 오른쪽, 음수 왼쪽)
   const flashTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(flashTimer.current), []);
 
@@ -97,7 +97,7 @@ export function CollectStage() {
   });
 
   return (
-    <div ref={setColumn} className="mx-auto max-w-5xl transition-[padding] duration-200" style={{ paddingRight: push || undefined }}>
+    <div ref={setColumn} className="mx-auto max-w-5xl transition-[padding] duration-200" style={{ paddingRight: push > 0 ? push : undefined, paddingLeft: push < 0 ? -push : undefined }}>
       <CollectSidePanel plan={plan} scenario={scenario} focus={focus} questions={questions} materials={numbered} onJump={jump} menuProps={pick.menuProps} column={column} onPush={setPush} />
       <SectionTitle title="자료 모으기" desc="화제와 관련된 자료를 찾아 등록해요." />
       {canEdit ? (
@@ -209,7 +209,7 @@ export function CollectStage() {
                 </div>
               </div>
               <span onMouseDown={(e) => e.stopPropagation()}><SourceLink url={m.url} materialId={m.id} stage="collect" className="mt-1 -ml-2.5" /></span>
-              <p data-testid="collect-body" role="button" tabIndex={0} title="누르면 전체 보기" onClick={() => { if (!window.getSelection()?.toString()) setViewing(m); }} onKeyDown={(e) => { if (e.key === "Enter") setViewing(m); }} className="mt-2 line-clamp-3 cursor-pointer rounded text-sm leading-relaxed text-ink-2 hover:bg-accent/5">{previewSnippet(m.content, words).text ? hlSegments(previewSnippet(m.content, words).text, words).map((part, i) => part.word ? <mark key={i} className="bg-accent/15 rounded px-0.5">{part.text}</mark> : part.text) : <span className="text-ink-3">본문이 꼬리말뿐이에요. 원본 사이트로 이동해서 확인해요.</span>}</p>
+              <p data-testid="collect-body" role="button" tabIndex={0} title="누르면 전체 보기" onClick={() => { if (!window.getSelection()?.toString()) setViewing(m); }} onKeyDown={(e) => { if (e.key === "Enter") setViewing(m); }} className="mt-2 line-clamp-3 cursor-pointer rounded text-sm leading-relaxed text-ink-2 hover:bg-accent/5">{previewSnippet(m.content, words).text ? hlSegments(previewSnippet(m.content, words).text, words).map((part, i) => part.word ? <b key={i} className="font-extrabold text-ink">{part.text}</b> : part.text) : <span className="text-ink-3">본문이 꼬리말뿐이에요. 원본 사이트로 이동해서 확인해요.</span>}</p>
               <div className="mt-auto flex items-center justify-between pt-3 text-[13px] text-ink-3">
                 <span>
                   {m.author?.name ?? "이름 없음"}, {m.content.length.toLocaleString()}자

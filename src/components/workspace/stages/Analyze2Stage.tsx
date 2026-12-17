@@ -9,6 +9,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { api, ClientApiError } from "@/lib/client/api";
 import { track } from "@/lib/client/logger";
 import { useToast } from "../../toast";
+import { hlSegments } from "@/lib/news-search";
+import { focusWords } from "@/lib/tips";
 import { Button, Collapse, Modal, Notice, Segmented, Spinner, StepNum, clsx } from "../../ui";
 import { userKey, useRoomCtx, useGroupWord } from "../context";
 import { DraggableItem, useDragToDrop } from "../dnd";
@@ -41,7 +43,8 @@ export const BASKETS: { key: BasketKey; label: string; desc: string; tone: strin
   { key: "other", label: "↔ 다른 관점", desc: "반대되거나 다르게 보는 문장", tone: "border-accent/50" },
   { key: "more", label: "❓ 더 알아볼 것", desc: "궁금하거나 확인이 필요한 문장", tone: "border-warn/50" },
 ];
-export type Item = { own?: "own" | "ai"; basket: BasketKey; materialId: string; sentenceNumber: number; sentence: string; question: string; why: string; at: number };
+/** words: 그 문장을 찾을 때 쓴 낱말(카드에서 굵게). 예전 카드는 없을 수 있다 */
+export type Item = { own?: "own" | "ai"; basket: BasketKey; materialId: string; sentenceNumber: number; sentence: string; question: string; why: string; at: number; words?: string[] };
 export const PREFIX = "basket2:";
 const keyOf = (h: { materialId: string; sentenceNumber: number }) => `${PREFIX}${h.materialId}:${h.sentenceNumber}`;
 const CARDS = 8;
@@ -163,7 +166,7 @@ function Highlight({ text, words }: { text: string; words: string[] }) {
     const re = new RegExp(`(${ws.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
     return text.split(re);
   }, [text, words]);
-  return <>{parts.map((p, i) => (i % 2 ? <mark key={i} className="rounded bg-warn-soft px-0.5 text-ink">{p}</mark> : <span key={i}>{p}</span>))}</>;
+  return <>{parts.map((p, i) => (i % 2 ? <b key={i} className="font-extrabold text-ink">{p}</b> : <span key={i}>{p}</span>))}</>; // 검색 낱말은 굵게(12/17 사장님)
 }
 
 /** 원문에서 그 문장 바로 앞뒤 */
@@ -196,7 +199,7 @@ function useBasketPut(baskets: ReturnType<typeof useBaskets>, question: string |
         track("analyze2.unput", { materialId: hit.materialId, sentenceNumber: hit.sentenceNumber, basket }, { stage: "analyze" });
         return;
       }
-      baskets.write(key, { basket, materialId: hit.materialId, sentenceNumber: hit.sentenceNumber, sentence: hit.sentence, question: prev?.question ?? question ?? "", why: prev?.why ?? "", at: Date.now() });
+      baskets.write(key, { basket, materialId: hit.materialId, sentenceNumber: hit.sentenceNumber, sentence: hit.sentence, question: prev?.question ?? question ?? "", why: prev?.why ?? "", at: Date.now(), words: hit.sharedWords?.length ? hit.sharedWords : prev?.words });
       if (basket === "use") markSelected(hit.materialId, prev?.why ?? "");
       track("analyze2.put", { materialId: hit.materialId, sentenceNumber: hit.sentenceNumber, basket, from: prev?.basket ?? null }, { stage: "analyze" });
     },
@@ -293,6 +296,8 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
   }, [baskets]);
 
   const items = Object.entries(baskets.items ?? {});
+  const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null); // 바구니 카드 오른쪽 클릭 메뉴
+  const [editing, setEditing] = useState<string | null>(null);
   const useCount = items.filter(([, it]) => it.basket === "use").length;
 
   if (!materials || !ready) {
@@ -390,10 +395,23 @@ export function Analyze2Stage({ refresh = 0 }: { refresh?: number }) {
       <MaterialDetail material={viewing} onClose={() => setViewing(null)} stage="analyze" highlight={viewHl} words={viewWords} />
 
       {/* 낱말 지도는 오른쪽 아래 떠 있는 창(PIP) — StageShell 에 한 번만 떠 있어 단계를 오가도 그대로(③은 문장 카드만) */}
+      {menu && baskets.items?.[menu.key] ? <BasketMenu at={menu} item={baskets.items[menu.key]} items={baskets.items} onClose={() => setMenu(null)}
+        onEdit={() => setEditing(menu.key)}
+        onCopy={(it) => { const k = baskets.putText(it.sentence, it.basket, "own", it.question); toast({ message: "내 문장으로 복제했어요. 고쳐 써 보세요." }); setEditing(k); }}
+        onMove={(other) => { const a = baskets.items![menu.key], b = baskets.items![other]; void baskets.write(menu.key, { ...a, at: b.at }); void baskets.write(other, { ...b, at: a.at }); }}
+        onDelete={() => { void baskets.write(menu.key, null); toast({ message: "바구니에서 뺐어요.", action: { label: "되살리기", onClick: () => { void baskets.back(); } } }); }} /> : null}
       <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
         <BasketPanel items={items} status={baskets.status} onUndo={baskets.back} dragging={!!drag.dragging} over={drag.over} className="max-lg:order-last lg:sticky lg:top-24 lg:self-start" renderItem={(key, it) => <div className="relative rounded-xl bg-surface p-2.5 pr-8 text-[13px] shadow-sm">
           <button type="button" aria-label="바구니에서 빼기" title="바구니에서 빼기" onClick={() => baskets.write(key, null)} className="pressable absolute right-1.5 top-1.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-ink-3 hover:bg-paper-2 hover:text-ink"><X size={13} /></button>
-          <p className="leading-snug">{it.sentence}</p>
+          {editing === key ? (
+            <textarea autoFocus defaultValue={it.sentence} data-testid="basket-edit" rows={3} className="w-full resize-y rounded-lg border border-accent bg-surface-2 p-1.5 text-[13px] leading-snug"
+              onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== it.sentence) baskets.write(key, { ...it, sentence: v }); setEditing(null); }}
+              onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setEditing(null); } if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.target as HTMLTextAreaElement).blur(); }} />
+          ) : (
+            <p className="cursor-context-menu leading-snug" title="오른쪽 클릭: 고치기·복제·순서 옮기기·지우기" onContextMenu={(e) => { e.preventDefault(); setMenu({ key, x: e.clientX, y: e.clientY }); }}>
+              {hlSegments(it.sentence, it.words?.length ? it.words : focusWords(it.question)).map((g, k) => g.word ? <b key={k} className="font-extrabold">{g.text}</b> : g.text)}
+            </p>
+          )}
           <p className="mt-1 text-[11.5px] text-ink-3">{it.own ? (it.own === "own" ? "✍️ 내가 쓴 문장" : "🤖 AI 예시 문장(내 말로 고쳐 써요)") : byId.get(it.materialId)?.title ?? "지운 자료"}</p>
           <WhyInput value={it.why} onSave={(why) => baskets.write(key, { ...it, why })} />
           <div className="mt-1.5"><BasketPicker small options={BASKETS} value={it.basket} onPick={(o) => baskets.write(key, o === it.basket ? null : { ...it, basket: o, at: Date.now() })} /></div>
@@ -610,6 +628,29 @@ function Similar({ hit, placedOf, onPut, onDetail, drag, byId, list, hitsByKey }
           })}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** 바구니 카드 오른쪽 클릭 메뉴: 고치기 · 복제(내 문장으로) · 위로/아래로(같은 바구니 안 순서) · 지우기(되살리기). Esc·바깥 누르면 닫힘 */
+function BasketMenu({ at, item, items, onClose, onEdit, onCopy, onMove, onDelete }: { at: { key: string; x: number; y: number }; item: Item; items: Record<string, Item>; onClose: () => void; onEdit: () => void; onCopy: (it: Item) => void; onMove: (otherKey: string) => void; onDelete: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const c = () => onClose();
+    window.addEventListener("keydown", k); window.addEventListener("pointerdown", c); window.addEventListener("scroll", c, true);
+    return () => { window.removeEventListener("keydown", k); window.removeEventListener("pointerdown", c); window.removeEventListener("scroll", c, true); };
+  }, [onClose]);
+  const same = Object.entries(items).filter(([, it]) => it.basket === item.basket).sort((a, z) => a[1].at - z[1].at).map(([k]) => k);
+  const idx = same.indexOf(at.key);
+  const row = "flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-1.5 text-left text-[13px] hover:bg-paper-2 disabled:cursor-default disabled:opacity-40";
+  const act = (f: () => void) => () => { f(); onClose(); };
+  return (
+    <div role="menu" data-testid="basket-menu" onPointerDown={(e) => e.stopPropagation()} className="fixed z-[90] min-w-[170px] rounded-xl border border-line bg-surface p-1 shadow-xl" style={{ left: Math.min(at.x, window.innerWidth - 190), top: Math.min(at.y, window.innerHeight - 230) }}>
+      <button type="button" role="menuitem" className={row} onClick={act(onEdit)}>✏️ 고치기</button>
+      <button type="button" role="menuitem" className={row} onClick={act(() => onCopy(item))}>📄 복제(내 문장으로)</button>
+      <button type="button" role="menuitem" className={row} disabled={idx <= 0} onClick={act(() => onMove(same[idx - 1]))}>⬆️ 위로</button>
+      <button type="button" role="menuitem" className={row} disabled={idx < 0 || idx >= same.length - 1} onClick={act(() => onMove(same[idx + 1]))}>⬇️ 아래로</button>
+      <button type="button" role="menuitem" className={clsx(row, "text-bad")} onClick={act(onDelete)}>🗑️ 지우기</button>
     </div>
   );
 }

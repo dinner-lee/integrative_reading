@@ -13,7 +13,8 @@ import { FLOAT_RESET } from "./useFloatDrag";
 import type { Material } from "./types";
 
 /*
- * 자료 모으기 오른쪽 떠 있는 창: 위 = 우리 글 계획(짧게), 아래 = 모은 자료 목록(누르면 그 카드로).
+ * 자료 모으기 떠 있는 창(기본 자리 왼쪽 위 — 12/17 사장님): 위 = 우리 글 계획(짧게), 아래 = 모은 자료 목록(누르면 그 카드로).
+ * 「고른 주제」 줄을 누르면 접혀서 창 제목 + 주제 + 내 계획 질문 1번만 남는다(접힘 상태도 기억).
  * 낱말 지도 창과 같은 방식 — 머리를 끌면 이동, 왼쪽·아래 가장자리와 왼쪽 아래 모서리로 크기 조절,
  * ▴ 접기(머리만), ✕ 닫기(화면 오른쪽 끝 세로 탭). 자리·크기·상태는 학생별로 이 브라우저에 기억한다.
  */
@@ -24,11 +25,9 @@ const MIN_H = 240;
 const DEFAULT_WIN = (): Win => {
   const W = typeof window !== "undefined" ? window.innerWidth : 1440;
   const H = typeof window !== "undefined" ? window.innerHeight : 900;
-  // 오른쪽 위 단계 체크리스트가 있으면 그 아래에서 시작(겹치지 않게). ponytail: 체크리스트를 접어도 다시 그릴 때까지는 그 자리
-  const c = typeof document !== "undefined" ? document.querySelector("[data-testid=checklist], [data-testid=checklist-pill]")?.getBoundingClientRect() : undefined;
-  // 아래 76px 는 오른쪽 아래 SchoolAI 단추 자리(창 밑에 깔리지 않게)
-  const t = c && c.left > W / 2 ? Math.round(c.bottom + 12) : 84;
-  return { r: 12, t, w: 320, h: Math.max(MIN_H, Math.min(640, H - t - 76)), mode: W < 768 ? "closed" : "win" /* 우리 글 계획은 처음부터 펼쳐 둔다(사장님 12/14). 휴대폰 폭만 오른쪽 탭으로 */ };
+  // 왼쪽 위에서 시작(오른쪽 아래는 낱말 지도 자리). 아래 76px 는 왼쪽 아래 단추들 자리
+  const t = 84, w = 320;
+  return { r: Math.max(0, W - w - 12), t, w, h: Math.max(MIN_H, Math.min(640, H - t - 76)), mode: W < 768 ? "closed" : "win" /* 우리 글 계획은 처음부터 펼쳐 둔다(사장님 12/14). 휴대폰 폭만 오른쪽 탭으로 */ };
 };
 function parseWin(raw: string): Win {
   try {
@@ -70,7 +69,7 @@ export function CollectSidePanel({ plan, scenario, focus, questions, materials, 
   onJump: (m: Material) => void;
   /** 오른쪽 클릭·길게 누르기 메뉴(카드와 같은 메뉴) */
   menuProps?: (m: Material) => object;
-  /** 본문 열 요소. 창이 오른쪽에서 이 열을 덮으면 그만큼 onPush(px) 로 알려 본문을 왼쪽으로 줄이게 한다 */
+  /** 본문 열 요소. 창이 이 열을 덮으면 그만큼 onPush(px) 로 알려 본문을 줄이게 한다(양수 = 오른쪽을, 음수 = 왼쪽을 비움) */
   column: HTMLElement | null;
   onPush: (px: number) => void;
 }) {
@@ -79,6 +78,9 @@ export function CollectSidePanel({ plan, scenario, focus, questions, materials, 
   const snap = useSyncExternalStore(subscribe, () => `${localStorage.getItem(key) ?? ""}\n${window.innerWidth}x${window.innerHeight}`, () => null);
   const [live, setLive] = useState<Win | null>(null);
   const [purposeOpen, setPurposeOpen] = useState(true);
+  const foldKey = `collectPanelPlanFold:${viewer.id}`;
+  const [planFold, setPlanFoldState] = useState(() => { try { return localStorage.getItem(foldKey) === "1"; } catch { return false; } });
+  const setPlanFold = (v: boolean) => { setPlanFoldState(v); try { localStorage.setItem(foldKey, v ? "1" : "0"); } catch {} };
   const [qOpen, setQOpen] = useState(true);
   const win = snap === null ? null : fit(live ?? parseWin(snap.split("\n")[0]));
   const setWin = (next: Win) => {
@@ -100,7 +102,10 @@ export function CollectSidePanel({ plan, scenario, focus, questions, materials, 
     if (!column || !win) return;
     const f = () => {
       const W = window.innerWidth, left = W - win.r - win.w, col = column.getBoundingClientRect();
-      onPush(win.mode === "closed" || W < 640 || left < col.left + col.width / 2 ? 0 : Math.max(0, Math.ceil(col.right - left + 12)));
+      if (win.mode === "closed" || W < 640) return onPush(0);
+      if (left >= col.left + col.width / 2) return onPush(Math.max(0, Math.ceil(col.right - left + 12)));
+      const right = left + win.w; // 왼쪽에 있으면 덮인 만큼 왼쪽을 비운다
+      onPush(right <= col.left + col.width / 2 ? -Math.max(0, Math.ceil(right + 12 - col.left)) : 0);
     };
     f();
     window.addEventListener("resize", f);
@@ -161,9 +166,9 @@ export function CollectSidePanel({ plan, scenario, focus, questions, materials, 
           exit={{ opacity: 0, x: 24 }}
           transition={{ duration: 0.2 }}
           className="fixed z-[45] rounded-2xl shadow-2xl"
-          style={{ right: win.r, top: win.t, width: win.w, height: fold ? "auto" : win.h }}
+          style={{ right: win.r, top: win.t, width: win.w, height: fold || planFold ? "auto" : win.h }}
         >
-          {!fold ? (
+          {!fold && !planFold ? (
             <>
               <div aria-hidden onPointerDown={drag("left")} className="absolute inset-y-4 -left-1.5 z-20 w-3 cursor-ew-resize" />
               <div aria-hidden onPointerDown={drag("bottom")} className="absolute inset-x-4 -bottom-1.5 z-20 h-3 cursor-ns-resize" />
@@ -179,8 +184,16 @@ export function CollectSidePanel({ plan, scenario, focus, questions, materials, 
             {!fold ? (
               <div className="flex min-h-0 flex-1 flex-col">
                 {/* 위: 계획 — 길면 이 칸만 스크롤 */}
-                <section data-testid="collect-panel-plan" className="max-h-[48%] shrink-0 space-y-1.5 overflow-auto border-b border-line px-3.5 py-3 text-[12.5px] leading-snug">
-                  <p className="truncate text-[14px] font-bold text-ink" title={plan?.topic || undefined}>{plan?.topic || none}</p>
+                <section data-testid="collect-panel-plan" className={clsx("shrink-0 space-y-1.5 overflow-auto px-3.5 py-3 text-[12.5px] leading-snug", !planFold && "max-h-[48%] border-b border-line")}>
+                  {/* 고른 주제 줄 = 접기 단추. 접으면 주제 + 내 계획 질문 1번만 */}
+                  <button type="button" data-testid="collect-panel-fold" onClick={() => setPlanFold(!planFold)} aria-expanded={!planFold} title={planFold ? "펼치기: 계획 전부와 모은 자료 보기" : "접기: 주제와 내 계획 질문 1번만 남기기"} className="flex w-full cursor-pointer items-center gap-2 rounded-lg text-left hover:bg-paper-2">
+                    <span className="min-w-0 flex-1 truncate text-[14px] font-bold text-ink" title={plan?.topic || undefined}>{plan?.topic || none}</span>
+                    <span className="flex shrink-0 items-center gap-0.5 rounded-full border border-accent bg-accent/10 px-2 py-0.5 text-[11.5px] font-semibold text-accent">{planFold ? <><ChevronDown size={13} /> 펼치기</> : <><ChevronUp size={13} /> 접기</>}</span>
+                  </button>
+                  {planFold ? (
+                    qs.length ? <p className="text-ink-2" data-testid="collect-panel-q1"><span className="font-semibold text-ink-3">내 계획 질문 1.</span> {qs[0]}</p> : <p className="text-ink-3">내 계획 질문을 아직 정하지 않았어요</p>
+                  ) : null}
+                  <Collapse open={!planFold}><div className="space-y-1.5">
                   <div className="flex items-start gap-1.5">
                     <span className="shrink-0 font-semibold text-ink-3">목적</span>
                     <button type="button" onClick={() => setPurposeOpen((v) => !v)} aria-expanded={purposeOpen} title={purposeOpen ? "접기" : plan?.purpose || undefined} className={clsx("min-w-0 flex-1 cursor-pointer text-left text-ink-2", !purposeOpen && "line-clamp-2")}>{plan?.purpose || none}</button>
@@ -203,8 +216,10 @@ export function CollectSidePanel({ plan, scenario, focus, questions, materials, 
                       </>
                     ) : <p className="text-ink-3">아직 정하지 않았어요</p>}
                   </div>
+                  </div></Collapse>
                 </section>
-                {/* 아래: 모은 자료 */}
+                {/* 아래: 모은 자료(계획을 접으면 같이 접힌다) */}
+                {planFold ? null : <>
                 <p className="shrink-0 px-3.5 pb-1 pt-2.5 text-[12px] font-semibold text-ink-3">모은 자료 {materials.length}개</p>
                 <ul data-testid="collect-panel-list" className="min-h-0 flex-1 space-y-0.5 overflow-auto px-1.5 pb-2">
                   {materials.length ? materials.map((m) => (
@@ -222,6 +237,7 @@ export function CollectSidePanel({ plan, scenario, focus, questions, materials, 
                     </li>
                   )) : <li className="px-2 py-3 text-[12px] text-ink-3">아직 모은 자료가 없어요.</li>}
                 </ul>
+                </>}
               </div>
             ) : null}
           </div>
