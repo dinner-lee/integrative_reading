@@ -159,8 +159,8 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
         .tut-ch{opacity:0;display:inline-block;animation:tutwave .6s ease-out forwards}
         @keyframes tutwave{0%{opacity:0;transform:translateY(.45em)}55%{opacity:1;transform:translateY(-.22em)}100%{opacity:1;transform:translateY(0)}}
         .tut-b{color:#C8643F;font-weight:800}
-        .tut-hl{position:absolute;border:3px solid #D97757;border-radius:12px;background:transparent;transition:left .35s ease,top .35s ease,width .35s ease,height .35s ease;pointer-events:none;box-shadow:0 0 0 9999px rgba(25,15,8,.16),0 0 0 0 rgba(217,119,87,0);animation:tutpulse 1.4s ease-in-out infinite}
-        @keyframes tutpulse{0%,100%{border-color:#D97757;box-shadow:0 0 0 9999px rgba(25,15,8,.16),0 0 0 0 rgba(217,119,87,0)}50%{border-color:#f08a5d;box-shadow:0 0 0 9999px rgba(25,15,8,.16),0 0 0 7px rgba(217,119,87,.45)}}
+        .tut-hl{position:absolute;border:3px solid #D97757;border-radius:12px;background:transparent;transition:left .35s ease,top .35s ease,width .35s ease,height .35s ease;pointer-events:none;box-shadow:0 0 0 9999px rgba(25,15,8,.09),0 0 0 0 rgba(217,119,87,0);animation:tutpulse 1.4s ease-in-out infinite}
+        @keyframes tutpulse{0%,100%{border-color:#D97757;box-shadow:0 0 0 9999px rgba(25,15,8,.09),0 0 0 0 rgba(217,119,87,0)}50%{border-color:#f08a5d;box-shadow:0 0 0 9999px rgba(25,15,8,.09),0 0 0 7px rgba(217,119,87,.45)}}
         .tut-ul{stroke-dasharray:1;stroke-dashoffset:1}
         .tut-on .tut-ul{animation:tutdraw .45s ease-out forwards;animation-delay:var(--d)}
         @keyframes tutdraw{to{stroke-dashoffset:0}}
@@ -197,7 +197,7 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
             </defs>
             <g filter="url(#tut-pencil)">
               {line.marks.flatMap((m, k) => pencil(m, i * 31 + k + 1).map((d, n, all) => (
-                <path key={`${k}-${n}`} className="tut-ul" pathLength={1} d={d} fill="none" stroke={n % 3 === 1 ? "#c92a2a" : "#e8383d"} strokeWidth={n % 3 === 0 ? 6 : n % 3 === 1 ? 4 : 2.6} strokeLinecap="round" strokeLinejoin="round" opacity={n % 3 === 0 ? 0.9 : 0.6}
+                <path key={`${k}-${n}`} className="tut-ul" pathLength={1} d={d} fill="none" stroke={n % 3 === 1 ? "#c92a2a" : "#e8383d"} strokeWidth={n % 3 === 0 ? 8.5 : n % 3 === 1 ? 6 : 4} strokeLinecap="round" strokeLinejoin="round" opacity={n % 3 === 0 ? 0.92 : 0.75}
                   style={{ ["--d" as string]: `${k * 0.45 + (n / all.length) * 0.35}s` }} />
               )))}
             </g>

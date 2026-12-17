@@ -1,4 +1,4 @@
-import type { MarkKind } from "./tutorials";
+import type { Mark } from "./tutorials";
 
 /**
  * 빨간 색연필로 손으로 그은 듯한 표시(12/17 사장님 참고 그림: 2~3겹, 살짝 떨림, 끝 날림, 한 번에 안 닫히고 겹쳐 그린 별·동그라미).
@@ -20,23 +20,26 @@ function strokes(make: (r: () => number, layer: number) => P[], seed: number, la
 
 function underline(x0: number, x1: number, y: number, r0: number) {
   return strokes((r, l) => {
-    const n = 14, pts: P[] = [], dy = (l - 1) * 2.6 + (r() - 0.5) * 2, slope = (r() - 0.5) * 6;
-    const a = x0 - 8 - r() * 10, b = x1 + 8 + r() * 14;
+    const n = 14, pts: P[] = [], dy = (l - 1) * 1.8 + (r() - 0.5) * 1.2, slope = (r() - 0.5) * 3;
+    const a = x0 - 2 - r() * 4, b = x1 + 1 + r() * 4;
     for (let k = 0; k <= n; k++) {
       const t = k / n;
       pts.push([a + (b - a) * t, y + dy + slope * t + Math.sin(t * 9 + r() * 3) * 0.9 + (r() - 0.5) * 1.2]);
     }
-    pts.push([b + 10 + r() * 8, y + dy + slope - 5 - r() * 5]); // 끝 날림
+    pts.push([b + 5 + r() * 3, y + dy + slope - 2 - r() * 2]); // 끝 날림
     return pts;
   }, r0);
 }
 
-function ellipse(cx: number, cy: number, rx: number, ry: number, r0: number) {
+/** 동그라미: 낱말 상자에 딱 맞는 둥근 고리(양 끝 반원)를 1바퀴 조금 넘게 — 옆 글자로 번지지 않게 */
+function loop(x0: number, y0: number, x1: number, y1: number, r0: number) {
   return strokes((r) => {
-    const pts: P[] = [], start = -2.2 + r() * 0.6, turns = 1.12 + r() * 0.15, n = 40, wob = 0.05;
+    const ry = (y1 - y0) / 2, cy = (y0 + y1) / 2, a0 = x0 + ry * 0.55, a1 = x1 - ry * 0.55, pts: P[] = [], n = 44, j = () => (r() - 0.5) * 1.6;
+    const turns = 1.1 + r() * 0.12, start = -0.6 + r() * 0.3;
     for (let k = 0; k <= n; k++) {
-      const a = start + (Math.PI * 2 * turns * k) / n, f = 1 + (r() - 0.5) * wob + (k / n) * 0.06;
-      pts.push([cx + Math.cos(a) * rx * f, cy + Math.sin(a) * ry * f]);
+      const t = start + (Math.PI * 2 * turns * k) / n, c = Math.cos(t), sn = Math.sin(t);
+      const ex = c >= 0 ? a1 + c * (x1 - a1) : a0 + c * (a0 - x0);
+      pts.push([ex + j(), cy + sn * ry * (1 + (k / n) * 0.05) + j()]);
     }
     return pts;
   }, r0, 2);
@@ -44,7 +47,7 @@ function ellipse(cx: number, cy: number, rx: number, ry: number, r0: number) {
 
 function box(x0: number, y0: number, x1: number, y1: number, r0: number) {
   return strokes((r) => {
-    const j = () => (r() - 0.5) * 5, o = 9;
+    const j = () => (r() - 0.5) * 2, o = 3;
     return [[x0 - o + j(), y0 + j()], [x1 + o + j(), y0 + j()], [x1 + j(), y0 - o + j()], [x1 + j(), y1 + o + j()], [x1 + o + j(), y1 + j()], [x0 - o + j(), y1 + j()], [x0 + j(), y1 + o + j()], [x0 + j(), y0 - o * 1.5 + j()]];
   }, r0, 2);
 }
@@ -79,16 +82,17 @@ function triangle(cx: number, cy: number, s: number, r0: number) {
   }, r0, 2);
 }
 
-/** [x,y,w,h](%) + 종류 → 그릴 선들(d 문자열) */
-export function pencil([x, y, w, h, kind]: [number, number, number, number, MarkKind], seed: number): string[] {
+/** 표시 하나 → 그릴 선들(d 문자열). 자리는 만들 때 슬라이드 잉크로 재서 글자와 안 겹치게 정해 두었다 */
+export function pencil([x, y, w, h, kind, sx, sy, ss]: Mark, seed: number): string[] {
   const x0 = (x / 100) * W, y0 = (y / 100) * H, x1 = ((x + w) / 100) * W, y1 = ((y + h) / 100) * H;
-  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hh = y1 - y0;
+  const cx = (sx / 100) * W, cy = (sy / 100) * H, s = ss;
+  const ul = () => underline(x0, x1, y1 + 9, seed);
   switch (kind) {
-    case "o": return ellipse(cx, cy, (x1 - x0) / 2 + 16, hh / 2 + 10, seed);
-    case "b": return box(x0 - 4, y0 - 4, x1 + 4, y1 + 4, seed);
-    case "s": return [...underline(x0, x1, y1 + 6, seed), ...star(x1 + hh * 1.0, y0 - hh * 0.05, Math.max(18, hh * 0.75), seed + 5)];
-    case "q": return [...underline(x0, x1, y1 + 6, seed), ...question(x1 + 10, y0 - hh * 0.2, Math.max(26, hh * 1.3), seed + 9)];
-    case "t": return [...underline(x0, x1, y1 + 6, seed), ...triangle(x1 + hh * 0.9, y0 + hh * 0.1, Math.max(13, hh * 0.55), seed + 7)];
-    default: return underline(x0, x1, y1 + 6, seed);
+    case "o": return loop(x0, y0, x1, y1, seed);
+    case "b": return box(x0, y0, x1, y1, seed);
+    case "s": return [...ul(), ...star(cx, cy, s, seed + 5)];
+    case "q": return [...ul(), ...question(cx - s * 0.5, cy - s, s * 2, seed + 9)];
+    case "t": return [...ul(), ...triangle(cx, cy, s * 0.85, seed + 7)];
+    default: return ul();
   }
 }
