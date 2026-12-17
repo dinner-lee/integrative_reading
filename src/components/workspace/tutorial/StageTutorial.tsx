@@ -11,6 +11,8 @@ import { TUTORIALS, type Mood } from "./tutorials";
 export const PINGPONG = [1, 2, 3, 4, 5, 4, 3, 2];
 /** 3.5단계 글자 속도와 같은 규칙: 42ms 마다 2글자 × 배속 → 글자 하나에 21/배속 ms */
 export const charMs = (rate: number) => 21 / rate;
+/** 튜토리얼 대사는 반 설정(3.5단계 배속)과 상관없이 늘 0.25배속(글자 하나 84ms) — 12/17 사장님 「대사 파도타기 0.25속도」 */
+export const TUT_RATE = 0.25;
 
 const keyOff = (uid: string, s: string) => `ws_tut_off_v1:${uid}:${s}`;
 const keySeen = (uid: string, s: string) => `ws_tut_seen_v1:${uid}:${s}`;
@@ -35,7 +37,7 @@ function Dog({ mood }: { mood: Mood }) {
   // 그림은 원본대로 왼쪽을 본다. 걷다 돌아올 때만 CSS 로 좌우 반전한다.
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={`/tutorial/dog/${mood}_${PINGPONG[f]}.png`} alt="" data-testid="tut-dog" data-mood={mood} draggable={false} className={`tut-dog h-[90px] w-[90px] select-none object-contain md:h-[150px] md:w-[150px] ${mood === "walk" ? "tut-flip" : ""}`} style={{ transform: "scaleX(var(--s))" }} />
+    <img src={`/tutorial/dog/${mood}_${PINGPONG[f]}.png`} alt="" data-testid="tut-dog" data-mood={mood} draggable={false} className={`tut-dog h-[80px] w-[80px] select-none object-contain md:h-[120px] md:w-[120px] ${mood === "walk" ? "tut-flip" : ""}`} style={{ transform: "scaleX(var(--s))" }} />
   );
 }
 
@@ -75,7 +77,8 @@ const subscribeNone = () => () => {};
 /**
  * 단계에 들어오면 슬라이드 그림과 함께 강아지 「엮이」가 슬라이드의 문장 요소를 하나씩 짚어 설명한다(배화 「사회적 영향」 첫 튜토리얼과 같은 큰 말풍선 모양).
  * ← → 로 넘기고, 「다음부터 보지 않기」는 마지막 대사에만 있고, 「건너뛰기」는 끝까지 한 번 본 사람에게만 보인다.
- * 한 장은 교사가 정한 시간(features.slideMinSec, 기본 5초) 동안 보여 준 뒤에야 다른 장으로 넘어간다.
+ * 한 장은 교사가 정한 시간(features.slideMinSec, 기본 3초) 동안 보여 준 뒤에야 다른 장으로 넘어간다.
+ * 교사 모드(「예시 보기」 창 = 교사의 「학생 화면으로 보기」, 시험 반 88888)에서는 시간 잠금과 건너뛰기 잠금이 풀린다.
  */
 export function StageTutorial({ stage }: { stage: StageKey }) {
   const { viewer, canEdit } = useRoomCtx();
@@ -88,14 +91,15 @@ export function StageTutorial({ stage }: { stage: StageKey }) {
 function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
   const tut = TUTORIALS[stage]!;
   const ctx = useRoomCtx();
-  const rate = ctx.me?.classroom.features?.prepTwRate ?? 0.25;
-  const minSec = ctx.me?.classroom.features?.slideMinSec ?? 5;
+  const rate = TUT_RATE;
+  const relaxed = uid === EXAMPLE_ME.id || !!ctx.me?.classroom.sandbox; // 교사 모드
+  const minSec = relaxed ? 0 : (ctx.me?.classroom.features?.slideMinSec ?? 3);
   const [open, setOpen] = useState(() => !read(keyOff(uid, stage)));
   const [i, setI] = useState(0);
   const [typing, setTyping] = useState(true);
   const [fast, setFast] = useState(false);
   const [off, setOff] = useState(() => read(keyOff(uid, stage)));
-  const [seen, setSeen] = useState(() => read(keySeen(uid, stage)));
+  const [seen, setSeen] = useState(() => relaxed || read(keySeen(uid, stage)));
   const [since, setSince] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
   const boxRef = useRef<HTMLDivElement>(null);
@@ -151,54 +155,77 @@ function TutorialBox({ stage, uid }: { stage: StageKey; uid: string }) {
 
   const [bx, by, bw, bh] = line.box;
   return createPortal(
-    <div data-tutbox role="dialog" aria-modal="true" aria-label={`${tut.title} 튜토리얼`} ref={boxRef} className="tut-fade fixed inset-0 z-[80] flex flex-col items-center gap-3 p-3 print:hidden" style={{ background: "rgba(30,20,12,.5)", backdropFilter: "blur(2.5px)" }}>
+    <div data-tutbox role="dialog" aria-modal="true" aria-label={`${tut.title} 튜토리얼`} ref={boxRef} className="tut-fade fixed inset-0 z-[80] flex flex-col items-center p-3 print:hidden" style={{ background: "rgba(30,20,12,.5)", backdropFilter: "blur(2.5px)" }}>
       <style>{`
-        .tut-ch{opacity:0;display:inline-block;animation:tutwave .55s ease-out forwards}
-        @keyframes tutwave{0%{opacity:0;transform:translateY(7px)}55%{opacity:1;transform:translateY(-4px)}100%{opacity:1;transform:translateY(0)}}
+        .tut-ch{opacity:0;display:inline-block;animation:tutwave .6s ease-out forwards}
+        @keyframes tutwave{0%{opacity:0;transform:translateY(.45em)}55%{opacity:1;transform:translateY(-.22em)}100%{opacity:1;transform:translateY(0)}}
         .tut-b{color:#C8643F;font-weight:800}
-        .tut-hl{position:absolute;border:3px solid #D97757;border-radius:12px;background:transparent;transition:left .35s ease,top .35s ease,width .35s ease,height .35s ease;animation:tutpulse 1.1s ease-in-out infinite;pointer-events:none}
-        @keyframes tutpulse{0%,100%{box-shadow:0 0 0 0 rgba(217,119,87,.55)}50%{box-shadow:0 0 0 8px rgba(217,119,87,0)}}
-        .tut-grp{--walk:0px;--dir:-1;--s:1}
-        @media (min-width:768px){.tut-grp{--walk:100px}}
-        .tut-go{animation:tutgo 7s ease-in-out infinite}
-        @keyframes tutgo{0%{transform:translateX(0)}45%{transform:translateX(calc(var(--dir) * var(--walk)))}55%{transform:translateX(calc(var(--dir) * var(--walk)))}100%{transform:translateX(0)}}
-        .tut-flip{animation:tutflip 7s step-end infinite}
-        @keyframes tutflip{0%{transform:scaleX(var(--s))}50%{transform:scaleX(calc(-1 * var(--s)))}100%{transform:scaleX(var(--s))}}
-        .tut-txt{font-size:clamp(19px,2.4dvh,24px);min-height:8.75em}
-        @media (max-width:767px){.tut-txt{font-size:16px;min-height:6em}}
+        .tut-hl{position:absolute;border:3px solid #D97757;border-radius:12px;background:transparent;transition:left .35s ease,top .35s ease,width .35s ease,height .35s ease;pointer-events:none}
+        .tut-on .tut-hl{animation:tutpulse 1.1s ease-in-out 3}
+        @keyframes tutpulse{0%,100%{box-shadow:0 0 0 0 rgba(217,119,87,.6)}50%{box-shadow:0 0 0 9px rgba(217,119,87,0)}}
+        .tut-ul{stroke-dasharray:1;stroke-dashoffset:1}
+        .tut-on .tut-ul{animation:tutdraw .7s ease-out forwards;animation-delay:var(--d)}
+        @keyframes tutdraw{to{stroke-dashoffset:0}}
+        .tut-hi{opacity:0}
+        .tut-on .tut-hi{animation:tuthi .5s ease-out forwards;animation-delay:var(--d)}
+        @keyframes tuthi{to{opacity:1}}
+        .tut-grp{--walk:0px}
+        @media (min-width:768px){.tut-grp{--walk:min(320px,40vw)}}
+        .tut-go{animation:tutgo 8s ease-in-out infinite}
+        @keyframes tutgo{0%{transform:translateX(0)}45%{transform:translateX(calc(-1 * var(--walk)))}55%{transform:translateX(calc(-1 * var(--walk)))}100%{transform:translateX(0)}}
+        .tut-flip{animation:tutflip 8s step-end infinite}
+        @keyframes tutflip{0%{transform:scaleX(1)}50%{transform:scaleX(-1)}100%{transform:scaleX(1)}}
+        .tut-bub{container-type:inline-size}
+        .tut-txt{font-size:clamp(17px,min(calc((100cqw - 76px) / 23.5),3dvh),40px);min-height:7em;line-height:1.65}
         .tut-fade{animation:tutfade .2s ease-out}
         @keyframes tutfade{from{opacity:0}to{opacity:1}}
-        @media (prefers-reduced-motion:reduce){.tut-ch,.tut-hl,.tut-go,.tut-flip,.tut-fade{animation:none;opacity:1}}
+        @media (prefers-reduced-motion:reduce){.tut-ch{animation:tutshow .01s forwards}.tut-hl,.tut-go,.tut-flip,.tut-fade{animation:none}.tut-ul,.tut-on .tut-ul{animation:none;stroke-dashoffset:0}.tut-hi,.tut-on .tut-hi{animation:none;opacity:1}}
+        @keyframes tutshow{to{opacity:1}}
       `}</style>
-      {/* 슬라이드: 위쪽 가운데에 크게. 말풍선이 차지하고 남은 자리를 다 쓴다(말풍선 글자가 커져도 겹치지 않게) */}
+      {/* 슬라이드: 위쪽 가운데에 크게. 아래 강아지 길·말풍선이 차지하고 남은 자리를 다 쓴다(강아지·글이 슬라이드를 가리지 않게) */}
       <div className="relative min-h-0 w-full flex-1" style={{ containerType: "size" }}>
-        <div className="absolute left-1/2 top-0 aspect-video -translate-x-1/2 overflow-hidden rounded-xl border border-white/30 bg-white shadow-2xl" style={{ width: "min(100cqw, 100cqh * 16 / 9, 1240px)" }}>
+        <div className={`absolute left-1/2 top-0 aspect-video -translate-x-1/2 overflow-hidden rounded-xl border border-white/30 bg-white shadow-2xl ${typing ? "" : "tut-on"}`} style={{ width: "min(100cqw, 100cqh * 16 / 9, 1240px)" }} data-testid="tut-slidebox">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img key={line.slide} src={`/tutorial/slides/${line.slide}.jpg`} alt="수업 슬라이드" data-testid="tut-slide" className="tut-fade block h-full w-full object-contain" />
+          {/* 대사가 다 나오면: 강조 상자 pulse + 핵심 낱말에 형광 칠과 빨간 색연필 밑줄이 그어진다 */}
+          <svg key={`m${i}`} className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden data-testid="tut-marks">
+            {line.marks.map(([mx, my, mw, mh], k) => {
+              const yb = my + mh + 0.6, d = `${k * 0.35}s`;
+              return (
+                <g key={k} style={{ ["--d" as string]: d }}>
+                  <rect className="tut-hi" x={mx - 0.3} y={my - 0.2} width={mw + 0.6} height={mh + 0.4} rx={0.6} fill="rgba(255,214,0,.32)" />
+                  <path className="tut-ul" pathLength={1} d={`M${mx - 0.4},${yb + 0.35} Q${mx + mw * 0.3},${yb - 0.45} ${mx + mw * 0.55},${yb + 0.05} T${mx + mw + 0.5},${yb - 0.3}`} fill="none" stroke="#e03131" strokeWidth={3.2} strokeLinecap="round" opacity={0.85} vectorEffect="non-scaling-stroke" />
+                  <path className="tut-ul" pathLength={1} d={`M${mx - 0.2},${yb + 0.75} Q${mx + mw * 0.45},${yb + 0.15} ${mx + mw * 0.7},${yb + 0.55} T${mx + mw + 0.2},${yb + 0.25}`} fill="none" stroke="#c92a2a" strokeWidth={1.6} strokeLinecap="round" opacity={0.55} vectorEffect="non-scaling-stroke" />
+                </g>
+              );
+            })}
+          </svg>
           <div data-testid="tut-box" className="tut-hl" style={{ left: `${bx}%`, top: `${by}%`, width: `${bw}%`, height: `${bh}%` }} />
         </div>
       </div>
-      {/* 말풍선(대사창): 배화 사회적 영향 튜토리얼과 같은 모양 — 흰 바탕·주황 테두리·큰 글자, 단추는 말풍선 안.
-          강아지는 말풍선 안 오른쪽 아래 칸에 아래 테두리를 딛고 선다(슬라이드·글·단추를 가리지 않게). 걸을 땐 그 칸 안에서 좌우로 오간다 */}
-      <div className="relative w-[min(980px,100%)] shrink-0">
-        <div className="flex gap-3 rounded-2xl border-2 bg-white px-5 pt-3 text-[#2a2118] shadow-2xl max-md:px-3" style={{ borderColor: "#D97757" }} data-testid="tut-bubble">
-          <div className="min-w-0 flex-1 pb-3" data-testid="tut-main">
-            <p className="flex items-center gap-2 text-[15px] font-bold" style={{ color: "#C8643F" }}>🐶 엮이 · {tut.title} <span className="font-normal text-[#6b5d52]">{i + 1} / {total}</span></p>
-            <div className="tut-txt my-2 leading-[1.75]">
-              <Wave key={`${stage}-${i}-${fast}`} text={line.text} rate={rate} skip={fast} onDone={onDone} />
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {last ? <label className="flex cursor-pointer items-center gap-2 text-sm text-[#6b5d52]"><input type="checkbox" data-testid="tut-off" checked={off} onChange={(e) => setOff(e.target.checked)} /> 다음부터 보지 않기</label> : null}
-              <span className="flex-1" />
-              {seen ? <button type="button" onClick={close} data-testid="tut-skip" className="pressable rounded-full border px-4 py-2 text-sm font-semibold" style={{ borderColor: "#D97757", color: "#C8643F", background: "#fff4ee" }}>이미 봤어요 · 건너뛰기 <kbd className="text-[11px] opacity-70">Esc</kbd></button> : null}
-              <button type="button" onClick={() => go(i - 1)} disabled={i === 0} data-testid="tut-prev" className="pressable rounded-full border border-[#d8cfc6] px-5 py-2 text-[15px] disabled:opacity-40">◀ 이전 <kbd className="text-[11px] opacity-60">←</kbd></button>
-              <button type="button" data-tut-next data-testid="tut-next" onClick={advance} disabled={!typing && wait > 0} className="pressable rounded-full px-5 py-2 text-[15px] font-bold text-white disabled:opacity-60" style={{ background: "#D97757" }}>{!typing && wait > 0 ? `조금만 더 봐요 (${wait})` : last ? "시작하기 ▶" : "다음 ▶"} <kbd className="text-[11px] opacity-80">→</kbd></button>
-            </div>
+      {/* 강아지 길: 말풍선 윗변 위. 강아지는 말풍선 오른쪽 위 모서리에 서 있고, 걸을 땐 이 윗변 위를 좌우로 오간다(슬라이드와는 이 길만큼 떨어져 있다) */}
+      <div className="relative h-[80px] w-[min(980px,100%)] shrink-0 md:h-[120px]" data-testid="tut-lane" aria-hidden>
+        <div className={`tut-grp absolute bottom-0 right-4 ${line.mood === "walk" ? "tut-go" : ""}`} data-testid="tut-group">
+          <Dog key={line.mood} mood={line.mood} />
+        </div>
+      </div>
+      {/* 말풍선(대사창): 배화 사회적 영향 튜토리얼과 같은 모양 — 흰 바탕·주황 테두리, 단추는 말풍선 안. 오른쪽 위 꼬리가 강아지를 가리킨다 */}
+      <div className="tut-bub relative w-[min(980px,100%)] shrink-0">
+        <svg className="pointer-events-none absolute -top-[20px] right-[100px] h-[22px] w-[34px] md:right-[140px]" viewBox="0 0 34 22" aria-hidden data-testid="tut-tail">
+          <path d="M2,21 L22,1 L30,21" fill="#fff" stroke="#D97757" strokeWidth={2} strokeLinejoin="round" />
+          <rect x={3.5} y={19.5} width={25} height={4} fill="#fff" />
+        </svg>
+        <div className="rounded-2xl border-2 bg-white pb-3 pl-10 pr-7 pt-3 text-[#2a2118] shadow-2xl max-md:pl-4 max-md:pr-3" style={{ borderColor: "#D97757" }} data-testid="tut-bubble">
+          <p className="flex items-center gap-2 text-[15px] font-bold" style={{ color: "#C8643F" }}>🐶 엮이 · {tut.title} <span className="font-normal text-[#6b5d52]">{i + 1} / {total}</span>{relaxed ? <span className="rounded-full bg-[#fff4ee] px-2 text-[12px] font-semibold">교사 모드 · 잠금 해제</span> : null}</p>
+          <div className="tut-txt my-2">
+            <Wave key={`${stage}-${i}-${fast}`} text={line.text} rate={rate} skip={fast} onDone={onDone} />
           </div>
-          <div className="relative w-[90px] shrink-0 self-stretch md:w-[250px]" data-testid="tut-dogcol" aria-hidden>
-            <div className={`tut-grp absolute bottom-0 right-0 ${line.mood === "walk" ? "tut-go" : ""}`} data-testid="tut-group">
-              <Dog key={line.mood} mood={line.mood} />
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {last ? <label className="flex cursor-pointer items-center gap-2 text-sm text-[#6b5d52]"><input type="checkbox" data-testid="tut-off" checked={off} onChange={(e) => setOff(e.target.checked)} /> 다음부터 보지 않기</label> : null}
+            <span className="flex-1" />
+            {seen ? <button type="button" onClick={close} data-testid="tut-skip" className="pressable rounded-full border px-4 py-2 text-sm font-semibold" style={{ borderColor: "#D97757", color: "#C8643F", background: "#fff4ee" }}>이미 봤어요 · 건너뛰기 <kbd className="text-[11px] opacity-70">Esc</kbd></button> : null}
+            <button type="button" onClick={() => go(i - 1)} disabled={i === 0} data-testid="tut-prev" className="pressable rounded-full border border-[#d8cfc6] px-5 py-2 text-[15px] disabled:opacity-40">◀ 이전 <kbd className="text-[11px] opacity-60">←</kbd></button>
+            <button type="button" data-tut-next data-testid="tut-next" onClick={advance} disabled={!typing && wait > 0} className="pressable rounded-full px-5 py-2 text-[15px] font-bold text-white disabled:opacity-60" style={{ background: "#D97757" }}>{!typing && wait > 0 ? `조금만 더 봐요 (${wait})` : last ? "시작하기 ▶" : "다음 ▶"} <kbd className="text-[11px] opacity-80">→</kbd></button>
           </div>
         </div>
       </div>

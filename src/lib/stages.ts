@@ -88,7 +88,7 @@ export function normalizeStageModes(v: unknown): StageModes {
 
 /** 반마다 선생님이 켜는 기능. 기본은 모두 꺼짐(빠졌거나 true 가 아니면 꺼짐) */
 export type PrepTwRate = 0.25 | 0.5 | 0.75 | 1;
-/** slideMinSec: 튜토리얼 슬라이드 한 장을 최소 몇 초 보여 줄지(0~60, 기본 5) */
+/** slideMinSec: 튜토리얼 슬라이드 한 장을 최소 몇 초 보여 줄지(0~60, 기본 3) */
 export type Features = { aiSentences: boolean; deepMining: boolean; prepTwRate: PrepTwRate; slideMinSec: number };
 export const FEATURE_LIST = [
   { key: "aiSentences", label: "AI 예시 문장", desc: "문장 만들기에서 AI가 고른 낱말로 예시 문장을 여러 개 만들어 줘요. 꺼 두면 학생은 자료 문장·직접 쓰기·다듬기만 써요." },
@@ -97,7 +97,7 @@ export const FEATURE_LIST = [
 export function normalizeFeatures(v: unknown): Features {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const prepTwRate = o.prepTwRate === 0.5 || o.prepTwRate === 0.75 || o.prepTwRate === 1 ? o.prepTwRate : 0.25;
-  const slideMinSec = typeof o.slideMinSec === "number" && Number.isFinite(o.slideMinSec) ? Math.min(60, Math.max(0, Math.round(o.slideMinSec))) : 5;
+  const slideMinSec = typeof o.slideMinSec === "number" && Number.isFinite(o.slideMinSec) ? Math.min(60, Math.max(0, Math.round(o.slideMinSec))) : 3;
   return { aiSentences: o.aiSentences === true, deepMining: o.deepMining === true, prepTwRate, slideMinSec };
 }
 /** 꺼진 기능 자리에 학생에게 보이는 말 */

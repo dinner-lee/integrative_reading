@@ -194,6 +194,8 @@ export function TeacherShell({ teacher, children }: { teacher: { name: string; e
           <span className="block truncate text-[13px] font-semibold">{teacher.name} 선생님</span>
           <span className="block truncate text-[11.5px] text-ink-3">{teacher.email}</span>
         </p>
+        {/* 학생 작업 화면 미리보기: 가상 예시 창(저장 없음)을 튜토리얼과 함께 연다. 교사 모드라 슬라이드 시간·건너뛰기 잠금이 풀려 있다 */}
+        <a href="/workspace/example?stage=presurvey&tut=1" target="_blank" rel="noopener" data-testid="teacher-student-view" className="pressable flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-[13px] font-semibold text-ink-2 hover:bg-paper-2 hover:text-ink">🎒 학생 화면으로 보기</a>
         <div className="flex items-center justify-between gap-2">
         <ThemeToggle />
         <button
