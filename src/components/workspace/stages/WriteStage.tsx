@@ -18,6 +18,9 @@ import { DocTitle } from "../write/DocTitle";
 import { DraftEditor } from "../write/DraftEditor";
 import { KoToolbar } from "../write/KoToolbar";
 import { RefSidebar } from "../write/RefSidebar";
+import { BasketPanel, FloatingBasket, useWideScreen } from "./BasketPanel";
+import { useBasketItems } from "./BasketEvidence";
+import { CopyButton } from "../analysis/WordDetail";
 import { WrapTool } from "../write/WrapTool";
 import { setWriteBridge } from "../write/sentencePanel";
 import { useStorage } from "../live";
@@ -66,6 +69,9 @@ export function WriteStage() {
   const [active, setActive] = useState(tabs[0]?.key);
   const tab = tabs.find((t) => t.key === active) ?? tabs[0];
   const mine = useStorage((root) => (root.mySentences ?? []) as readonly MySentence[]);
+  // 표현하기에도 같은 문장 바구니(아래쪽 떠 있는 창, 자리 공유). 여기서는 보기·복사만 — 12/17 사장님
+  const wideBasket = useWideScreen();
+  const basketItems = useBasketItems(wideBasket && viewer.role === "student");
   const canBox = !!materials && !!tab?.editable && !!me?.classroom.sandbox && viewer.role === "student";
   useEffect(() => {
     setWriteBridge(canBox ? { editor, mine } : null);
@@ -93,6 +99,14 @@ export function WriteStage() {
   }
 
   return (
+    <>
+    {wideBasket && basketItems.length ? <FloatingBasket><BasketPanel wide items={basketItems} className="rounded-t-none" renderItem={(key, it) => (
+      <div data-own={it.own || undefined} className={clsx("relative rounded-xl p-2.5 text-[13px] shadow-sm", it.own ? "border-2 border-dashed border-[#D97757] bg-[#fff7f2] pt-6" : "bg-surface")}>
+        {it.own ? <span className="absolute right-2 top-1.5 rounded-full bg-[#D97757] px-2 py-0.5 text-[10.5px] font-bold text-white">{it.own === "own" ? "직접 만든 문장" : "AI 예시 → 내 말로"}</span> : null}
+        <p className="select-text leading-snug">{it.sentence}</p>
+        <div className="mt-1 flex items-center gap-2 text-[11.5px] text-ink-3"><span className="min-w-0 flex-1 truncate">{it.own ? "" : materials.find((m) => m.id === it.materialId)?.title ?? ""}</span><CopyButton text={it.sentence} /></div>
+      </div>
+    )} /></FloatingBasket> : null}
     <div ref={cardRef} className="card overflow-clip">
       <div className="flex min-h-[calc(100dvh-140px)]">
         {!mobile ? (
@@ -212,5 +226,6 @@ export function WriteStage() {
         </section>
       </div>
     </div>
+    </>
   );
 }

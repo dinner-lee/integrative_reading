@@ -21,6 +21,7 @@ import { useRoomCtx, useGroupWord } from "../context";
 import { Discussion } from "../Discussion";
 import { OutlineEvidence } from "../write/OutlineEvidence";
 import { BasketCards, useBasketItems } from "./BasketEvidence";
+import { FloatingBasket, useWideScreen } from "./BasketPanel";
 import { PairBoard } from "./PairBoard";
 import { PREFIX, type Item } from "./Analyze2Stage";
 import { DraggableItem, dropClass, useDragToDrop } from "../dnd";
@@ -134,6 +135,7 @@ function OutlineStage() {
   const byId = useMemo(() => new Map((materials ?? []).map((m) => [m.id, m])), [materials]);
   // 분석하기 2.0: 바구니 문장 카드를 그대로 왼쪽에 (1.0이면 빈 목록 → 지금처럼 묶음별 자료)
   const basket = useBasketItems(SCAFFOLD_CONFIG.analyzeV2 && viewer.role === "student");
+  const wideBasket = useWideScreen(); // 넓은 화면: 자료·문장 바구니 칸은 아래쪽 떠 있는 창
 
   const placedCount = useMemo(() => {
     const m = new Map<string, number>();
@@ -249,17 +251,12 @@ function OutlineStage() {
   const loose = materials.filter((m) => !inCluster.has(m.id) && !asCard.has(m.id)).map((m) => m.id);
   const groups = loose.length ? [...clusters, { id: "_loose", name: "묶음에 넣지 않은 자료", keywords: [], materialIds: loose }] : clusters;
 
-  return (
-    // @container: 왼쪽 안내 칸이 열리면 화면이 넓어도 쓸 폭이 좁아진다 → 화면 폭(lg)이 아니라 실제 폭으로 두 칸/한 칸을 정한다
-    <div className="@container mx-auto max-w-6xl">
-      <SectionTitle title="조직하기" desc="선정한 자료를 개요의 어느 칸에 쓸지 정해요. 왼쪽 자료를 오른쪽 칸으로 끌어다 놓아요." />
-      <PlanSummary className={gen.merged ? "mb-3" : "mb-8"} />
-      {gen.merged ? <p className="mb-8 text-[13px] text-ink-3">{gw === "모둠" ? "자료 모으기·분석하기를 각자 했어요. 모둠원 각자가 선정한 자료를 모아 보여 줘요." : "내가 선정한 자료를 모아 보여 줘요."}</p> : null}
-      <div className="grid gap-10 @[760px]:grid-cols-[300px_minmax(0,1fr)]">
-        {/* 끄는 카드가 오른쪽 개요 칸 밑으로 숨지 않게, 끄는 동안 이 칸을 위로 올린다 */}
-        <aside className={clsx("panel p-5 @[760px]:sticky @[760px]:top-24 @[760px]:self-start", dnd.dragging && "z-30")}>
+  // 넓은 화면: 자료·문장 바구니 칸은 아래쪽 넓은 떠 있는 창(분석하기·짝 맞추기와 자리 공유) — 12/17 사장님
+  // 끄는 카드가 오른쪽 개요 칸 밑으로 숨지 않게, 끄는 동안 이 칸을 위로 올린다
+  const materialsPanel = (
+        <aside className={clsx("panel p-5", wideBasket ? "rounded-t-none" : "@[760px]:sticky @[760px]:top-24 @[760px]:self-start", dnd.dragging && "z-30")}>
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="text-lg font-bold tracking-tight">자료</h2>
+            <h2 className="text-lg font-bold tracking-tight">🧺 문장 바구니 · 자료</h2>
             <Segmented
               size="sm"
               value={filter}
@@ -325,6 +322,16 @@ function OutlineStage() {
             </div>
           )}
         </aside>
+  );
+  return (
+    // @container: 왼쪽 안내 칸이 열리면 화면이 넓어도 쓸 폭이 좁아진다 → 화면 폭(lg)이 아니라 실제 폭으로 두 칸/한 칸을 정한다
+    <div className="@container mx-auto max-w-6xl">
+      <SectionTitle title="조직하기" desc="선정한 자료를 개요의 어느 칸에 쓸지 정해요. 왼쪽 자료를 오른쪽 칸으로 끌어다 놓아요." />
+      <PlanSummary className={gen.merged ? "mb-3" : "mb-8"} />
+      {gen.merged ? <p className="mb-8 text-[13px] text-ink-3">{gw === "모둠" ? "자료 모으기·분석하기를 각자 했어요. 모둠원 각자가 선정한 자료를 모아 보여 줘요." : "내가 선정한 자료를 모아 보여 줘요."}</p> : null}
+      {wideBasket ? <FloatingBasket dragging={!!dnd.dragging}>{materialsPanel}</FloatingBasket> : null}
+      <div className={clsx("grid gap-10", !wideBasket && "@[760px]:grid-cols-[300px_minmax(0,1fr)]")}>
+        {wideBasket ? null : materialsPanel}
 
         <section>
           <div className="mb-3 flex items-center justify-between gap-2">

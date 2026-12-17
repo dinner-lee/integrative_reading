@@ -17,6 +17,7 @@ import { useRoomCtx } from "../context";
 import { useMutation, useStorage } from "../live";
 import type { MatchHit } from "../MatchDisplay";
 import { BasketAddButton } from "../stages/BasketPicker";
+import { dragToBasket } from "../stages/BasketPanel";
 import { SourceLink } from "../SourceLink";
 import type { Material } from "../types";
 import { groupByWords } from "./shared";
@@ -571,7 +572,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
                           const id = `d:${key(e.hit)}`;
                           const sel = picks.includes(id);
                           return (
-                            <label key={id} className={clsx(PICK, sel ? pickedCls : idleCls)} data-choice="data" data-selected={sel || undefined}>
+                            <label key={id} className={clsx(PICK, sel ? pickedCls : idleCls)} data-choice="data" data-selected={sel || undefined} title="끌어서 문장 바구니 칸에 놓을 수 있어요" onPointerDown={(ev) => onPut && dragToBasket(ev, (b) => { if (placedOf?.(hitOf(e.hit)) !== b) onPut(hitOf(e.hit), b); })}>
                               <input type="checkbox" checked={sel} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
                               <span className="min-w-0 flex-1"><span className="block leading-relaxed"><Marked text={e.hit.sentence} words={e.words} /></span><span className="mt-1 block text-[11.5px] text-ink-3">{byId.get(e.hit.materialId)?.title ?? "자료"} · {e.hit.sentenceNumber}번째 문장 · 나온 낱말: {e.words.map((w) => w.text).join(", ")}</span><span className="mt-1 flex items-center gap-2"><SourceLink url={byId.get(e.hit.materialId)?.url} materialId={e.hit.materialId} stage="analyze" className="-ml-2 px-2 py-0.5 text-[12px]" /><CopyButton text={e.hit.sentence} />{rowBasket(e.hit)}</span></span>
                             </label>
@@ -593,7 +594,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
                 const id = `d:${key(h)}`;
                 const on = picks.includes(id);
                 return (
-                  <label key={key(h)} className={clsx(PICK, on ? pickedCls : idleCls)} data-choice="data" data-selected={on || undefined}>
+                  <label key={key(h)} className={clsx(PICK, on ? pickedCls : idleCls)} data-choice="data" data-selected={on || undefined} title="끌어서 문장 바구니 칸에 놓을 수 있어요" onPointerDown={(ev) => onPut && dragToBasket(ev, (b) => { if (placedOf?.(hitOf(h)) !== b) onPut(hitOf(h), b); })}>
                     <input type="checkbox" checked={on} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
                     <span className="min-w-0 flex-1"><span className="block leading-relaxed"><Marked text={h.sentence} words={words} /></span><span className="mt-1 block text-[11.5px] text-ink-3">{byId.get(h.materialId)?.title ?? "자료"} · {h.sentenceNumber}번째 문장</span><span className="mt-1 flex items-center gap-2"><SourceLink url={byId.get(h.materialId)?.url} materialId={h.materialId} stage="analyze" className="-ml-2 px-2 py-0.5 text-[12px]" /><CopyButton text={h.sentence} />{rowBasket(h)}</span></span>
                   </label>
@@ -625,7 +626,7 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
                   const id = `a:${ai.at}:${i}`;
                   const on = picks.includes(id);
                   return (
-                    <label key={i} className={clsx(PICK, on ? pickedCls : idleCls)} data-choice="ai" data-selected={on || undefined}>
+                    <label key={i} className={clsx(PICK, on ? pickedCls : idleCls)} data-choice="ai" data-selected={on || undefined} title="끌어서 문장 바구니 칸에 놓을 수 있어요" onPointerDown={(ev) => onPutText && dragToBasket(ev, (b) => { onPutText(s, b, "ai"); })}>
                       <input type="checkbox" checked={on} onChange={() => togglePick(id)} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[#D97757]" />
                       <span className="min-w-0 flex-1">{s} <span className="ml-1 inline-block whitespace-nowrap rounded-full border border-line px-2 py-0.5 align-middle text-[11px] text-ink-3" title={`AI(${ai.model})가 만든 예시예요`}>예시 · AI가 만든 문장</span></span>
                       <CopyButton text={s} /><span onClick={(e) => { e.preventDefault(); e.stopPropagation(); }} onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); }}><BasketAddButton options={baskets} value={aiPlaced[s]} onPick={(b) => { if (onPutText && aiPlaced[s] !== b) { onPutText(s, b, "ai"); setAiPlaced((v) => ({ ...v, [s]: b })); } }} /></span>

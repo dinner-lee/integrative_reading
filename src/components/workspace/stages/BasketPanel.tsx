@@ -89,3 +89,49 @@ export function flyToBasket(from: HTMLElement | null) {
   a.onfinish = () => ghost.remove();
   a.oncancel = () => ghost.remove();
 }
+
+/**
+ * 바구니 밖 카드(「관련 문장 보기」 창 등)를 끌어 문장 바구니 칸에 놓기(12/17 사장님).
+ * 6px 넘게 움직이면 끌기 시작 — 카드 모양이 손을 따라오고, 놓을 수 있는 칸(data-drop)은 테두리로 표시, 그 위면 더 강하게.
+ * 칸 가장자리 40px 에 머물면 바구니 창이 그쪽으로 스크롤된다. 놓으면 onDrop(칸 key). 끌지 않고 뗀 것은 원래 클릭 그대로.
+ */
+export function dragToBasket(e: React.PointerEvent, onDrop: (basket: string) => void) {
+  if (e.button !== 0 || (e.target as HTMLElement).closest("input, button, a, textarea")) return;
+  const card = e.currentTarget as HTMLElement;
+  const sx = e.clientX, sy = e.clientY;
+  let ghost: HTMLElement | null = null, over: HTMLElement | null = null, raf = 0;
+  const drops = () => [...document.querySelectorAll<HTMLElement>("[data-testid=basket-aside] [data-drop]")];
+  const scroller = () => document.querySelector<HTMLElement>("[data-testid=basket-float]") ?? document.querySelector<HTMLElement>("[data-testid=basket-aside]");
+  let last = { x: sx, y: sy };
+  const tick = () => { // 가장자리 자동 스크롤
+    const sc = scroller(); if (sc && ghost) { const r = sc.getBoundingClientRect(); if (last.x > r.left && last.x < r.right) { if (last.y < r.top + 40 && last.y > r.top - 10) sc.scrollTop -= 8; else if (last.y > r.bottom - 40 && last.y < r.bottom + 10) sc.scrollTop += 8; } }
+    raf = requestAnimationFrame(tick);
+  };
+  const move = (ev: PointerEvent) => {
+    last = { x: ev.clientX, y: ev.clientY };
+    if (!ghost) {
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6 || !drops().length) return;
+      const r = card.getBoundingClientRect();
+      ghost = card.cloneNode(true) as HTMLElement;
+      Object.assign(ghost.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${Math.min(r.width, 360)}px`, zIndex: "100", pointerEvents: "none", opacity: "0.9", boxShadow: "0 10px 28px rgba(0,0,0,.28)", borderRadius: "12px", background: "var(--surface, #fff)", transform: "rotate(-2deg)" });
+      document.body.appendChild(ghost);
+      document.documentElement.style.userSelect = "none";
+      drops().forEach((d) => d.parentElement?.classList.add("drop-pulse"));
+      raf = requestAnimationFrame(tick);
+    }
+    ghost.style.translate = `${ev.clientX - sx}px ${ev.clientY - sy}px`;
+    const hit = document.elementsFromPoint(ev.clientX, ev.clientY).find((el) => (el as HTMLElement).dataset?.drop) as HTMLElement | undefined;
+    if (hit !== over) { over?.parentElement?.classList.remove("drop-over"); over = hit ?? null; over?.parentElement?.classList.add("drop-over"); }
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
+    cancelAnimationFrame(raf);
+    if (!ghost) return;
+    ghost.remove(); document.documentElement.style.userSelect = "";
+    drops().forEach((d) => d.parentElement?.classList.remove("drop-pulse", "drop-over"));
+    const kill = (ev: MouseEvent) => { ev.stopPropagation(); ev.preventDefault(); };
+    window.addEventListener("click", kill, { capture: true, once: true }); setTimeout(() => window.removeEventListener("click", kill, true), 50);
+    if (over?.dataset.drop) onDrop(over.dataset.drop);
+  };
+  window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
+}
