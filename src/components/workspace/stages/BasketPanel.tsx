@@ -2,7 +2,7 @@
 
 import { Undo2 } from "lucide-react";
 import { AnimatePresence, motion, useAnimationControls } from "motion/react";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type Ref } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type Ref } from "react";
 import { useFloatDrag } from "../useFloatDrag";
 import { clsx, StepNum } from "../../ui";
 import { BASKETS, type BasketKey, type Item } from "./Analyze2Stage";
@@ -19,7 +19,34 @@ function BasketItem({ itemKey, pulse, children }: { itemKey: string; pulse: bool
   useEffect(() => { if (pulse && ref.current) { const r = ref.current.getBoundingClientRect(); if (r.top < 0 || r.bottom > window.innerHeight) ref.current.scrollIntoView({ block: "nearest", behavior: "smooth" }); } }, [pulse, itemKey]);
   return <motion.li ref={ref} layout initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0, boxShadow: pulse ? ["0 0 0 0 #D9775700", "0 0 0 3px #D97757, 0 0 14px #D97757", "0 0 0 0 #D9775700", "0 0 0 3px #D97757, 0 0 14px #D97757", "0 0 0 0 #D9775700"] : "0 0 0 0 #D9775700" }} exit={{ opacity: 0, height: 0 }} transition={{ layout: { duration: 0.2 }, opacity: { duration: 0.2 }, y: { duration: 0.2 }, boxShadow: { duration: 1 } }} className="rounded-xl">{children}</motion.li>;
 }
-export function BasketPanel({ items, status, onUndo, dragging, over, renderItem, className, asideRef, children, wide }: { /** 아래쪽 넓은 떠 있는 창: 세 칸을 나란히 */ wide?: boolean; items: [string, Item][]; status?: "" | "saving" | "saved" | "error"; onUndo?: () => unknown; dragging?: boolean; over?: string | null; renderItem: (key: string, item: Item) => ReactNode; className?: string; asideRef?: Ref<HTMLElement>; children?: ReactNode }) {
+/** 칸 순서(쓸 근거·다른 관점·더 알아볼 것): 이 브라우저에 학생별 저장. 모든 문장 바구니가 같이 쓴다 */
+const ORDER_KEY = "basketOrder:v1";
+const orderSubs = new Set<() => void>();
+const parseOrder = (raw: string | null): BasketKey[] => {
+  try { const v = JSON.parse(raw ?? "null") as BasketKey[] | null; if (Array.isArray(v) && v.length === BASKETS.length && BASKETS.every((b) => v.includes(b.key))) return v; } catch { /* 처음 순서 */ }
+  return BASKETS.map((b) => b.key);
+};
+const readOrder = () => parseOrder(typeof localStorage === "undefined" ? null : localStorage.getItem(ORDER_KEY));
+const orderHistory: BasketKey[][] = [];
+export function setBasketOrder(next: BasketKey[], record = true) {
+  if (record) orderHistory.push(readOrder());
+  try { localStorage.setItem(ORDER_KEY, JSON.stringify(next)); } catch { /* 저장이 막혀도 지금 화면은 바뀐다 */ }
+  orderSubs.forEach((f) => f());
+}
+/** 칸 순서 되돌리기(⌘Z). 되돌릴 것이 없으면 false */
+export function undoBasketOrder() { const prev = orderHistory.pop(); if (!prev) return false; setBasketOrder(prev, false); return true; }
+export function useBasketOrder() {
+  const raw = useSyncExternalStore((f) => { orderSubs.add(f); return () => { orderSubs.delete(f); }; }, () => localStorage.getItem(ORDER_KEY) ?? "", () => "");
+  return useMemo(() => parseOrder(raw || null).map((k) => BASKETS.find((b) => b.key === k)!), [raw]);
+}
+/** 칸 a 를 to 번째로 옮긴 순서(to = 옮긴 뒤 앞에서부터 자리) */
+export function moveKey(order: BasketKey[], a: BasketKey, to: number) {
+  const rest = order.filter((k) => k !== a);
+  rest.splice(Math.max(0, Math.min(rest.length, to)), 0, a);
+  return rest;
+}
+
+export function BasketPanel({ items, status, onUndo, dragging, over, renderItem, className, asideRef, children, wide }: { /** 아래쪽 넓은 떠 있는 창: 넓으면 세 칸 나란히, 좁으면 책갈피 탭 */ wide?: boolean; items: [string, Item][]; status?: "" | "saving" | "saved" | "error"; onUndo?: () => unknown; dragging?: boolean; over?: string | null; renderItem: (key: string, item: Item) => ReactNode; className?: string; asideRef?: Ref<HTMLElement>; children?: ReactNode }) {
   const [pulse, setPulse] = useState<string | null>(null);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -27,43 +54,120 @@ export function BasketPanel({ items, status, onUndo, dragging, over, renderItem,
     window.addEventListener("basket:added", added);
     return () => { clearTimeout(timer); window.removeEventListener("basket:added", added); };
   }, []);
-  return <aside ref={asideRef} aria-label="문장 바구니" data-testid="basket-aside" data-pair-materials={asideRef ? "" : undefined} className={clsx("space-y-3 rounded-3xl border-2 border-line-strong bg-paper-2/60 p-3 shadow-sm", className)}>
+  const order = useBasketOrder();
+  // 너비: 좁으면(560px 미만) 두루마리 폴더처럼 책갈피 탭 줄 + 고른 칸만
+  const [box, setBox] = useState<HTMLElement | null>(null);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    if (!box) return;
+    const ro = new ResizeObserver(() => setNarrow(box.offsetWidth < 560));
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [box]);
+  const [tab, setTab] = useState<BasketKey>(order[0].key);
+  // 칸 끌어 순서 바꾸기: 끄는 칸과 놓일 자리(그 칸 앞)를 점선으로
+  const [dragKey, setDragKey] = useState<BasketKey | null>(null);
+  const [dropAt, setDropAt] = useState<number | null>(null);
+  const onKey = (e: React.KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && undoBasketOrder()) e.preventDefault(); };
+  const reorderProps = (key: BasketKey, i: number) => ({
+    draggable: true,
+    title: "끌어서 칸 순서 바꾸기 (⌘Z 되돌리기)",
+    onDragStart: (e: React.DragEvent) => { setDragKey(key); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", key); },
+    onDragOver: (e: React.DragEvent) => { if (!dragKey) return; e.preventDefault(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setDropAt(i + ((narrow || wide) ? (e.clientX > r.left + r.width / 2 ? 1 : 0) : (e.clientY > r.top + r.height / 2 ? 1 : 0))); },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); if (dragKey && dropAt !== null) { const from = order.findIndex((b) => b.key === dragKey); setBasketOrder(moveKey(order.map((b) => b.key), dragKey, dropAt > from ? dropAt - 1 : dropAt)); } setDragKey(null); setDropAt(null); },
+    onDragEnd: () => { setDragKey(null); setDropAt(null); },
+  });
+  const ph = (i: number) => (dragKey && dropAt === i ? <div key={`ph${i}`} aria-hidden data-testid="basket-order-ph" className={clsx("rounded-2xl border-2 border-dashed border-[#D97757] bg-[#fff4ee]", narrow || wide ? "w-2 self-stretch" : "h-3")} /> : null);
+  const shown = narrow ? order.filter((b) => b.key === tab) : order;
+  return <aside ref={asideRef} onKeyDown={onKey} aria-label="문장 바구니" data-testid="basket-aside" data-pair-materials={asideRef ? "" : undefined} className={clsx("space-y-3 rounded-3xl border-2 border-line-strong bg-paper-2/60 p-3 shadow-sm", className)}>
     <Bump n={items.length} className="flex items-center justify-between rounded-2xl bg-ink px-3.5 py-2.5 text-white">
       <h2 className="flex min-w-0 items-center gap-2 whitespace-nowrap text-[18px] font-extrabold"><span aria-hidden className="text-[22px]">🧺</span>{onUndo ? <StepNum n={4} stage="analyze" className="mr-0.5" /> : null}문장 바구니<span data-testid="basket-total" className="rounded-full bg-white px-2 py-0.5 text-[12.5px] font-bold tabular-nums text-ink">{items.length}</span></h2>
       {onUndo ? <span className="flex shrink-0 items-center gap-2 text-[12px] text-gray-200" role="status">{status === "saving" ? "저장 중…" : status === "saved" ? "✓ 저장됨" : status === "error" ? <span className="text-bad">저장하지 못했어요. 다시 해 주세요</span> : null}<button type="button" onClick={() => onUndo()} className="pressable flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 hover:bg-white/15" title="직전 동작 되돌리기 (⌘Z)" aria-label="되돌리기"><Undo2 size={13} /> ⌘Z</button></span> : null}
     </Bump>
     {children}
-    <div className={clsx(wide ? "grid grid-cols-3 items-start gap-3" : "space-y-3")}>
-    {BASKETS.map((b) => { const mine = items.filter(([, it]) => it.basket === b.key).sort((a, z) => a[1].at - z[1].at); return <Bump key={b.key} n={mine.length} style={{ borderColor: HUE[b.key] }} className={clsx("overflow-hidden rounded-2xl border-2 bg-surface transition-[box-shadow,transform] duration-200", dragging && "drop-pulse", over === b.key && "drop-over")}><div data-drop={b.key}><div className="flex items-center justify-between px-3 py-1.5 text-white" style={{ background: HUE[b.key] }}><p className="font-bold">{b.label}</p><span data-testid={`basket-count-${b.key}`} className="min-w-[1.5rem] rounded-full bg-white px-1.5 text-center text-[12.5px] font-bold tabular-nums" style={{ color: HUE[b.key] }}>{mine.length}</span></div><div className="p-3 pt-2"><p className="text-[12.5px] text-ink-3">{b.desc}</p><ul className="mt-2 space-y-2"><AnimatePresence initial={false}>{mine.map(([key, it]) => <BasketItem key={key} itemKey={key} pulse={pulse === key}>{renderItem(key, it)}</BasketItem>)}</AnimatePresence></ul></div></div></Bump>; })}
+    {narrow ? (
+      <div role="tablist" aria-label="문장 바구니 칸" data-testid="basket-tabs" className="-mb-3 flex items-end gap-1 overflow-x-auto px-1">
+        {order.map((b, i) => { const n = items.filter(([, it]) => it.basket === b.key).length; const on = b.key === tab; return [ph(i), (
+          <button key={b.key} type="button" role="tab" aria-selected={on} data-basket-tab={b.key} onClick={() => setTab(b.key)} {...reorderProps(b.key, i)}
+            className={clsx("flex shrink-0 cursor-pointer items-center gap-1 rounded-t-xl border-2 border-b-0 px-3 py-1.5 text-[13px] font-bold transition-[background,transform] duration-200", on ? "z-10 translate-y-[2px] bg-surface" : "bg-paper-2 text-ink-3 hover:bg-surface/70", dragging && "drop-pulse", over === b.key && "drop-over")} style={{ borderColor: HUE[b.key], color: on ? HUE[b.key] : undefined }}>
+            <span data-drop={b.key} className="flex items-center gap-1">{b.label}<span className="rounded-full px-1.5 text-[11.5px] tabular-nums text-white" style={{ background: HUE[b.key] }}>{n}</span></span>
+          </button>
+        )]; })}
+        {ph(order.length)}
+      </div>
+    ) : null}
+    <div ref={setBox} className={clsx(wide && !narrow ? "flex items-start gap-3 [&>*]:min-w-0 [&>*]:flex-1" : "space-y-3")}>
+    {shown.flatMap((b, i) => { const mine = items.filter(([, it]) => it.basket === b.key).sort((a, z) => a[1].at - z[1].at); return [narrow ? null : ph(i), <Bump key={b.key} n={mine.length} style={{ borderColor: HUE[b.key] }} className={clsx("overflow-hidden rounded-2xl border-2 bg-surface transition-[box-shadow,transform,opacity] duration-200", narrow && "rounded-tl-none", dragging && "drop-pulse", over === b.key && "drop-over", dragKey === b.key && "opacity-50")}><div data-drop={b.key}><div className={clsx("flex items-center justify-between px-3 py-1.5 text-white", !narrow && "cursor-grab active:cursor-grabbing")} style={{ background: HUE[b.key] }} {...(narrow ? {} : reorderProps(b.key, i))}><p className="font-bold">{narrow ? null : <span aria-hidden className="mr-1 opacity-70">⠿</span>}{b.label}</p><span data-testid={`basket-count-${b.key}`} className="min-w-[1.5rem] rounded-full bg-white px-1.5 text-center text-[12.5px] font-bold tabular-nums" style={{ color: HUE[b.key] }}>{mine.length}</span></div><div className="p-3 pt-2"><p className="text-[12.5px] text-ink-3">{b.desc}</p><ul className="mt-2 space-y-2"><AnimatePresence initial={false}>{mine.map(([key, it]) => <BasketItem key={key} itemKey={key} pulse={pulse === key}>{renderItem(key, it)}</BasketItem>)}</AnimatePresence></ul></div></div></Bump>]; })}
+    {narrow ? null : ph(order.length)}
   </div>
   </aside>;
 }
 
 /**
- * 문장 바구니 떠 있는 창(12/17 사장님 「바구니 아래 하단 넓게 기본 위치 고정팝업, 드래그해서 어디든」).
- * 처음 자리 = 화면 아래쪽 가운데, 넓게. 머리 띠를 끌면 옮기고 그 자리는 분석·짝 맞추기 등 모든 단계가 같이 기억한다(오른쪽 클릭 = 처음 자리).
- * 끄는 동안(dragging)은 안 스크롤을 풀어 끄는 카드가 잘리지 않게. 본문이 창에 가리지 않게 같은 높이의 빈 칸(spacer)을 돌려준다.
+ * 문장 바구니 떠 있는 창(12/17 사장님): 처음 자리 = 화면 아래 가운데·넓게. 기본은 높이의 절반만 보이게 걸쳐 있다가
+ * 마우스를 올리거나·안을 누르거나·카드를 끌면 0.2초 동안 끝까지 올라온다. 머리 띠로 옮기기(자리는 모든 단계가 같이 기억, 오른쪽 클릭 = 처음 자리),
+ * 왼쪽·오른쪽·위 가장자리와 위 두 모서리로 크기 조절(낱말 지도처럼, 크기도 기억). 기본 높이 = 카드 3장이 보이는 만큼.
+ * draggingOut: 바구니 카드를 밖(주장·근거 바구니·개요)으로 끄는 중 — 놓을 자리를 가리지 않게 창은 손 아래에서 빠진다(pointer-events 끔)·안 스크롤 위치는 그대로.
  */
-export function FloatingBasket({ dragging, children }: { dragging?: boolean; children: ReactNode }) {
+const SIZE_KEY = "basketFloatSize:v1";
+const DEFAULT_H = 430;
+export function FloatingBasket({ dragging, draggingOut, children }: { dragging?: boolean; draggingOut?: boolean; children: ReactNode }) {
   const [ref, fl] = useFloatDrag("basket-float", { keys: false });
-  // 낱말 지도 창이 바구니 위에 자리를 다시 잡게 알린다(지도는 화면 크기 바뀜을 듣는다)
-  useEffect(() => { if (fl.el) window.dispatchEvent(new Event("resize")); }, [fl.el, fl.moved]);
-  // 처음 자리(아래)에 있는 동안 본문 끝이 창에 가리지 않게 쪽 아래를 창 높이만큼 비운다
+  const [size, setSize] = useState<{ w: number; h: number }>(() => { try { const v = JSON.parse(localStorage.getItem(SIZE_KEY) ?? "null"); if (v && v.w > 0 && v.h > 0) return v; } catch {} return { w: Math.min(1100, window.innerWidth - 24), h: Math.min(DEFAULT_H, Math.round(window.innerHeight * 0.6)) }; });
+  const [hover, setHover] = useState(false);
+  const [raised, setRaised] = useState(false); // 밖에서 끌어 오는 중(dragToBasket)
   useEffect(() => {
-    const el = fl.el;
-    if (!el || fl.moved) return;
-    const set = () => { document.body.style.paddingBottom = `${el.offsetHeight + 24}px`; };
-    set();
-    const ro = new ResizeObserver(set);
-    ro.observe(el);
-    return () => { ro.disconnect(); document.body.style.paddingBottom = ""; };
-  }, [fl.el, fl.moved]);
-  return <>
-    <div ref={ref} data-testid="basket-float" className={clsx("fixed bottom-3 left-1/2 z-40 w-[min(1100px,calc(100vw-24px))] -translate-x-1/2 rounded-3xl shadow-2xl", !dragging && "max-h-[40dvh] overflow-auto")} style={fl.style}>
-      <div {...fl.handle} className="sticky top-0 z-10 flex cursor-move touch-none select-none items-center justify-center rounded-t-3xl bg-ink/90 py-1 text-[11.5px] text-gray-200" title="끌어서 옮기기 · 오른쪽 클릭: 처음 자리(아래쪽)로">✥ 끌어 옮기기</div>
-      {children}
+    const up = () => setRaised(true), down = () => setRaised(false);
+    window.addEventListener("basket:raise", up); window.addEventListener("basket:lower", down);
+    return () => { window.removeEventListener("basket:raise", up); window.removeEventListener("basket:lower", down); };
+  }, []);
+  const open = fl.moved || hover || raised || !!dragging || !!draggingOut;
+  const peek = Math.round(size.h / 2);
+  // 낱말 지도 창이 바구니 위에 자리를 다시 잡게 알린다(지도는 화면 크기 바뀜을 듣는다)
+  useEffect(() => { if (fl.el) window.dispatchEvent(new Event("resize")); }, [fl.el, fl.moved, size.h]);
+  // 처음 자리(아래)에 있는 동안 본문 끝이 보이는 부분(절반)에 가리지 않게 쪽 아래를 비운다
+  useEffect(() => {
+    if (fl.moved) return;
+    document.body.style.paddingBottom = `${size.h - peek + 24}px`;
+    return () => { document.body.style.paddingBottom = ""; };
+  }, [fl.moved, size.h, peek]);
+  const w = Math.min(size.w, window.innerWidth - 16), h = Math.min(size.h, window.innerHeight - 40);
+  /** 가장자리 끌어 크기 조절: 아래쪽이 고정이라 위로 늘린다. 가운데 정렬(처음 자리)이면 좌우 같이 */
+  const resize = (dx: -1 | 0 | 1, dy: -1 | 0) => (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const sx = e.clientX, sy = e.clientY, start = { w, h }, both = !fl.moved && dx !== 0 ? 2 : 1;
+    let last = start;
+    const mv = (ev: PointerEvent) => { last = { w: dx ? Math.max(320, Math.min(window.innerWidth - 16, start.w + dx * (ev.clientX - sx) * both)) : start.w, h: dy ? Math.max(200, Math.min(window.innerHeight - 40, start.h - (ev.clientY - sy))) : start.h }; setSize(last); };
+    const end = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", end); try { localStorage.setItem(SIZE_KEY, JSON.stringify(last)); } catch {} };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", end);
+  };
+  const edge = "absolute z-20";
+  return (
+    <div ref={ref} data-testid="basket-float" data-open={open || undefined} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} onFocusCapture={() => setHover(true)}
+      className={clsx("fixed bottom-3 left-1/2 z-40 -translate-x-1/2 rounded-3xl shadow-2xl transition-transform duration-200 ease-out", draggingOut && "pointer-events-none")}
+      style={{ width: w, height: h, transform: open ? undefined : `translateY(${peek}px)`, ...fl.style }}>
+      <div aria-hidden onPointerDown={resize(0, -1)} className={clsx(edge, "inset-x-6 -top-1.5 h-3 cursor-ns-resize")} />
+      <div aria-hidden onPointerDown={resize(-1, 0)} className={clsx(edge, "inset-y-6 -left-1.5 w-3 cursor-ew-resize")} />
+      <div aria-hidden onPointerDown={resize(1, 0)} className={clsx(edge, "inset-y-6 -right-1.5 w-3 cursor-ew-resize")} />
+      <div aria-hidden onPointerDown={(e) => resizeBoth(e, -1)} className={clsx(edge, "-left-1.5 -top-1.5 h-5 w-5 cursor-nwse-resize")} />
+      <div aria-hidden onPointerDown={(e) => resizeBoth(e, 1)} className={clsx(edge, "-right-1.5 -top-1.5 h-5 w-5 cursor-nesw-resize")} />
+      <div className={clsx("h-full rounded-3xl", draggingOut ? "overflow-visible" : "overflow-auto")}>
+        <div {...fl.handle} className="sticky top-0 z-10 flex cursor-move touch-none select-none items-center justify-center rounded-t-3xl bg-ink/90 py-1 text-[11.5px] text-gray-200" title="끌어서 옮기기 · 오른쪽 클릭: 처음 자리(아래쪽)로 · 가장자리를 끌면 크기 조절">✥ 끌어 옮기기 {open ? "" : "· 마우스를 올리면 올라와요"}</div>
+        {children}
+      </div>
     </div>
-  </>;
+  );
+  /** 위 모서리: 너비와 높이를 같이 */
+  function resizeBoth(e: React.PointerEvent, dx: -1 | 1) {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const sx = e.clientX, sy = e.clientY, start = { w, h }, k = !fl.moved ? 2 : 1;
+    let last = start;
+    const mv = (ev: PointerEvent) => { last = { w: Math.max(320, Math.min(window.innerWidth - 16, start.w + dx * (ev.clientX - sx) * k)), h: Math.max(200, Math.min(window.innerHeight - 40, start.h - (ev.clientY - sy))) }; setSize(last); };
+    const end = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", end); try { localStorage.setItem(SIZE_KEY, JSON.stringify(last)); } catch {} };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", end);
+  }
 }
 
 /** 문장 바구니를 아래쪽 떠 있는 창으로 쓸 만큼 넓고 마우스인 화면인지(좁은·터치 화면은 예전처럼 본문 안에) */
@@ -116,6 +220,7 @@ export function dragToBasket(e: React.PointerEvent, onDrop: (basket: string) => 
       Object.assign(ghost.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${Math.min(r.width, 360)}px`, zIndex: "100", pointerEvents: "none", opacity: "0.9", boxShadow: "0 10px 28px rgba(0,0,0,.28)", borderRadius: "12px", background: "var(--surface, #fff)", transform: "rotate(-2deg)" });
       document.body.appendChild(ghost);
       document.documentElement.style.userSelect = "none";
+      window.dispatchEvent(new Event("basket:raise")); // 아래에 걸쳐 있던 바구니가 올라온다
       drops().forEach((d) => d.parentElement?.classList.add("drop-pulse"));
       raf = requestAnimationFrame(tick);
     }
@@ -127,6 +232,7 @@ export function dragToBasket(e: React.PointerEvent, onDrop: (basket: string) => 
     window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
     cancelAnimationFrame(raf);
     if (!ghost) return;
+    window.dispatchEvent(new Event("basket:lower"));
     ghost.remove(); document.documentElement.style.userSelect = "";
     drops().forEach((d) => d.parentElement?.classList.remove("drop-pulse", "drop-over"));
     const kill = (ev: MouseEvent) => { ev.stopPropagation(); ev.preventDefault(); };

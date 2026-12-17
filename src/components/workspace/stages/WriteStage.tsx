@@ -34,7 +34,7 @@ export function WriteStage() {
   const gw = useGroupWord();
   const { materials } = useMaterials(groupId);
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [sidebar, setSidebar] = useState(true);
+  const [sidebar, setSidebar] = useState(false); // 12/17 사장님: 왼쪽 사이드바는 처음엔 접힘
   const onEditor = useCallback((e: Editor | null) => setEditor(e), []);
   // 화면 폭이 아니라 글 카드의 실제 폭으로 정한다: 양옆 안내 칸이 열려 카드가 좁으면 참고 칸을 시트로 빼서 글 쓰는 칸을 넓게
   const cardRef = useRef<HTMLDivElement>(null);

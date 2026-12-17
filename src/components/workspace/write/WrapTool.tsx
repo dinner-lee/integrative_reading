@@ -142,7 +142,7 @@ export function WrapTool({ editor, field, canInsert }: { editor: Editor | null; 
   if (!canInsert) return null;
   return (
     <>
-      <button type="button" data-wrap-open onClick={() => { setOpen(true); track("wrap.open", { pieces: pieces.length }, { stage: "write" }); }} title="짝 판 줄과 내가 만든 문장을 순서·접속사만 골라 글로 이어요" className="pressable flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-primary px-3.5 text-sm font-semibold text-on-primary transition-opacity duration-200 hover:opacity-90">
+      <button type="button" data-wrap-open onClick={() => { setOpen(true); track("wrap.open", { pieces: pieces.length }, { stage: "write" }); }} title="주장·근거 바구니 줄과 내가 만든 문장을 순서·접속사만 골라 글로 이어요" className="pressable flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-primary px-3.5 text-sm font-semibold text-on-primary transition-opacity duration-200 hover:opacity-90">
         <Blocks size={16} aria-hidden /> 글로 묶기
       </button>
       {inserted.gone.map((g) => (
@@ -154,7 +154,7 @@ export function WrapTool({ editor, field, canInsert }: { editor: Editor | null; 
       <Modal open={open} onClose={() => setOpen(false)} title="글로 묶기" wide>
         <div data-wrap-tool className="flex min-h-0 flex-col gap-4">
           <p className="text-sm leading-relaxed text-ink-2">
-            조직하기 짝 판의 줄(주장 · 근거 · 이음말)과 내가 만든 문장을 차례로 불러왔어요. <b className="text-ink">끌어서 순서</b>를 바꾸고, 문장 사이의 <b className="text-ink">접속사</b>를 고르고, 필요하면 <b className="text-ink">문단</b>을 나눈 뒤 「글에 넣기」를 눌러요. <span className="text-ink-3">⌘Z 로 방금 바꾼 것을 되돌려요.</span>
+            조직하기 주장·근거 바구니의 줄(주장 · 근거 · 이음말)과 내가 만든 문장을 차례로 불러왔어요. <b className="text-ink">끌어서 순서</b>를 바꾸고, 문장 사이의 <b className="text-ink">접속사</b>를 고르고, 필요하면 <b className="text-ink">문단</b>을 나눈 뒤 「글에 넣기」를 눌러요. <span className="text-ink-3">⌘Z 로 방금 바꾼 것을 되돌려요.</span>
           </p>
           {!shown.length ? (
             <div className="rounded-xl bg-paper-2/60 px-5 py-8 text-center text-sm text-ink-3">

@@ -329,7 +329,7 @@ function OutlineStage() {
       <SectionTitle title="조직하기" desc="선정한 자료를 개요의 어느 칸에 쓸지 정해요. 왼쪽 자료를 오른쪽 칸으로 끌어다 놓아요." />
       <PlanSummary className={gen.merged ? "mb-3" : "mb-8"} />
       {gen.merged ? <p className="mb-8 text-[13px] text-ink-3">{gw === "모둠" ? "자료 모으기·분석하기를 각자 했어요. 모둠원 각자가 선정한 자료를 모아 보여 줘요." : "내가 선정한 자료를 모아 보여 줘요."}</p> : null}
-      {wideBasket ? <FloatingBasket dragging={!!dnd.dragging}>{materialsPanel}</FloatingBasket> : null}
+      {wideBasket ? <FloatingBasket draggingOut={!!lift.dragging || !!dnd.dragging}>{materialsPanel}</FloatingBasket> : null}
       <div className={clsx("grid gap-10", !wideBasket && "@[760px]:grid-cols-[300px_minmax(0,1fr)]")}>
         {wideBasket ? null : materialsPanel}
 

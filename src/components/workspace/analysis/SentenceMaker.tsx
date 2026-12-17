@@ -4,7 +4,7 @@
 
 import { LiveList, LiveMap, LiveObject } from "@liveblocks/client";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, NotebookPen, Pencil, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import { diffWords } from "@/lib/word-diff";
@@ -189,6 +189,7 @@ export function PickBar({ words, all, colorOf, onRemove, onClear, onRelated, onA
     } else return;
     setQ(""); setAt(0); setSugOpen(false);
   };
+  const side = useSideOpen();
   if (typeof document === "undefined") return null;
   const map = document.querySelector("[data-testid=wordmap-window]")?.getBoundingClientRect();
   const W = window.innerWidth, H = window.innerHeight, leftWidth = map ? Math.min(380, map.left - 16) : 0;
@@ -196,9 +197,9 @@ export function PickBar({ words, all, colorOf, onRemove, onClear, onRelated, onA
   const pickHeight = document.querySelector("[data-testid=sentence-pickbar]")?.getBoundingClientRect().height || 160;
   const aboveMap = !!map && leftWidth < 280 && map.top - 8 - pickHeight >= 8;
   const x = map && leftWidth >= 280 ? map.left - 8 - pw : map && aboveMap ? Math.max(8, Math.min(map.left, W - pw - 8)) : map && map.right + 8 + pw <= W - 8 ? map.right + 8 : Math.max(8, W - pw - 16);
-  const y = map && aboveMap ? Math.max(8, map.top - 8 - pickHeight) : map && map.height > 0 ? Math.max(8, map.top) : 80;
+  const y = side && map && leftWidth >= 280 ? 8 : map && aboveMap ? Math.max(8, map.top - 8 - pickHeight) : map && map.height > 0 ? Math.max(8, map.top) : 80;
   return createPortal(
-    <motion.section role="dialog" aria-label="문장 만드는 중" data-testid="sentence-pickbar" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={{ duration: 0.2 }} className="fixed z-[58] text-[12px] text-ink" style={{ left: x, top: y, width: pw, display: hidden ? "none" : undefined }}>
+    <motion.section role="dialog" aria-label="문장 만드는 중" data-testid="sentence-pickbar" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={{ duration: 0.2 }} className="fixed z-[58] text-[12px] text-ink transition-[top,left] duration-300 ease-out" style={{ left: x, top: y, width: pw, display: hidden ? "none" : undefined }}>
       {below}
       <div className="flex flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl" style={{ maxHeight: H - y - 16 }}>
         <header className="flex shrink-0 items-center gap-1 border-b border-line bg-paper-2 py-1 pl-3.5 pr-1.5">
@@ -305,13 +306,13 @@ export function MySentences() {
           <Undo2 size={12} /> 지우기 취소
         </button>
       ) : null}
-      <button type="button" data-testid="mine-toggle" disabled={!list.length} onClick={() => setOpen((v) => !v)} aria-expanded={open && list.length > 0} title={list.length ? "내가 만든 문장 보기·고치기" : "예전에 짝 판으로 보낸 문장이 여기에 있어요"} className="flex cursor-pointer items-center gap-1 rounded-full bg-[#292933]/90 px-2.5 py-1 hover:bg-[#454552] disabled:cursor-default disabled:opacity-45 disabled:hover:bg-[#292933]/90">
+      <button type="button" data-testid="mine-toggle" disabled={!list.length} onClick={() => setOpen((v) => !v)} aria-expanded={open && list.length > 0} title={list.length ? "내가 만든 문장 보기·고치기" : "예전에 주장·근거 바구니으로 보낸 문장이 여기에 있어요"} className="flex cursor-pointer items-center gap-1 rounded-full bg-[#292933]/90 px-2.5 py-1 hover:bg-[#454552] disabled:cursor-default disabled:opacity-45 disabled:hover:bg-[#292933]/90">
         <NotebookPen size={12} /> 내가 만든 문장 {list.length}
       </button>
       <AnimatePresence initial={false}>
         {open && list.length ? (
           <motion.div data-testid="mine-list" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.2 }} className="absolute right-0 top-8 max-h-64 w-[min(22rem,80vw)] overflow-auto rounded-[12px] bg-[#292933]/95 p-2.5 text-left shadow-lg">
-            <p className="mb-1.5 text-[11px] text-gray-400">지워도 짝 판에 이미 넣은 문장은 그대로예요.</p>
+            <p className="mb-1.5 text-[11px] text-gray-400">지워도 주장·근거 바구니에 이미 넣은 문장은 그대로예요.</p>
             <ul className="space-y-1.5">
               {list.map((m) => (
                 <li key={m.id} data-testid="mine-row" className="rounded-[10px] bg-[#1e1e24] px-2.5 py-1.5">
@@ -670,10 +671,17 @@ export function SentenceChooser({ open, onClose, words, byId, question, onRemove
  * 12/14 사장님 「예시 문장 보기 원래 모달 창을 고정 뷰 옆쪽 새끼 뷰처럼」: 낱말 지도 창 옆(왼쪽, 모자라면 오른쪽, 지도 창과 같은 높이)에 붙는 창.
  * 지도 창을 옮기거나 크기를 바꾸면 따라간다. 자리가 없으면(지도 「크게」) 화면 왼쪽 위
  */
+/** 「관련 문장 보기」 옆 창이 열렸는지(문장 만드는 중 창이 위로 비켜 가게) */
+let sideOpen = false;
+const sideSubs = new Set<() => void>();
+const setSideOpen = (v: boolean) => { if (sideOpen !== v) { sideOpen = v; sideSubs.forEach((f) => f()); } };
+const useSideOpen = () => useSyncExternalStore((f) => { sideSubs.add(f); return () => { sideSubs.delete(f); }; }, () => sideOpen, () => false);
+
 function SidePanel({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const [, relayout] = useState(0);
   useEffect(() => {
     if (!open) return;
+    setSideOpen(true);
     let raf = 0, last = "";
     const tick = () => {
       const rects = ["wordmap-window", "basket-aside", "sentence-pickbar"].map((id) => document.querySelector(`[data-testid=${id}]`)?.getBoundingClientRect());
@@ -687,7 +695,7 @@ function SidePanel({ open, onClose, title, children }: { open: boolean; onClose:
     window.addEventListener("resize", f);
     window.addEventListener("pointerup", f);
     window.addEventListener("keydown", onKey);
-    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", f); window.removeEventListener("pointerup", f); window.removeEventListener("keydown", onKey); };
+    return () => { setSideOpen(false); cancelAnimationFrame(raf); window.removeEventListener("resize", f); window.removeEventListener("pointerup", f); window.removeEventListener("keydown", onKey); };
   }, [open, onClose]);
   if (!open || typeof document === "undefined") return null;
   const g = besideMap();
@@ -698,7 +706,12 @@ function SidePanel({ open, onClose, title, children }: { open: boolean; onClose:
   const map = document.querySelector("[data-testid=wordmap-window]")?.getBoundingClientRect();
   const basket = document.querySelector("[data-testid=basket-aside]")?.getBoundingClientRect();
   const pickbar = document.querySelector("[data-testid=sentence-pickbar]")?.getBoundingClientRect();
-  if (map && pickbar && pickbar.width > 0 && pickbar.right <= map.left + 1) {
+  // 12/17 사장님: 문장 만드는 중 창은 위로 비켜 가고, 이 창이 낱말 지도 왼쪽에 딱 붙는다(아래 끝을 지도와 맞춤)
+  if (map && map.left - 16 >= 320) {
+    w = Math.min(440, map.left - 16); x = map.left - 8 - w;
+    const top = pickbar && pickbar.width > 0 && pickbar.right <= map.left + 1 ? pickbar.bottom + 8 : 8;
+    y = Math.max(top, map.bottom - 640); h = Math.max(240, map.bottom - y);
+  } else if (map && pickbar && pickbar.width > 0 && pickbar.right <= map.left + 1) {
     if (pickbar.left - 16 >= 380) { w = 380; x = pickbar.left - 8 - w; }
     else {
       const above = Math.max(0, pickbar.top - 16), below = Math.max(0, H - pickbar.bottom - 16);

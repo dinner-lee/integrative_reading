@@ -248,13 +248,13 @@ export function PairBoard({ onSent }: { onSent: (message: string) => void }) {
       <SectionTitle title="주장–근거 짝 맞추기" desc="한 줄이 글의 한 문단이 돼요. 줄마다 ① 내 주장을 쓰고 ② 왼쪽 문장 카드를 근거로 끌어다 놓고 ③ 둘을 잇는 이음말을 써요. 다 채운 줄은 「개요로 보내기」를 누르면 개요 칸이 돼요." />
       {/* 개요의 화제·목적·독자(조직하기 개요 탭과 같은 띠). 예전 「내 질문」 푸른 칸 자리 — 12/17 사장님 */}
       <PlanSummary className="mb-6" />
-      {canDrag ? <FloatingBasket dragging={!!dnd.dragging}>{basketEl}</FloatingBasket> : null}
+      {canDrag ? <FloatingBasket draggingOut={!!dnd.dragging}>{basketEl}</FloatingBasket> : null}
       <div ref={gridRef} className={clsx("grid grid-cols-1 gap-8", !canDrag && "@[700px]:grid-cols-[minmax(240px,300px)_minmax(0,1fr)]")}>
         {canDrag ? null : basketEl}
 
         <section data-pair-board className="min-w-0">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-bold tracking-tight">짝 판 <span className="ml-1 text-sm font-normal text-ink-3">줄 {rows.length}개 · 다 채운 줄 {ready.length}개</span></h2>
+            <h2 className="text-lg font-bold tracking-tight">주장·근거 바구니 <span className="ml-1 text-sm font-normal text-ink-3">줄 {rows.length}개 · 다 채운 줄 {ready.length}개</span></h2>
           </div>
           <Reorder.Group as="ol" axis="y" values={order} onReorder={setLocalOrder} className="space-y-4">
             {order.map((id) => {
@@ -446,8 +446,8 @@ function PairRowCard({
         </ul>
       ) : null}
       {canEdit ? (
-        <p className={clsx("rounded-xl border-2 border-dashed border-line text-center text-[13px] text-ink-3", row.evidence.length ? "py-1.5" : "py-4")}>
-          {over ? "여기에 놓으세요" : row.evidence.length ? <>근거를 더 넣으려면 카드를 끌어다 놓거나 <b className="whitespace-nowrap">「＋ 아이디어 문단에 넣기」에서 {n}번</b>를 눌러요</> : <>왼쪽 문장 카드를 여기로 끌어다 놓거나, 카드의 <b className="whitespace-nowrap">「＋ 아이디어 문단에 넣기」에서 {n}번</b>를 눌러요</>}
+        <p className={clsx("rounded-xl border-2 border-dashed text-center transition-colors duration-200", over ? "border-[#C8643F] bg-[#D97757] py-4 text-[17px] font-extrabold text-white" : "border-line text-[13px] text-ink-3", !over && (row.evidence.length ? "py-1.5" : "py-4"))}>
+          {over ? "⬇ 이 문단의 근거로 여기에 들어가요" : row.evidence.length ? <>근거를 더 넣으려면 카드를 끌어다 놓거나 <b className="whitespace-nowrap">「＋ 아이디어 문단에 넣기」에서 {n}번</b>를 눌러요</> : <>왼쪽 문장 카드를 여기로 끌어다 놓거나, 카드의 <b className="whitespace-nowrap">「＋ 아이디어 문단에 넣기」에서 {n}번</b>를 눌러요</>}
         </p>
       ) : !row.evidence.length ? (
         <p className="rounded-xl bg-paper-2/50 py-3 text-center text-[13px] text-ink-3">넣은 근거 없음</p>
